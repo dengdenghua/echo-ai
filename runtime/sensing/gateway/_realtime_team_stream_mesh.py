@@ -233,6 +233,7 @@ async def _drive_swarm_mesh(
             if host_request is not None and host_request.task.execution_engine in {
                 "opencode",
                 "codex",
+                "codebuddy",
             }:
                 from runtime.execution.graph_planning import plan_external_graph
 

@@ -108,3 +108,64 @@ def test_event_log_tail_reads_only_new_complete_events(tmp_path: Path) -> None:
     assert [event.event_id for event in second] == ["second"]
     assert next_offset > offset
     assert log.tail_events(next_offset) == ([], next_offset)
+
+
+def test_concurrent_reader_never_sees_permission_error_during_writes(tmp_path: Path) -> None:
+    import threading
+
+    from runtime.memory.threads._state_mutation_lock import iter_jsonl_records_reverse
+    from runtime.memory.threads.store import ThreadStateStore
+
+    log_path = tmp_path / "concurrent-events.jsonl"
+    log = EventLog(log_path)
+    errors: list[BaseException] = []
+    stop = threading.Event()
+
+    def _reader() -> None:
+        try:
+            while not stop.is_set():
+                snap = log.snapshot()
+                assert isinstance(snap.events, tuple)
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    reader = threading.Thread(target=_reader, daemon=True)
+    reader.start()
+    try:
+        for i in range(40):
+            log.append(
+                LoggedEvent(
+                    event="turn_updated",
+                    eventId=f"evt-{i}",
+                    threadId="thr-concurrent",
+                    payload={"i": i},
+                )
+            )
+    finally:
+        stop.set()
+        reader.join(timeout=5)
+    assert not errors
+
+    journal_file = tmp_path / "threads.jsonl"
+    store = ThreadStateStore(path=journal_file)
+    store_errors: list[BaseException] = []
+    stop_store = threading.Event()
+    store.ensure_thread("thr-1", values={"title": "initial"}, metadata={"origin": "test"})
+
+    def _store_reader() -> None:
+        try:
+            while not stop_store.is_set():
+                recs = list(iter_jsonl_records_reverse(journal_file))
+                assert recs
+        except BaseException as exc:  # noqa: BLE001
+            store_errors.append(exc)
+
+    s_reader = threading.Thread(target=_store_reader, daemon=True)
+    s_reader.start()
+    try:
+        for i in range(25):
+            store.create(values={"title": f"t-{i}"}, metadata={"step": i})
+    finally:
+        stop_store.set()
+        s_reader.join(timeout=5)
+    assert not store_errors

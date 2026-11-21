@@ -220,13 +220,18 @@ class SessionAudio:
             return False
 
     async def read(self):
-        if not self.closed and self.capture is not None and self.state == "enabled":
+        cap = self.capture
+        worker = self.worker
+        if not self.closed and cap is not None and worker is not None and self.state == "enabled":
             try:
-                return await asyncio.get_running_loop().run_in_executor(self.worker, self.capture.read)
+                return await asyncio.get_running_loop().run_in_executor(worker, cap.read)
             except Exception:
                 self.state = "unavailable"
-                await asyncio.get_running_loop().run_in_executor(self.worker, self.capture.close)
-                self.capture = None
+                if self.capture is cap:
+                    self.capture = None
+                if not self.closed:
+                    with contextlib.suppress(Exception, RuntimeError):
+                        await asyncio.get_running_loop().run_in_executor(worker, cap.close)
                 if self.on_status:
                     await self.on_status(self.state)
         return bytes(self.rate // 50 * self.channels * 2)
@@ -270,12 +275,13 @@ class SessionAudio:
         if self.track:
             self.track.stop()
         try:
-            if self.capture is None and self.future is not None:
+            cap, self.capture = self.capture, None
+            if cap is None and self.future is not None:
                 with contextlib.suppress(Exception):
-                    self.capture = await self.future
-            if self.capture:
-                await asyncio.get_running_loop().run_in_executor(self.worker, self.capture.close)
-                self.capture = None
+                    cap = await self.future
+            if cap is not None and self.worker is not None:
+                with contextlib.suppress(Exception, RuntimeError):
+                    await asyncio.get_running_loop().run_in_executor(self.worker, cap.close)
         finally:
             if self.worker:
                 self.worker.shutdown(wait=False, cancel_futures=True)

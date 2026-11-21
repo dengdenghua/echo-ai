@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import inspect
 import time
 from copy import deepcopy
 from pathlib import Path
@@ -813,7 +814,12 @@ class ToolExecutor:
                             if _lease_target is not None:
                                 verify_file_unchanged_since_read(_write_session, _lease_target)
                             _handler_executed = True
-                            return skill.handler(**handler_args)
+                            result = skill.handler(**handler_args)
+                            if inspect.isawaitable(result):
+                                from runtime.execution.jobs._async_bridge import run_coro_sync
+
+                                result = run_coro_sync(result)
+                            return result
 
                     with use_trust_engine(self.immunity):
                         output, retry_tags = _call_handler_with_transient_retry(

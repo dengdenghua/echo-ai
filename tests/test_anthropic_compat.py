@@ -237,3 +237,29 @@ def test_sse_emitter_approval_fails_closed_on_timeout() -> None:
         )
 
     assert asyncio.run(_run()) == {"action": "decline"}
+
+
+def test_session_manager_caps_history_and_cancels_active_tasks() -> None:
+    import asyncio
+
+    from runtime.sensing.gateway.anthropic_compat.models import AgentMessageEvent
+    from runtime.sensing.gateway.anthropic_compat.session_manager import (
+        _MAX_SESSION_HISTORY,
+        SessionManager,
+    )
+
+    async def _run():
+        mgr = SessionManager()
+        state = await mgr.create(title="cap")
+        for i in range(_MAX_SESSION_HISTORY + 25):
+            await mgr.publish(state.session_id, AgentMessageEvent(content=[{"type": "text", "text": str(i)}]))
+        assert len(state.history) == _MAX_SESSION_HISTORY
+        assert state.history[0].content[0]["text"] == "25"
+
+        stuck = asyncio.create_task(asyncio.sleep(60))
+        state.active_tasks.add(stuck)
+        await mgr.close_subscribers(state.session_id)
+        await asyncio.sleep(0)
+        assert stuck.cancelled()
+
+    asyncio.run(_run())

@@ -15,6 +15,7 @@ import inspect
 import json
 import os
 import re
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -52,6 +53,7 @@ def locked(root: Path, engine: str):
     base = _base(root, engine)
     base.mkdir(parents=True, exist_ok=True)
     with (base / "state.lock").open("a+b") as handle:
+        handle.seek(0, 2)
         if handle.tell() == 0:
             handle.write(b"0")
             handle.flush()
@@ -206,16 +208,23 @@ def _task_lease(engine, root=None):
         _settle(base, _read(base))
         path = base / ("task-" + uuid.uuid4().hex + ".lock")
         handle = path.open("x+b")
-        handle.write(b"0")
-        handle.flush()
-        _lock(handle)
+        try:
+            handle.write(b"0")
+            handle.flush()
+            _lock(handle)
+        except BaseException:
+            handle.close()
+            path.unlink(missing_ok=True)
+            raise
     try:
         yield
     finally:
         with locked(root, engine) as base:
-            handle.close()
-            path.unlink(missing_ok=True)
-            _settle(base, _read(base))
+            try:
+                handle.close()
+            finally:
+                path.unlink(missing_ok=True)
+                _settle(base, _read(base))
 
 
 @contextlib.contextmanager
@@ -224,14 +233,15 @@ def task_lease(engine, root=None):
     root = root if root is not None else engines_root()
     scope = _scope.get()
     key = (str(root.resolve()), engine)
-    if scope is not None and scope[3]["alive"] and key not in scope[1]:
-        scope[0].enter_context(_task_lease(engine, root))
-        scope[1].add(key)
     try:
         owner = asyncio.current_task()
     except RuntimeError:
         owner = None
     if scope is not None and scope[3]["alive"] and owner is scope[2]:
+        with scope[4]:
+            if key not in scope[1]:
+                scope[0].enter_context(_task_lease(engine, root))
+                scope[1].add(key)
         yield
         return
     with _task_lease(engine, root):
@@ -244,7 +254,7 @@ def task_scope(function):
     async def call(*args, **kwargs):
         with contextlib.ExitStack() as stack:
             alive = {"alive": True}
-            token = _scope.set((stack, set(), asyncio.current_task(), alive))
+            token = _scope.set((stack, set(), asyncio.current_task(), alive, threading.Lock()))
             try:
                 return await function(*args, **kwargs)
             finally:

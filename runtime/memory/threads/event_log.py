@@ -26,6 +26,7 @@ import json
 import logging
 import os
 import threading
+import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -203,7 +204,11 @@ class EventLog:
             self._storage_lock_path.open("a+b") as storage_lock,
             _exclusive_file_lock(storage_lock, self._storage_lock_path),
             self._path.open("a", encoding="utf-8") as stream,
-            _exclusive_file_lock(stream, self._path),
+            (
+                contextlib.nullcontext()
+                if os.name == "nt"
+                else _exclusive_file_lock(stream, self._path)
+            ),
         ):
             stream.seek(0, 2)
             stream.write(line)
@@ -335,7 +340,14 @@ class EventLog:
                     os.fsync(stream.fileno())
                 with contextlib.suppress(OSError):
                     os.chmod(temp_path, self._path.stat().st_mode & 0o777)
-                os.replace(temp_path, self._path)
+                for attempt in range(20):
+                    try:
+                        os.replace(temp_path, self._path)
+                        break
+                    except PermissionError:
+                        if os.name != "nt" or attempt >= 19:
+                            raise
+                        time.sleep(min(0.05, 0.01 * (attempt + 1)))
                 temp_path = None
                 self._fsync_directory(self._path.parent)
             finally:

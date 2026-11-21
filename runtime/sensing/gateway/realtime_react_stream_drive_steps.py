@@ -352,14 +352,14 @@ async def _drive_react(
                     "error": payload.get("error"),
                 }
 
-                # Schedule notification on the event loop (emitter.notify is async)
-                import asyncio
-
-                asyncio.create_task(
+                # Schedule notification on the owning event loop (this callback
+                # runs inside a synchronous worker thread).
+                asyncio.run_coroutine_threadsafe(
                     emitter.notify(
                         ServerMethod.WORKFLOW_COMPLETED,
                         notification_payload,
-                    )
+                    ),
+                    loop,
                 )
             except Exception:  # noqa: BLE001 — notification is best-effort
                 pass
@@ -770,11 +770,15 @@ async def _drive_react(
         # subscribes to a parallel batch that already terminated (the loop
         # consumed its synthetic observation), so leaving them running would
         # only leak tasks idling until batch GC.
-        bridge_tasks: set[asyncio.Task] = getattr(runtime, "_orchestrator_bridge_tasks", set())
+        tasks_by_turn: dict[str, set[asyncio.Task]] = getattr(
+            runtime, "_orchestrator_bridge_tasks_by_turn", {}
+        )
+        bridge_tasks = tasks_by_turn.pop(str(turn.id), set())
         for task in list(bridge_tasks):
             task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await asyncio.gather(*bridge_tasks, return_exceptions=True)
+        if bridge_tasks:
+            with contextlib.suppress(asyncio.CancelledError):
+                await asyncio.gather(*bridge_tasks, return_exceptions=True)
 
     # Finalize anything still open. Wrapped in suppress so a torn-
     # down ws doesn't take the whole turn-completion path with it.

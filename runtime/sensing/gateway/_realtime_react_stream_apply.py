@@ -68,10 +68,13 @@ def _start_orchestrator_bridge(
         bridge_orchestrator_batch,
     )
 
-    tasks: set[asyncio.Task[Any]] | None = getattr(runtime, "_orchestrator_bridge_tasks", None)
-    if tasks is None:
-        tasks = set()
-        runtime._orchestrator_bridge_tasks = tasks  # type: ignore[attr-defined]
+    tasks_by_turn: dict[str, set[asyncio.Task[Any]]] | None = getattr(
+        runtime, "_orchestrator_bridge_tasks_by_turn", None
+    )
+    if tasks_by_turn is None:
+        tasks_by_turn = {}
+        runtime._orchestrator_bridge_tasks_by_turn = tasks_by_turn  # type: ignore[attr-defined]
+    tasks = tasks_by_turn.setdefault(str(turn.id), set())
 
     async def _run() -> None:
         try:

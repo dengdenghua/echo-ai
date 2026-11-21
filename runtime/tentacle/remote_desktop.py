@@ -113,6 +113,17 @@ class RemoteDesktopHost:
             return "denied"
         return mode
 
+    def _schedule_stop(
+        self, device_id: str, reason: str, *, expected: RemoteSession | None = None
+    ) -> None:
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        task = asyncio.create_task(self.stop(device_id, reason, expected=expected))
+        self._background_tasks.add(task)
+        task.add_done_callback(self._background_tasks.discard)
+
     def _on_device_revoked(self, device_id: str) -> None:
         updated = dict(self.permissions)
         updated_gens = dict(self._permission_generations)
@@ -122,13 +133,7 @@ class RemoteDesktopHost:
         self._permission_generations = updated_gens
         with contextlib.suppress(OSError):
             self._persist_permissions_sync(updated, updated_gens)
-        try:
-            asyncio.get_running_loop()
-        except RuntimeError:
-            return
-        task = asyncio.create_task(self.stop(device_id, "credential_revoked"))
-        self._background_tasks.add(task)
-        task.add_done_callback(self._background_tasks.discard)
+        self._schedule_stop(device_id, "credential_revoked")
 
     def availability(self) -> str:
         if self.peer_factory is not None:
@@ -206,6 +211,7 @@ class RemoteDesktopHost:
                 generation = creds.store.pairing_generation(device_id)
                 if not generation:
                     raise ValueError("Device is not paired with per-device credentials")
+        closed: RemoteSession | None = None
         async with self.lock:
             updated = dict(self.permissions)
             updated_gens = dict(self._permission_generations)
@@ -221,7 +227,9 @@ class RemoteDesktopHost:
             self._persist_permissions_sync(updated, updated_gens)
             self.permissions = updated
             self._permission_generations = updated_gens
-            await self._close(device_id, "permission_changed")
+            closed = self.sessions.pop(device_id, None)
+        if closed is not None:
+            await self._close_session(closed, "permission_changed")
         ws = self.server._connections.get(device_id)
         if ws is not None:
             await self._send(ws, "remote_desktop/status", self.status(device_id))
@@ -279,32 +287,39 @@ class RemoteDesktopHost:
                     },
                 )
                 return
-            async with self.lock:
-                # A revoke can complete while this request waits for another session to close.
-                perm = self._effective_permission(device_id, ws)
-                if perm == "denied":
-                    await self._send(
-                        ws,
-                        "remote_desktop/error",
-                        {
-                            "code": "authorization_required",
-                            "requestId": request_id,
-                        },
-                    )
-                    return
-                if any(k != device_id for k in self.sessions):
-                    await self._send(
-                        ws, "remote_desktop/error", {"code": "busy", "requestId": request_id}
-                    )
-                    return
-                await self._close(device_id, "replaced")
-                session = RemoteSession(device_id, request_id, perm, ws)
-                session.quality = quality
-                session.audio = audio
-                session.ice_mode = ice_mode
-                session.transport = "relay" if params.get("transport") == "relay" else "webrtc"
-                self.sessions[device_id] = session
-                session.task = asyncio.create_task(self._start(session))
+            while True:
+                previous: RemoteSession | None = None
+                async with self.lock:
+                    # A revoke can complete while this request waits for another session to close.
+                    perm = self._effective_permission(device_id, ws)
+                    if perm == "denied":
+                        await self._send(
+                            ws,
+                            "remote_desktop/error",
+                            {
+                                "code": "authorization_required",
+                                "requestId": request_id,
+                            },
+                        )
+                        return
+                    if any(k != device_id for k in self.sessions):
+                        await self._send(
+                            ws, "remote_desktop/error", {"code": "busy", "requestId": request_id}
+                        )
+                        return
+                    previous = self.sessions.pop(device_id, None)
+                    if previous is None:
+                        session = RemoteSession(device_id, request_id, perm, ws)
+                        session.quality = quality
+                        session.audio = audio
+                        session.ice_mode = ice_mode
+                        session.transport = (
+                            "relay" if params.get("transport") == "relay" else "webrtc"
+                        )
+                        self.sessions[device_id] = session
+                        session.task = asyncio.create_task(self._start(session))
+                        break
+                await self._close_session(previous, "replaced")
         elif method in {
             "webrtc/answer",
             "webrtc/candidate",
@@ -426,14 +441,14 @@ class RemoteDesktopHost:
                 "remote_desktop/error",
                 {"requestId": session.request_id, "code": "capture_or_permission_failed"},
             )
-            asyncio.create_task(self.stop(session.device_id, "start_failed", expected=session))
+            self._schedule_stop(session.device_id, "start_failed", expected=session)
 
     def _state(self, session: RemoteSession, state: str):
         if self.sessions.get(session.device_id) is not session:
             return
         session.state = state
         if state in {"failed", "closed"}:
-            asyncio.create_task(self.stop(session.device_id, "connection_lost", expected=session))
+            self._schedule_stop(session.device_id, "connection_lost", expected=session)
 
     def _input(self, session: RemoteSession, raw: Any):
         if (
@@ -473,7 +488,7 @@ class RemoteDesktopHost:
             session.queue.put_nowait(event)
         except asyncio.QueueFull:
             # End rather than dropping a mouse-up or replaying a delayed click.
-            asyncio.create_task(self.stop(session.device_id, "input_overflow", expected=session))
+            self._schedule_stop(session.device_id, "input_overflow", expected=session)
         except (ValueError, TypeError):
             return
 
@@ -517,13 +532,10 @@ class RemoteDesktopHost:
             await asyncio.sleep(2)
             now = asyncio.get_running_loop().time()
             if now > min(session.deadline, session.expires):
-                asyncio.create_task(
-                    self.stop(session.device_id, "session_expired", expected=session)
-                )
+                self._schedule_stop(session.device_id, "session_expired", expected=session)
                 return
 
-    async def _close(self, device_id: str, reason: str):
-        session = self.sessions.pop(device_id, None)
+    async def _close_session(self, session: RemoteSession | None, reason: str):
         if session is None:
             return
         for task in (session.task, session.consumer, session.watchdog):
@@ -547,12 +559,25 @@ class RemoteDesktopHost:
             {"requestId": session.request_id, "sessionId": session.id, "reason": reason},
         )
 
+    async def _close(self, device_id: str, reason: str):
+        await self._close_session(self.sessions.pop(device_id, None), reason)
+
     async def stop(self, device_id: str, reason="stopped", *, expected=None):
+        session: RemoteSession | None = None
         async with self.lock:
             if expected is None or self.sessions.get(device_id) is expected:
-                await self._close(device_id, reason)
+                session = self.sessions.pop(device_id, None)
+        await self._close_session(session, reason)
 
     async def shutdown(self):
         async with self.lock:
-            for device_id in list(self.sessions):
-                await self._close(device_id, "host_stopped")
+            closing = [self.sessions.pop(device_id) for device_id in list(self.sessions)]
+        for session in closing:
+            await self._close_session(session, "host_stopped")
+        pending = list(self._background_tasks)
+        for task in pending:
+            if not task.done():
+                task.cancel()
+        if pending:
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await asyncio.gather(*pending, return_exceptions=True)

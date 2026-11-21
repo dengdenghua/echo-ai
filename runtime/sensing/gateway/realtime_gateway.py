@@ -251,6 +251,7 @@ class RealtimeGateway(_RealtimeGatewaySessionMixin):
         # long as at least one connection watches the thread.
         self._wake_watch_refs: dict[str, int] = {}
         self._active_turn_threads: set[str] = set()
+        self._deferred_wake_threads: set[str] = set()
         self._auto_turn_tasks: dict[str, asyncio.Task[None]] = {}
         # Audit T-01: turns run as server-resident tasks, decoupled from
         # the originating WS request task. The event loop only keeps WEAK
@@ -524,6 +525,13 @@ class RealtimeGateway(_RealtimeGatewaySessionMixin):
             },
         )
 
+    def _flush_deferred_wake(self, thread_id: str) -> None:
+        if thread_id not in getattr(self, "_deferred_wake_threads", set()):
+            return
+        self._deferred_wake_threads.discard(thread_id)
+        if self._wake_watch_refs.get(thread_id) and hasattr(self, "_schedule_auto_turn"):
+            self._schedule_auto_turn(thread_id)
+
     async def _maybe_auto_turn(self, thread_id: str) -> None:
         """Open a new parent turn when a wakeup report finds the thread idle.
 
@@ -549,6 +557,7 @@ class RealtimeGateway(_RealtimeGatewaySessionMixin):
         if await maybe_deliver(self, thread_id):
             return
         if thread_id in self._active_turn_threads:
+            self._deferred_wake_threads.add(thread_id)
             return
         conn = self._watching_connection(thread_id)
         if conn is None:
@@ -564,10 +573,15 @@ class RealtimeGateway(_RealtimeGatewaySessionMixin):
         if store is None or not store.pending_thread_reports(thread_id):
             return
         try:
+            access = self._require_realtime_thread_access(thread_id, conn, access="write")
+        except _RpcError:
+            return
+        try:
             claim = self._acquire_thread_turn_claim(thread_id)
         except ThreadTurnClaimConflict:
-            # A user turn (possibly in another worker) owns this thread. The
-            # report remains durable and must not open a competing parent.
+            # A user turn (possibly in another worker) owns this thread. Defer
+            # wakeup rather than dropping it so pending reports run once free.
+            self._deferred_wake_threads.add(thread_id)
             return
         except ThreadTurnClaimUnavailable as exc:
             _logger.error(
@@ -598,22 +612,28 @@ class RealtimeGateway(_RealtimeGatewaySessionMixin):
                 )
                 async with self._turn_locks.hold(thread_id):
                     if thread_id in self._active_turn_threads:
+                        self._deferred_wake_threads.add(thread_id)
                         return
                     if not store.pending_thread_reports(thread_id):
                         return
-                    params = {
-                        "threadId": thread_id,
-                        "input": [
-                            {
-                                "type": "text",
-                                "text": "[子代理报告]",
-                                "metadata": {"context": {"auto_wake": True}},
-                            }
-                        ],
-                    }
+                    params = self._sanitize_turn_params(
+                        {
+                            "threadId": thread_id,
+                            "input": [
+                                {
+                                    "type": "text",
+                                    "text": "[子代理报告]",
+                                    "metadata": {"context": {"auto_wake": True}},
+                                }
+                            ],
+                        },
+                        conn,
+                        thread_owner_actor_id=getattr(access, "owner_actor_id", None),
+                        thread_tenant_id=getattr(access, "tenant_id", None),
+                    )
                     self._active_turn_threads.add(thread_id)
                     emitter = _ClaimAwareEmitter(
-                        conn,
+                        _DetachedTurnEmitter(self, thread_id, conn),
                         claim,
                         log=EventLog(thread_log_path(claim.path.parent.parent, thread_id)),
                         runtime=self._runtime,
@@ -649,6 +669,7 @@ class RealtimeGateway(_RealtimeGatewaySessionMixin):
             await self._emit_turn_completed(conn, thread_id, turn)
         finally:
             claim.release()
+            self._flush_deferred_wake(thread_id)
 
     def _prepare_terminal_turn_snapshot(self, thread_id: str, turn: Turn) -> None:
         """Finalize the terminal snapshot without doing any network I/O.
@@ -959,6 +980,7 @@ class RealtimeGateway(_RealtimeGatewaySessionMixin):
             delivery = delivery_service(self)
             if delivery is not None:
                 delivery.notify(thread_id)
+            self._flush_deferred_wake(thread_id)
 
 
 # Type re-exports for runtime authors.

@@ -251,7 +251,10 @@ async def stream_prompt(
     # Fresh cwd: no repository hooks/configs/plugins; Echo supplies instructions
     # and conversation history explicitly. The temporary MCP bearer never enters
     # process arguments or durable engine configuration.
-    with tempfile.TemporaryDirectory(prefix="echo-codebuddy-") as temp:
+    with tempfile.TemporaryDirectory(
+        prefix="echo-codebuddy-",
+        ignore_cleanup_errors=True,
+    ) as temp:
         root = Path(temp)
         config = {
             "mcpServers": {
