@@ -487,3 +487,13 @@ class TestThroughToolExecutor:
         assert step.immune_verdict == "allow"  # trusted source matched
         # journal has the whole chain
         assert len(journal.read_by_type("step")) == 1
+
+
+@pytest.mark.skipif(not HTTP_AVAILABLE, reason="mcp SDK required")
+def test_http_mcp_client_blocks_private_and_metadata_urls(monkeypatch):
+    monkeypatch.delenv("ECHO_MCP_ALLOW_PRIVATE", raising=False)
+    for bad_url in ("http://169.254.169.254/latest/meta-data", "http://127.0.0.1:8080/mcp"):
+        client = HttpMCPClient(MCPServerConfig(name="ssrf", transport="http", url=bad_url))
+        with pytest.raises(MCPClientError, match="SSRF guard"):
+            client._transport()
+        client.close()

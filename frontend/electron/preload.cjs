@@ -118,6 +118,7 @@ const api = {
     openAutomationPermission: invoke("desktop:openAutomationPermission"),
     listItems: invoke("desktop:listItems"),
     openItem: invoke("desktop:openItem"),
+    revealItem: invoke("desktop:revealItem"),
     trashItem: invoke("desktop:trashItem"),
     installContextMenu: invoke("desktop:installContextMenu"),
     removeContextMenu: invoke("desktop:removeContextMenu"),

@@ -172,7 +172,9 @@ def create_computer_router(
                 "owner_id": str(item_owner.get("owner_id") or body_owner["owner_id"]),
                 "owner_label": str(item_owner.get("owner_label") or body_owner["owner_label"]),
             }
-            if body.get("lease_owner_id") and body_owner["owner_id"] != owner["owner_id"]:
+            if (actor is not None or body.get("lease_owner_id")) and body_owner["owner_id"] != owner[
+                "owner_id"
+            ]:
                 diagnostic = _computer_diagnostic(
                     "preview_owner_mismatch",
                     severity="error",

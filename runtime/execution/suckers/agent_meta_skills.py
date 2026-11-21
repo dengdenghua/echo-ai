@@ -507,9 +507,9 @@ def _execute_skill_for_registry(registry: SkillRegistry):
         call_args = prepared.args
         stripped = list(prepared.stripped)
         try:
-            from runtime.execution.tool_engine.coordination_guard import invoke_coordinated
+            from runtime.execution.tool_engine.skill_gate import execute_prepared_inner_skill
 
-            result = invoke_coordinated(skill, call_args)
+            result = execute_prepared_inner_skill(skill, call_args, caller="execute_skill")
         except Exception as exc:  # noqa: BLE001
             return {
                 "ok": False,

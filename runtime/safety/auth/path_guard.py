@@ -86,6 +86,67 @@ def normalize_scoped_relative_path(path: str | Path, scope_root: str | Path) -> 
     return candidate
 
 
+def normalize_windows_path_str(raw: str) -> str:
+    """Strip Windows Win32 extended/device prefixes while preserving UNC servers."""
+    if sys.platform != "win32" and os.name != "nt":
+        return raw
+    text = raw
+    upper = text.upper()
+    if upper.startswith(("\\\\?\\UNC\\", "//?/UNC/", "\\??\\UNC\\")):
+        return "\\\\" + text[8:]
+    if upper.startswith(("\\\\?\\", "//?/", "\\??\\")):
+        return text[4:]
+    return text
+
+
+def windows_ntfs_ads_violation(raw: str) -> str | None:
+    """Detect NTFS Alternate Data Streams (e.g. ``.env::$DATA``, ``foo:bar``)."""
+    if sys.platform != "win32" and os.name != "nt":
+        return None
+    text = normalize_windows_path_str(raw)
+    slash_norm = text.replace("\\", "/")
+    if len(slash_norm) >= 2 and slash_norm[1] == ":" and slash_norm[0].isalpha():
+        remainder = slash_norm[2:]
+    elif slash_norm.startswith("//"):
+        parts = [p for p in slash_norm.lstrip("/").split("/", 2)]
+        remainder = parts[2] if len(parts) > 2 else ""
+    else:
+        remainder = slash_norm
+    for segment in remainder.split("/"):
+        if ":" in segment:
+            return "ntfs_alternate_data_stream"
+    return None
+
+
+def strip_windows_trailing_ambiguity(path_str: str) -> str:
+    """Normalize Win32 trailing dots/spaces on segments (e.g. ``.env.`` -> ``.env``)."""
+    if sys.platform != "win32" and os.name != "nt":
+        return path_str
+    parts = path_str.replace("\\", "/").split("/")
+    cleaned = [
+        part if part in ("", ".", "..") or (len(part) == 2 and part[1] == ":") else part.rstrip(". ")
+        for part in parts
+    ]
+    sep = "\\" if "\\" in path_str and "/" not in path_str else os.sep
+    if path_str.startswith("\\\\"):
+        return "\\\\" + "\\".join(cleaned[2:])
+    joined = sep.join(cleaned)
+    if len(joined) == 2 and joined[1] == ":" and path_str[2:3] in ("\\", "/"):
+        return joined + sep
+    return joined
+
+
+def resolve_canonical_path(raw: str | Path) -> Path:
+    """Resolve ``raw`` and normalize Windows extended-length prefixes."""
+    cleaned = normalize_windows_path_str(str(raw))
+    resolved = Path(cleaned).resolve(strict=False)
+    if sys.platform == "win32" or os.name == "nt":
+        normalized = normalize_windows_path_str(str(resolved))
+        if normalized != str(resolved):
+            return Path(normalized)
+    return resolved
+
+
 def check_path(
     path: str | Path,
     *,
@@ -97,16 +158,21 @@ def check_path(
     if not p_in:
         return PathVerdict(False, p_in, reason="empty_path")
 
-    if sys.platform == "win32" and _has_dos_device(p_in):
+    ads_reason = windows_ntfs_ads_violation(p_in)
+    if ads_reason:
+        return PathVerdict(False, p_in, reason=ads_reason)
+
+    p_clean = normalize_windows_path_str(p_in)
+    if (sys.platform == "win32" or os.name == "nt") and _has_dos_device(p_clean):
         return PathVerdict(False, p_in, reason="dos_device_name")
 
     try:
-        if sandbox_dir is not None and not Path(p_in).is_absolute():
-            base = Path(sandbox_dir).resolve()
-            normalized = normalize_scoped_relative_path(p_in, base)
-            resolved = (base / normalized).resolve()
+        if sandbox_dir is not None and not Path(p_clean).is_absolute():
+            base = resolve_canonical_path(sandbox_dir)
+            normalized = normalize_scoped_relative_path(p_clean, base)
+            resolved = resolve_canonical_path(base / normalized)
         else:
-            resolved = Path(p_in).resolve()
+            resolved = resolve_canonical_path(p_clean)
     except (OSError, RuntimeError) as e:
         return PathVerdict(False, p_in, reason=f"resolve_error: {e}")
 
@@ -114,7 +180,7 @@ def check_path(
 
     if sandbox_dir is not None:
         try:
-            base = Path(sandbox_dir).resolve()
+            base = resolve_canonical_path(sandbox_dir)
             resolved.relative_to(base)
         except ValueError:
             # Oversized tool results live in a private session-scoped spill
@@ -249,13 +315,14 @@ def _check_sensitive(resolved: Path, original: str = "") -> str:
                 return f"sensitive_abs_path: {pref}"
 
     try:
-        home = Path(os.path.expanduser("~")).resolve()
+        home = resolve_canonical_path(os.path.expanduser("~"))
     except (OSError, RuntimeError):
         home = None
 
     if home is not None:
+        canonical_resolved = Path(strip_windows_trailing_ambiguity(str(resolved)))
         try:
-            rel = resolved.relative_to(home)
+            rel = canonical_resolved.relative_to(home)
         except ValueError:
             rel = None
         if rel is not None:

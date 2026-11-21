@@ -198,6 +198,16 @@ export function QuickFileActions({
     }
     throw new Error("请在 ECHO AI 桌面端打开本机文件");
   };
+  const revealPath = async (path: string) => {
+    if (window.echo?.desktop) {
+      const reveal =
+        window.echo.desktop.revealItem ?? window.echo.desktop.openItem;
+      const result = await reveal(path);
+      if (!result.ok) throw new Error(result.error || "无法定位文件");
+      return;
+    }
+    throw new Error("请在 ECHO AI 桌面端定位本机文件");
+  };
   const quoteInTask = () => {
     if (!item) return;
     window.location.hash = "/workspace/realtime/echo-assistant?agent=echo";
@@ -223,8 +233,7 @@ export function QuickFileActions({
     {
       label: copy.preview.actionLocate,
       icon: ExternalLinkIcon,
-      action: () =>
-        item && openPath(item.path.replace(/[\\/][^\\/]+$/, "") || item.path),
+      action: () => item && revealPath(item.path),
     },
   ];
   return (

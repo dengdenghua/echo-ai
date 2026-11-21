@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable
@@ -14,6 +15,7 @@ from runtime.safety.approval.cancellation import (
     OperationCancelled,
     current_cancellation_token,
 )
+from runtime.safety.auth.url_guard import check_url
 
 from .types import MCPServerConfig
 
@@ -415,6 +417,15 @@ class HttpMCPClient(MCPClient):
             token = bearer_for_server(self.config.name, self.config.tenant_id)
             if token:
                 header_values["Authorization"] = f"Bearer {token}"
+        url = str(self.config.url or "")
+        allow_private = os.environ.get("ECHO_MCP_ALLOW_PRIVATE", "").strip().lower() in {
+            "1",
+            "true",
+            "yes",
+        }
+        verdict = check_url(url, allow_private=allow_private, resolve_dns=True)
+        if not verdict.allow:
+            raise MCPClientError(f"MCP URL blocked by SSRF guard: {verdict.reason}")
         headers: dict[str, str] | None = header_values or None
         timeout = max(1.0, self.config.timeout_ms / 1000.0)
         if self.config.transport == "sse":
@@ -447,7 +458,11 @@ class HttpMCPClient(MCPClient):
         try:
             import httpx2
 
-            client = httpx2.AsyncClient(headers=headers, timeout=timeout)
+            client = httpx2.AsyncClient(
+                headers=headers,
+                timeout=timeout,
+                follow_redirects=False,
+            )
         except ImportError:  # pragma: no cover — httpx2 missing, degrade to default
             client = None
         if client is None:

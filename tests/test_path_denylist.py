@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -154,3 +155,23 @@ def test_path_guard_unrelated_path_passes(
     f.write_text("x")
     verdict = check_path(str(f))
     assert verdict.allow is True
+
+
+def test_windows_extended_prefix_and_trailing_dot_still_blocked(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    tmp_state: Path,
+) -> None:
+    if os.name != "nt":
+        pytest.skip("windows-only path normalization")
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    pdn.add_user_denylist_entry(str(vault))
+    ext_target = "\\\\?\\" + str(vault / "secret.txt")
+    blocked, _ = pdn.is_blocked(ext_target)
+    assert blocked is True
+    dot_target = str(vault) + ".\\secret.txt"
+    blocked_dot, _ = pdn.is_blocked(dot_target)
+    assert blocked_dot is True
+    ads_blocked, _ = pdn.is_blocked(str(vault / "secret.txt::$DATA"))
+    assert ads_blocked is True

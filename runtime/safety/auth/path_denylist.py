@@ -224,10 +224,20 @@ def is_blocked(resolved: str | Path, *, include_defaults: bool = True) -> tuple[
       * user-saved denylist
       * current per-turn denylist (ContextVar)
     """
+    from runtime.safety.auth.path_guard import (
+        resolve_canonical_path,
+        strip_windows_trailing_ambiguity,
+        windows_ntfs_ads_violation,
+    )
+
+    raw_in = str(resolved)
+    if windows_ntfs_ads_violation(raw_in):
+        return True, "ntfs_alternate_data_stream"
+
     try:
-        target = str(Path(resolved).resolve(strict=False))
+        target = strip_windows_trailing_ambiguity(str(resolve_canonical_path(raw_in)))
     except (OSError, ValueError):
-        target = str(resolved)
+        target = strip_windows_trailing_ambiguity(raw_in)
     target_norm = os.path.normcase(target)
 
     candidates: list[str] = []
@@ -243,7 +253,7 @@ def is_blocked(resolved: str | Path, *, include_defaults: bool = True) -> tuple[
         expanded = _expand(raw)
         if not expanded:
             continue
-        prefix_norm = os.path.normcase(expanded)
+        prefix_norm = os.path.normcase(strip_windows_trailing_ambiguity(expanded))
         # Exact match or directory-prefix match.
         if target_norm == prefix_norm:
             return True, raw

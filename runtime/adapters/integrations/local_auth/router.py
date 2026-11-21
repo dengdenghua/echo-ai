@@ -449,8 +449,12 @@ def create_local_auth_router(
             )
 
         if not config.allow_any_username:
-            if username not in config.allowed_usernames:
-                raise HTTPException(status_code=403, detail="用户名不在白名单")
+            _limited_credential_check(
+                limiters,
+                _failure_key(request, username),
+                lambda: username in config.allowed_usernames,
+                "用户名或密码错误",
+            )
             return
 
     @router.post("/login", response_model=LoginResponse)

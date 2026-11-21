@@ -292,3 +292,45 @@ class TestTaskLifecycle:
         assert "event: snapshot" in stream
         assert "event: update" in stream
         assert a2a_app.get("/api/a2a/tasks/watch-me").json()["status"] == "completed"
+
+
+@pytest.mark.parametrize(
+    "blocked_url",
+    [
+        "http://127.0.0.1:9999/agent",
+        "http://169.254.169.254/latest/meta-data",
+        "http://10.0.0.8/agent",
+    ],
+)
+def test_register_agent_blocks_ssrf_urls_without_tunnel_token(a2a_app, monkeypatch, blocked_url):
+    _install_sdk_mock(monkeypatch)
+    resp = a2a_app.post("/api/a2a/agents/register", json={"url": blocked_url})
+    assert resp.status_code == 400
+
+
+def test_register_agent_allows_loopback_ssh_tunnel_only_with_bearer_token(a2a_app, monkeypatch):
+    _install_sdk_mock(monkeypatch)
+
+    class _Card:
+        name = "Tunnel Agent"
+        description = "via tunnel"
+        version = "1.0.0"
+        skills = []
+        capabilities = None
+
+    class _FakeOwnedClient:
+        agent_card = _Card()
+
+        async def close(self):
+            return None
+
+    async def _fake_remote_client(_entry, token=None):
+        assert token
+        return _FakeOwnedClient()
+
+    monkeypatch.setattr("runtime.sensing.gateway.remote_credentials.remote_client", _fake_remote_client)
+    resp = a2a_app.post(
+        "/api/a2a/agents/register",
+        json={"url": "http://127.0.0.1:19443", "bearer_token": "x" * 24},
+    )
+    assert resp.status_code == 200, resp.text

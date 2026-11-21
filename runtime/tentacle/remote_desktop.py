@@ -51,15 +51,84 @@ class RemoteDesktopHost:
         self.peer_factory = peer_factory
         self.input_factory = input_factory
         self.permissions: dict[str, str] = {}
+        self._permission_generations: dict[str, str | None] = {}
+        self._bound_credentials: set[int] = set()
+        self._background_tasks: set[asyncio.Task[Any]] = set()
         self.sessions: dict[str, RemoteSession] = {}
         self.lock = asyncio.Lock()
         try:
             stored = json.loads(state_path.read_text("utf-8"))
-            self.permissions = {
-                k: v for k, v in stored.items() if isinstance(k, str) and v in {"view", "control"}
-            }
+            if isinstance(stored, dict):
+                for k, v in stored.items():
+                    if not isinstance(k, str):
+                        continue
+                    if isinstance(v, str) and v in {"view", "control"}:
+                        self.permissions[k] = v
+                    elif isinstance(v, dict) and v.get("mode") in {"view", "control"}:
+                        self.permissions[k] = str(v["mode"])
+                        gen = v.get("generation")
+                        if isinstance(gen, str) and gen:
+                            self._permission_generations[k] = gen
         except (OSError, ValueError, AttributeError, TypeError):
             pass  # A missing or damaged file never grants remote access.
+        creds = self._device_credentials()
+        if creds is not None:
+            self.bind_device_credentials(creds)
+
+    def _device_credentials(self) -> Any:
+        return getattr(self.server, "device_credentials", None)
+
+    def bind_device_credentials(self, creds: Any) -> None:
+        if creds is None or id(creds) in self._bound_credentials:
+            return
+        self._bound_credentials.add(id(creds))
+        add_listener = getattr(creds, "add_revocation_listener", None)
+        if callable(add_listener):
+            add_listener(self._on_device_revoked)
+
+    def _persist_permissions_sync(
+        self, permissions: dict[str, str], generations: dict[str, str | None]
+    ) -> None:
+        payload: dict[str, Any] = {}
+        for device_id, mode in permissions.items():
+            gen = generations.get(device_id)
+            payload[device_id] = {"mode": mode, "generation": gen} if gen else mode
+        self.state_path.parent.mkdir(parents=True, exist_ok=True)
+        temp = self.state_path.with_suffix(".tmp")
+        temp.write_text(json.dumps(payload), encoding="utf-8")
+        temp.replace(self.state_path)
+
+    def _effective_permission(self, device_id: str, ws: Any = None) -> str:
+        mode = self.permissions.get(device_id, "denied")
+        if mode == "denied":
+            return "denied"
+        creds = self._device_credentials()
+        if creds is None:
+            return mode
+        current_gen = creds.store.pairing_generation(device_id)
+        if not current_gen or self._permission_generations.get(device_id) != current_gen:
+            return "denied"
+        sock = ws if ws is not None else self.server._connections.get(device_id)
+        if sock is not None and creds.auth_mode(device_id, sock) != "per-device":
+            return "denied"
+        return mode
+
+    def _on_device_revoked(self, device_id: str) -> None:
+        updated = dict(self.permissions)
+        updated_gens = dict(self._permission_generations)
+        updated.pop(device_id, None)
+        updated_gens.pop(device_id, None)
+        self.permissions = updated
+        self._permission_generations = updated_gens
+        with contextlib.suppress(OSError):
+            self._persist_permissions_sync(updated, updated_gens)
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        task = asyncio.create_task(self.stop(device_id, "credential_revoked"))
+        self._background_tasks.add(task)
+        task.add_done_callback(self._background_tasks.discard)
 
     def availability(self) -> str:
         if self.peer_factory is not None:
@@ -106,11 +175,16 @@ class RemoteDesktopHost:
             ],
         }
         if device_id is None:
-            result["permissions"] = dict(self.permissions)
+            result["permissions"] = {
+                k: mode
+                for k in list(self.permissions)
+                if (mode := self._effective_permission(k)) != "denied"
+            }
         else:
             result.pop("active")
-            result["permission"] = self.permissions.get(device_id, "denied")
-            if result["permission"] == "denied":
+            perm = self._effective_permission(device_id)
+            result["permission"] = perm
+            if perm == "denied":
                 result["state"] = "authorization_required"
         return result
 
@@ -119,17 +193,34 @@ class RemoteDesktopHost:
             raise ValueError("Invalid remote permission")
         if mode != "denied" and device_id not in self.server._connections:
             raise ValueError("Device must be connected before authorization")
+        generation: str | None = None
+        if mode != "denied":
+            creds = self._device_credentials()
+            if creds is not None:
+                self.bind_device_credentials(creds)
+                ws = self.server._connections.get(device_id)
+                if creds.auth_mode(device_id, ws) != "per-device":
+                    raise ValueError(
+                        "Remote desktop authorization requires per-device credentials"
+                    )
+                generation = creds.store.pairing_generation(device_id)
+                if not generation:
+                    raise ValueError("Device is not paired with per-device credentials")
         async with self.lock:
             updated = dict(self.permissions)
+            updated_gens = dict(self._permission_generations)
             if mode == "denied":
                 updated.pop(device_id, None)
+                updated_gens.pop(device_id, None)
             else:
                 updated[device_id] = mode
-            self.state_path.parent.mkdir(parents=True, exist_ok=True)
-            temp = self.state_path.with_suffix(".tmp")
-            temp.write_text(json.dumps(updated), encoding="utf-8")
-            temp.replace(self.state_path)
+                if generation is not None:
+                    updated_gens[device_id] = generation
+                else:
+                    updated_gens.pop(device_id, None)
+            self._persist_permissions_sync(updated, updated_gens)
             self.permissions = updated
+            self._permission_generations = updated_gens
             await self._close(device_id, "permission_changed")
         ws = self.server._connections.get(device_id)
         if ws is not None:
@@ -190,7 +281,8 @@ class RemoteDesktopHost:
                 return
             async with self.lock:
                 # A revoke can complete while this request waits for another session to close.
-                if self.permissions.get(device_id, "denied") == "denied":
+                perm = self._effective_permission(device_id, ws)
+                if perm == "denied":
                     await self._send(
                         ws,
                         "remote_desktop/error",
@@ -206,7 +298,7 @@ class RemoteDesktopHost:
                     )
                     return
                 await self._close(device_id, "replaced")
-                session = RemoteSession(device_id, request_id, self.permissions[device_id], ws)
+                session = RemoteSession(device_id, request_id, perm, ws)
                 session.quality = quality
                 session.audio = audio
                 session.ice_mode = ice_mode
@@ -370,7 +462,7 @@ class RemoteDesktopHost:
             session.sequence = sequence
             if (
                 session.permission != "control"
-                or self.permissions.get(session.device_id) != "control"
+                or self._effective_permission(session.device_id, session.socket) != "control"
             ):
                 session.peer.send(
                     json.dumps(
@@ -388,7 +480,7 @@ class RemoteDesktopHost:
     async def _consume(self, session: RemoteSession):
         while True:
             event = await session.queue.get()
-            if self.permissions.get(session.device_id) != "control":
+            if self._effective_permission(session.device_id, session.socket) != "control":
                 continue
             ok = True
             focus = None

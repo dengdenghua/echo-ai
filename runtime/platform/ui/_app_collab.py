@@ -146,7 +146,10 @@ def mount_collaboration(
 
             if env_flag(PER_DEVICE_AUTH_ENV, True):
                 try:
-                    install_per_device_auth(_tentacle_coordinator.ws_server)
+                    _tentacle_auth = install_per_device_auth(_tentacle_coordinator.ws_server)
+                    _remote_host = getattr(_tentacle_coordinator, "remote_desktop", None)
+                    if _remote_host is not None:
+                        _remote_host.bind_device_credentials(_tentacle_auth)
                 except Exception:  # noqa: BLE001
                     logging.getLogger(__name__).warning(
                         "tentacle per-device credentials unavailable; shared-token mode only",

@@ -5652,7 +5652,8 @@ export default function DesignPage({
   );
   const revealNodeAsset = useCallback(async (node: DesignCanvasNode) => {
     if (!node.asset?.path || !window.echo?.desktop) return;
-    const result = await window.echo.desktop.openItem(node.asset.path);
+    const reveal = window.echo.desktop.revealItem ?? window.echo.desktop.openItem;
+    const result = await reveal(node.asset.path);
     if (!result.ok) toast.error(result.error || "无法在 Finder 中打开");
   }, []);
   const saveNodeToLibrary = useCallback(
