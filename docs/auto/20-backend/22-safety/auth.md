@@ -168,6 +168,10 @@ tier: "core"
 | --- | --- | --- |
 | class | `class PathVerdict` |  |
 | func | `def normalize_scoped_relative_path(path, scope_root)` | Strip an accidentally repeated multi-part scope prefix. |
+| func | `def normalize_windows_path_str(raw)` | Strip Windows Win32 extended/device prefixes while preserving UNC servers. |
+| func | `def windows_ntfs_ads_violation(raw)` | Detect NTFS Alternate Data Streams (e.g. ``.env::$DATA``, ``foo:bar``). |
+| func | `def strip_windows_trailing_ambiguity(path_str)` | Normalize Win32 trailing dots/spaces on segments (e.g. ``.env.`` -> ``.env``). |
+| func | `def resolve_canonical_path(raw)` | Resolve ``raw`` and normalize Windows extended-length prefixes. |
 | func | `def check_path(path, sandbox_dir, allow_sensitive, must_exist)` |  |
 | func | `def is_safe_path(path, sandbox_dir, allow_sensitive)` |  |
 
@@ -262,15 +266,15 @@ tier: "core"
 
 ## Who imports this
 
-**237** file(s) reference this package:
+**241** file(s) reference this package:
 
-- **`runtime/adapters/`** · 6 file(s)
+- **`runtime/adapters/`** · 7 file(s)
   - `runtime/adapters/integrations/local_auth/router.py`
   - `runtime/adapters/integrations/oct/router_auth.py`
   - `runtime/adapters/integrations/social_auth.py`
+  - `runtime/adapters/mcp_client/client.py`
   - `runtime/adapters/mcp_client/oauth.py`
-  - `runtime/adapters/mcp_client/oauth_discovery.py`
-  - `runtime/adapters/web_auth.py`
+  - _… and 2 more_
 - **`runtime/cli_core.py/`** · 1 file(s)
   - `runtime/cli_core.py`
 - **`runtime/cli_execution.py/`** · 1 file(s)
@@ -284,13 +288,13 @@ tier: "core"
   - `runtime/core/nerves/reflex/actions.py`
   - `runtime/core/nerves/reflex/broadcast.py`
   - `runtime/core/nerves/reflex/tiers.py`
-- **`runtime/execution/`** · 34 file(s)
+- **`runtime/execution/`** · 36 file(s)
   - `runtime/execution/codebuddy_roles.py`
   - `runtime/execution/codex_backend/_account_catalog.py`
   - `runtime/execution/codex_backend/account.py`
   - `runtime/execution/codex_backend/model_profile.py`
   - `runtime/execution/codex_backend/role_runner.py`
-  - _… and 29 more_
+  - _… and 31 more_
 - **`runtime/memory/`** · 17 file(s)
   - `runtime/memory/diagnostics/_trace_store_replay_storage.py`
   - `runtime/memory/diagnostics/_trace_store_storage.py`
@@ -319,13 +323,13 @@ tier: "core"
   - `runtime/safety/evolution/fitness.py`
   - `runtime/safety/evolution/proposal_ledger.py`
   - _… and 19 more_
-- **`runtime/sensing/`** · 108 file(s)
+- **`runtime/sensing/`** · 109 file(s)
   - `runtime/sensing/gateway/_agent_trace_router_stores.py`
   - `runtime/sensing/gateway/_agents_endpoints.py`
   - `runtime/sensing/gateway/_config_endpoints.py`
   - `runtime/sensing/gateway/_config_endpoints_codebuddy.py`
   - `runtime/sensing/gateway/_config_endpoints_codex.py`
-  - _… and 103 more_
+  - _… and 104 more_
 - **`runtime/tentacle/`** · 5 file(s)
   - `runtime/tentacle/_dashboard_mcp_routes.py`
   - `runtime/tentacle/_dashboard_screen_routes.py`

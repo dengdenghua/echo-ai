@@ -22,6 +22,7 @@ class Capture:
 
     def frame(self):
         from PIL import Image
+
         return Image.new("RGB", (160, 90))
 
     def close(self):
@@ -33,8 +34,10 @@ class Tone:
 
     def __init__(self, rate, channels):
         self.rate, self.channels, self.closed = rate, channels, False
-        self.pcm = b"".join(struct.pack("<h", int(6000 * math.sin(2 * math.pi * 440 * i / rate)))
-                            * channels for i in range(rate // 50))
+        self.pcm = b"".join(
+            struct.pack("<h", int(6000 * math.sin(2 * math.pi * 440 * i / rate))) * channels
+            for i in range(rate // 50)
+        )
         self.instances.append(self)
 
     def read(self):
@@ -46,13 +49,18 @@ class Tone:
 
 
 @pytest.mark.asyncio
-async def test_audio_requires_live_identity_authorization_and_explicit_opt_in(tmp_path, monkeypatch):
+async def test_audio_requires_live_identity_authorization_and_explicit_opt_in(
+    tmp_path, monkeypatch
+):
     monkeypatch.setenv("ECHO_REMOTE_ICE_SERVERS", "[]")
     server = SimpleNamespace(_connections={"phone": Socket()})
     Tone.instances = []
-    host = RemoteDesktopHost(server, tmp_path / "grants.json",
-                            peer_factory=partial(DesktopPeer, capture_factory=Capture,
-                                                 audio_factory=Tone), input_factory=Input)
+    host = RemoteDesktopHost(
+        server,
+        tmp_path / "grants.json",
+        peer_factory=partial(DesktopPeer, capture_factory=Capture, audio_factory=Tone),
+        input_factory=Input,
+    )
     request = {"method": "webrtc/request", "params": {"requestId": "audio", "audio": True}}
     try:
         await host.handle("phone", request, Socket())
@@ -72,7 +80,9 @@ async def test_audio_requires_live_identity_authorization_and_explicit_opt_in(tm
         await host.handle("phone", request, server._connections["phone"])
         await host.sessions["phone"].task
         assert len(Tone.instances) == 1
-        assert host.sessions["phone"].input is None  # View permission may listen, never inject input.
+        assert (
+            host.sessions["phone"].input is None
+        )  # View permission may listen, never inject input.
         await host.grant("phone", "denied")
         assert not host.sessions and Tone.instances[0].closed
     finally:
@@ -94,6 +104,7 @@ async def test_actual_webrtc_opus_audio_and_video_arrive_together():
             # Ignore the codec's initial delay, then inspect decoded samples.
             frames = [await track.recv() for _ in range(5 if track.kind == "audio" else 1)]
             tracks[track.kind] = frames[-1]
+
         tasks.append(asyncio.create_task(receive()))
 
     try:
@@ -120,11 +131,14 @@ async def test_actual_webrtc_opus_audio_and_video_arrive_together():
 async def test_missing_audio_does_not_break_video(peer_type):
     def missing(*args):
         raise OSError("sensitive native paths must never be forwarded")
+
     if peer_type is DesktopPeer:
         peer = peer_type([], lambda _: None, lambda _: None, Capture, missing)
     else:
+
         async def emit(*args):
             pass
+
         peer = peer_type(emit, Capture, missing)
     peer.configure_audio(True)
     try:
@@ -139,15 +153,17 @@ async def test_missing_audio_does_not_break_video(peer_type):
 @pytest.mark.asyncio
 async def test_relay_audio_is_bounded_pcm_and_closes_on_slow_connection():
     packets = []
+
     async def emit(method, params):
         if method == "remote_desktop/audio":
             packets.append(params)
-            await asyncio.sleep(.08)
+            await asyncio.sleep(0.08)
+
     peer = RelayedDesktopPeer(emit, Capture, Tone)
     peer.configure_audio(True)
     await peer.prepare()
     await peer.offer()
-    await asyncio.sleep(.24)
+    await asyncio.sleep(0.24)
     capture = peer.audio.capture
     await asyncio.wait_for(peer.close(), 1)
     assert 1 <= len(packets) <= 4
@@ -160,11 +176,14 @@ async def test_relay_audio_is_bounded_pcm_and_closes_on_slow_connection():
 @pytest.mark.asyncio
 async def test_device_loss_emits_safe_status_and_releases_capture():
     states = []
+
     class Lost(Tone):
         def read(self):
             raise OSError("unplugged private device name")
+
     async def status(state):
         states.append(state)
+
     stream = audio.SessionAudio(capture_factory=Lost)
     stream.configure(True, status)
     assert await stream.prepare()
@@ -190,14 +209,17 @@ def test_native_queue_discards_old_audio_and_never_grows():
 @pytest.mark.asyncio
 async def test_cancelled_audio_initialization_is_still_closed_without_orphaning_a_worker():
     import threading
+
     entered, release = threading.Event(), threading.Event()
     captures = []
+
     def delayed(rate, channels):
         entered.set()
         assert release.wait(timeout=2)
         capture = Tone(rate, channels)
         captures.append(capture)
         return capture
+
     stream = audio.SessionAudio(capture_factory=delayed)
     stream.configure(True)
     preparing = asyncio.create_task(stream.prepare())
@@ -214,10 +236,13 @@ async def test_cancelled_audio_initialization_is_still_closed_without_orphaning_
 
 def test_windows_never_falls_back_to_a_microphone(monkeypatch):
     import sys
+
     terminated = []
-    device = SimpleNamespace(get_default_wasapi_loopback=lambda: {"isLoopbackDevice": False},
-                             terminate=lambda: terminated.append(True),
-                             open=lambda **_: pytest.fail("Must not open a recording device"))
+    device = SimpleNamespace(
+        get_default_wasapi_loopback=lambda: {"isLoopbackDevice": False},
+        terminate=lambda: terminated.append(True),
+        open=lambda **_: pytest.fail("Must not open a recording device"),
+    )
     monkeypatch.setattr(audio.sys, "platform", "win32")
     monkeypatch.setattr(audio, "_windows_com", lambda: None)
     monkeypatch.setitem(sys.modules, "pyaudiowpatch", SimpleNamespace(PyAudio=lambda: device))
@@ -231,8 +256,9 @@ def test_windows_audio_com_reference_is_balanced(monkeypatch, result, owns_refer
     import ctypes
 
     released = []
-    ole32 = SimpleNamespace(CoInitializeEx=lambda *args: result,
-                            CoUninitialize=lambda: released.append(True))
+    ole32 = SimpleNamespace(
+        CoInitializeEx=lambda *args: result, CoUninitialize=lambda: released.append(True)
+    )
     monkeypatch.setattr(ctypes, "WinDLL", lambda _: ole32, raising=False)
     release = audio._windows_com()
     if release:
@@ -243,8 +269,10 @@ def test_windows_audio_com_reference_is_balanced(monkeypatch, result, owns_refer
 def test_windows_audio_com_failure_does_not_claim_a_reference(monkeypatch):
     import ctypes
 
-    ole32 = SimpleNamespace(CoInitializeEx=lambda *args: -2147467259,
-                            CoUninitialize=lambda: pytest.fail("No COM reference was acquired"))
+    ole32 = SimpleNamespace(
+        CoInitializeEx=lambda *args: -2147467259,
+        CoUninitialize=lambda: pytest.fail("No COM reference was acquired"),
+    )
     monkeypatch.setattr(ctypes, "WinDLL", lambda _: ole32, raising=False)
     with pytest.raises(OSError, match="audio thread initialization"):
         audio._windows_com()
@@ -252,19 +280,30 @@ def test_windows_audio_com_failure_does_not_claim_a_reference(monkeypatch):
 
 def test_linux_captures_only_the_default_output_monitor(monkeypatch):
     import io
+
     calls = []
+
     class Process:
         stdout = io.BytesIO(bytes(3840))
         stopped = False
-        def poll(self): return 0 if self.stopped else None
-        def terminate(self): self.stopped = True
-        def wait(self, **kwargs): return 0
+
+        def poll(self):
+            return 0 if self.stopped else None
+
+        def terminate(self):
+            self.stopped = True
+
+        def wait(self, **kwargs):
+            return 0
+
     process = Process()
     monkeypatch.setattr(audio.sys, "platform", "linux")
     monkeypatch.setattr(audio.shutil, "which", lambda _: "/usr/bin/parec")
+
     def popen(command, **kwargs):
         calls.append((command, kwargs))
         return process
+
     monkeypatch.setattr(audio.subprocess, "Popen", popen)
     capture = audio.SystemAudioCapture()
     try:

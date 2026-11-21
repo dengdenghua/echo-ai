@@ -6,7 +6,7 @@
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "https://github.com/echo-ai/echo-ai.git",
+    "url": "https://github.com/dengdenghua/echo-ai.git",
     "directory": "frontend"
   },
   "private": true,

@@ -69,7 +69,12 @@ class RemoteDesktopHost:
                         gen = v.get("generation")
                         if isinstance(gen, str) and gen:
                             self._permission_generations[k] = gen
-        except (OSError, ValueError, AttributeError, TypeError):
+        except (
+            OSError,
+            ValueError,
+            AttributeError,
+            TypeError,
+        ):  # intentional: damaged file never grants remote access
             pass  # A missing or damaged file never grants remote access.
         creds = self._device_credentials()
         if creds is not None:
@@ -205,9 +210,7 @@ class RemoteDesktopHost:
                 self.bind_device_credentials(creds)
                 ws = self.server._connections.get(device_id)
                 if creds.auth_mode(device_id, ws) != "per-device":
-                    raise ValueError(
-                        "Remote desktop authorization requires per-device credentials"
-                    )
+                    raise ValueError("Remote desktop authorization requires per-device credentials")
                 generation = creds.store.pairing_generation(device_id)
                 if not generation:
                     raise ValueError("Device is not paired with per-device credentials")

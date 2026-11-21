@@ -16,10 +16,10 @@ from pathlib import Path
 from typing import Any
 
 from runtime.execution.codebuddy_events import CodeBuddyError, CodeBuddyEvents
-from runtime.execution.host_mcp_connection import HostMCPConnection
+from runtime.execution.engine_packages.node_runtime import node_executable
 from runtime.execution.engine_packages.store import installed_executable
 from runtime.execution.engine_packages.versions import leased
-from runtime.execution.engine_packages.node_runtime import node_executable
+from runtime.execution.host_mcp_connection import HostMCPConnection
 
 
 def executable() -> str | None:
@@ -122,9 +122,16 @@ def _catalog_signature(binary: str) -> tuple:
 @lru_cache(maxsize=4)
 def _control_capabilities(binary: str, signature: tuple) -> dict:
     try:
-        result = subprocess.run(command(binary) + ["--help"], env=child_environment(),
-            capture_output=True, text=True, encoding="utf8", errors="replace", timeout=10,
-            **({"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}))
+        result = subprocess.run(
+            command(binary) + ["--help"],
+            env=child_environment(),
+            capture_output=True,
+            text=True,
+            encoding="utf8",
+            errors="replace",
+            timeout=10,
+            **({"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}),
+        )
         help_text = result.stdout if result.returncode == 0 else ""
         return {"effort": "--effort <" in help_text, "autocompact": "--autocompact <" in help_text}
     except (OSError, subprocess.SubprocessError, CodeBuddyError):
@@ -133,7 +140,11 @@ def _control_capabilities(binary: str, signature: tuple) -> dict:
 
 def control_capabilities() -> dict:
     binary = executable()
-    return _control_capabilities(binary, _catalog_signature(binary)) if binary else {"effort": False, "autocompact": False}
+    return (
+        _control_capabilities(binary, _catalog_signature(binary))
+        if binary
+        else {"effort": False, "autocompact": False}
+    )
 
 
 def model_catalog() -> list[str]:
@@ -229,9 +240,18 @@ async def stream_prompt(
     reasoning_effort: str | None = None,
     autocompact: int | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
-    if reasoning_effort is not None and reasoning_effort not in {"minimal", "low", "medium", "high", "xhigh", "max"}:
+    if reasoning_effort is not None and reasoning_effort not in {
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+    }:
         raise CodeBuddyError("不支持的 CodeBuddy 思考等级")
-    if autocompact is not None and (type(autocompact) is not int or not 100000 <= autocompact <= 1000000):
+    if autocompact is not None and (
+        type(autocompact) is not int or not 100000 <= autocompact <= 1000000
+    ):
         raise CodeBuddyError("自动压缩预算必须在 100K 到 1M 之间")
     ready = inspect_readiness()
     if not ready["available"]:
@@ -239,6 +259,7 @@ async def stream_prompt(
     if interrupted():
         raise asyncio.CancelledError()
     from runtime.execution.codebuddy_model_capabilities import model_capabilities
+
     capability = await asyncio.to_thread(model_capabilities, [model])
     selected = capability.get(model)
     if selected is not None:

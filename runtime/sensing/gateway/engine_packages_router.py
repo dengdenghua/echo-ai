@@ -138,7 +138,7 @@ def create_engine_packages_router(
 
     @router.post("/api/engines/{engine_id}/update", response_model=EngineStatus)
     async def update_engine(engine_id: str, request: Request) -> EngineStatus:
-        _auth(request)
+        _auth(request)  # AUTH-OK: actor-agnostic — admin role checked next
         _require_admin(request)
         _known(engine_id)
         try:
@@ -149,7 +149,7 @@ def create_engine_packages_router(
 
     @router.post("/api/engines/{engine_id}/rollback", response_model=EngineStatus)
     async def rollback_engine(engine_id: str, request: Request) -> EngineStatus:
-        _auth(request)
+        _auth(request)  # AUTH-OK: actor-agnostic — admin role checked next
         _require_admin(request)
         _known(engine_id)
         try:

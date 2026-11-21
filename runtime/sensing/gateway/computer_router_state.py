@@ -12,8 +12,8 @@ module-level function.
 
 from __future__ import annotations
 
-import threading
 import tempfile
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -37,7 +37,9 @@ class ComputerRouterState:
         # Packaged cwd is under Roaming/AppData, which the file guard denies.
         # Put generated captures in the OS temp area; the same guard still
         # validates every capture and respects explicit user deny rules.
-        default_factory=lambda: (Path(tempfile.gettempdir()) / "echo-computer-automation" / "screenshots").resolve()
+        default_factory=lambda: (
+            Path(tempfile.gettempdir()) / "echo-computer-automation" / "screenshots"
+        ).resolve()
     )
     control_sessions: ControlSessionStore = field(default_factory=ControlSessionStore)
     # Optional side-channel: waiting_user escalation watchdog. When set,

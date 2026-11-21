@@ -4,7 +4,6 @@ import hashlib
 import json
 from typing import Any
 
-
 # Stamped by the supervisor each time a task enters WAITING_APPROVAL, so two
 # requests that look alike (same tool, reason and decision count) still differ.
 APPROVAL_REQUEST_ID_KEY = "approval_request_id"

@@ -1,4 +1,5 @@
 """Bounded document readback through the real UIA traversal (no desktop input)."""
+
 from types import SimpleNamespace
 
 import pytest
@@ -23,16 +24,19 @@ class TextControl:
         def read(limit):
             self.requests.append(limit)
             return self.text[:limit]
+
         return SimpleNamespace(DocumentRange=SimpleNamespace(GetText=read))
 
 
 @pytest.fixture
 def tree(monkeypatch):
     def install(*controls):
-        root = SimpleNamespace(ControlTypeName="WindowControl", Name="QA",
-                               GetChildren=lambda: list(controls))
+        root = SimpleNamespace(
+            ControlTypeName="WindowControl", Name="QA", GetChildren=lambda: list(controls)
+        )
         monkeypatch.setattr(uia, "_check_uia", lambda: None)
         monkeypatch.setattr(uia, "uiautomation", SimpleNamespace(GetForegroundControl=lambda: root))
+
     return install
 
 
@@ -82,8 +86,10 @@ def test_offscreen_document_is_not_read_when_filtered(tree):
 
 def test_disappearing_provider_cannot_claim_empty_document(tree):
     control = TextControl("text")
+
     def broken():
         raise RuntimeError("provider failure with private data")
+
     control.GetTextPattern = broken
     tree(control)
     result = uia._computer_uia_tree(include_text=True)
@@ -112,17 +118,32 @@ def test_readback_reaches_model_tool_output(tree):
 
     content = "中文回读🙂\n第二行"
     tree(TextControl(content))
-    registry = SimpleNamespace(has=lambda _: True, is_enabled=lambda _: True,
-        get=lambda _: SimpleNamespace(handler=uia._computer_uia_find))
+    registry = SimpleNamespace(
+        has=lambda _: True,
+        is_enabled=lambda _: True,
+        get=lambda _: SimpleNamespace(handler=uia._computer_uia_find),
+    )
     stack = SimpleNamespace(executor=SimpleNamespace(registry=registry))
-    provider = SimpleNamespace(request=lambda *a, **k: ApprovalDecision(
-        approved=True, reason="synthetic document readback only"))
-    with session_scope(Session(actor="test", metadata={
-        "permission_mode": "default", "_approval_provider": provider,
-    })):
-        output, failed = execute_native_tool_call(stack, {
-            "name": "computer_uia_find",
-            "arguments": {"query": "Text editor", "include_text": True},
-        })
+    provider = SimpleNamespace(
+        request=lambda *a, **k: ApprovalDecision(
+            approved=True, reason="synthetic document readback only"
+        )
+    )
+    with session_scope(
+        Session(
+            actor="test",
+            metadata={
+                "permission_mode": "default",
+                "_approval_provider": provider,
+            },
+        )
+    ):
+        output, failed = execute_native_tool_call(
+            stack,
+            {
+                "name": "computer_uia_find",
+                "arguments": {"query": "Text editor", "include_text": True},
+            },
+        )
     assert not failed
     assert json.loads(output)["matches"][0]["text"] == content

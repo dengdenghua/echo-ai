@@ -1,4 +1,5 @@
 """Desktop actions must preserve Echo's interactive shell and other workspaces."""
+
 import sys
 from types import SimpleNamespace
 
@@ -12,6 +13,7 @@ def test_echo_show_desktop_preserves_shell_dock_and_other_workspaces(tmp_path, m
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     monkeypatch.setattr(actions.os, "getuid", lambda: 1000, raising=False)
     calls = []
+
     def run(*args):
         calls.append(args)
         if args == ("/usr/bin/wmctrl", "-lp"):
@@ -21,6 +23,7 @@ def test_echo_show_desktop_preserves_shell_dock_and_other_workspaces(tmp_path, m
         if args[0] == "/usr/bin/xprop":
             return "_NET_WM_WINDOW_TYPE_DOCK" if args[2] == "0x03" else "_NET_WM_WINDOW_TYPE_NORMAL"
         return ""
+
     monkeypatch.setattr(actions, "run", run)
     actions.show_desktop()
     assert ("/usr/bin/xdotool", "windowminimize", "0x02") in calls

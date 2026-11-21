@@ -99,9 +99,13 @@ class SystemAudioCapture:
             return None, pa.paComplete if self.closed else pa.paContinue
 
         self.stream = self.audio.open(
-            format=pa.paInt16, channels=self.native_channels, rate=self.native_rate,
-            input=True, input_device_index=device["index"],
-            frames_per_buffer=self.native_rate // 50, stream_callback=callback,
+            format=pa.paInt16,
+            channels=self.native_channels,
+            rate=self.native_rate,
+            input=True,
+            input_device_index=device["index"],
+            frames_per_buffer=self.native_rate // 50,
+            stream_callback=callback,
         )
 
     def _linux(self):
@@ -109,9 +113,18 @@ class SystemAudioCapture:
         if not executable:
             raise OSError("Install pulseaudio-utils for speaker loopback")
         self.process = subprocess.Popen(
-            [executable, "--device=@DEFAULT_MONITOR@", "--raw", "--format=s16le",
-             f"--rate={self.rate}", f"--channels={self.channels}", "--latency-msec=20"],
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            [
+                executable,
+                "--device=@DEFAULT_MONITOR@",
+                "--raw",
+                "--format=s16le",
+                f"--rate={self.rate}",
+                f"--channels={self.channels}",
+                "--latency-msec=20",
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
             bufsize=0,
         )
 
@@ -139,24 +152,25 @@ class SystemAudioCapture:
             raise OSError("Speaker loopback disconnected")
         silence = bytes(self.samples * self.channels * 2)
         if self.fifo and self.fifo.samples >= self.samples:
-            return bytes(self.fifo.read(self.samples).planes[0])[:len(silence)]
+            return bytes(self.fifo.read(self.samples).planes[0])[: len(silence)]
         try:
-            data = self.chunks.get(timeout=.02)
+            data = self.chunks.get(timeout=0.02)
         except queue.Empty:
             return silence
         if self.resampler is None:
             return data
         from av import AudioFrame
 
-        frame = AudioFrame(format="s16", layout=self.native_layout,
-                           samples=len(data) // (2 * self.native_channels))
+        frame = AudioFrame(
+            format="s16", layout=self.native_layout, samples=len(data) // (2 * self.native_channels)
+        )
         frame.planes[0].update(data)
         frame.sample_rate = self.native_rate
         for converted in self.resampler.resample(frame):
             converted.pts = None
             self.fifo.write(converted)
         if self.fifo.samples >= self.samples:
-            return bytes(self.fifo.read(self.samples).planes[0])[:len(silence)]
+            return bytes(self.fifo.read(self.samples).planes[0])[: len(silence)]
         return silence
 
     def close(self):
@@ -208,7 +222,9 @@ class SessionAudio:
             return False
         self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="remote-audio")
         loop = asyncio.get_running_loop()
-        self.future = loop.run_in_executor(self.worker, self.capture_factory, self.rate, self.channels)
+        self.future = loop.run_in_executor(
+            self.worker, self.capture_factory, self.rate, self.channels
+        )
         try:
             self.capture = await asyncio.shield(self.future)
             self.state = "enabled"

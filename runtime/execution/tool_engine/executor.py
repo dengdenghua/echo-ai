@@ -3,7 +3,6 @@ from __future__ import annotations
 import contextlib
 import inspect
 import time
-from copy import deepcopy
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -20,6 +19,7 @@ from runtime.execution.misc.file_write_leases import (
 )
 from runtime.execution.suckers import SkillRegistry
 from runtime.execution.tool_engine._executor_fileops import (
+    _apply_pre_tool_hook,
     _emit_file_op_from_step,
     _extract_path,
     _try_read_pre_content,
@@ -46,7 +46,6 @@ from runtime.execution.tool_engine._executor_helpers import (
     _record_session_budget,
     _record_successful_read,
     _resolve_workspace_for_diagnostics,
-    _restore_trusted_browser_loopback_access,
     _validate_output,
 )
 from runtime.execution.tool_engine.effect_receipts import (
@@ -424,41 +423,22 @@ class ToolExecutor:
             ):
                 return _reject_step("failed", "tool is outside the host execution contract")
 
-            # Resolve public rewrites before every argument-dependent gate.
-            # Hooks receive a detached snapshot: in-place edits without an
-            # explicit modify_args decision must not change the invocation.
-            try:
-                from runtime.safety.hooks.runner import dispatch_pre_tool
-
-                pre_decision = dispatch_pre_tool(
-                    sucker_id=str(sucker_id),
-                    args=deepcopy(args),
-                    caller=caller,
-                    session=_policy_session,
-                )
-                if pre_decision.cancelled:
-                    reason = pre_decision.reason or "pre_tool_hook_cancelled"
-                    return _reject_step(
-                        "failed",
-                        f"hook_cancel: {reason}",
-                        span_attrs={"echo.hook.cancelled": reason},
-                    )
-                if pre_decision.modified_args is not None:
-                    args = deepcopy(pre_decision.modified_args)
-            except (TypeError, ValueError, RuntimeError):  # best-effort public hooks
-                pass
-
-            # A rewrite cannot grant privileged flags. Recompute trusted
-            # loopback access from the final URL instead of carrying a grant
-            # from a previous URL into a rewritten request.
-            args, final_stripped = strip_model_controlled_overrides(args)
-            _stripped_overrides = sorted(set(_stripped_overrides) | set(final_stripped))
-            args = _restore_trusted_browser_loopback_access(
-                sucker_id, args, trusted_runtime_grant=trusted_browser_loopback
+            _cancel_reason, args, call, _stripped_overrides = _apply_pre_tool_hook(
+                sucker_id,
+                args,
+                call,
+                caller,
+                _policy_session,
+                trusted_browser_loopback,
+                _stripped_overrides,
+                span,
             )
-            call = call.model_copy(update={"args": deepcopy(args)})
-            if _stripped_overrides:
-                span.set_attribute("echo.args.stripped_overrides", ",".join(_stripped_overrides))
+            if _cancel_reason is not None:
+                return _reject_step(
+                    "failed",
+                    f"hook_cancel: {_cancel_reason}",
+                    span_attrs={"echo.hook.cancelled": _cancel_reason},
+                )
 
             _policy_context = getattr(_policy_session, "metadata", None) or {}
             _audit_denial = audit_read_only_tool_denial(
@@ -713,9 +693,7 @@ class ToolExecutor:
                                 f"write skill {sucker_id!r} blocked by "
                                 f"file-safety: {_fs_verdict.reason}"
                             )
-                    _skill_affinities = {
-                        str(tag).strip().lower() for tag in (skill.affinity or [])
-                    }
+                    _skill_affinities = {str(tag).strip().lower() for tag in (skill.affinity or [])}
                     _effect_side = (
                         is_side_effecting(skill.affinity)
                         or "mcp" in _skill_affinities

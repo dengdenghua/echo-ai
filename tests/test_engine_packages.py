@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from runtime.execution.engine_packages.versions import release_folder
-
 import base64
 import hashlib
 import io
@@ -30,6 +28,7 @@ from runtime.execution.engine_packages.installer import (
 )
 from runtime.execution.engine_packages.lock import ENGINES, EngineArtifact, EngineSpec
 from runtime.execution.engine_packages.status import engine_status
+from runtime.execution.engine_packages.versions import release_folder
 
 ROOT = Path(__file__).resolve().parents[1]
 ELF = bytes.fromhex("7f454c46") + b"\x02\x01\x01" + b"\x00" * 64

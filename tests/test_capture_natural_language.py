@@ -25,14 +25,17 @@ class Registry:
         return True
 
 
-@pytest.mark.parametrize("goal", [
-    LIVE_REQUEST,
-    "请截取一次当前桌面区域，只回答文件路径，不要操作键盘。",
-    "帮我截图，不用浏览器。",
-    "截取当前窗口保存到 test.png，不要执行其他工具。",
-    "Capture the desktop screenshot. Do not use the browser.",
-    "Take a screenshot and only reply with its path.",
-])
+@pytest.mark.parametrize(
+    "goal",
+    [
+        LIVE_REQUEST,
+        "请截取一次当前桌面区域，只回答文件路径，不要操作键盘。",
+        "帮我截图，不用浏览器。",
+        "截取当前窗口保存到 test.png，不要执行其他工具。",
+        "Capture the desktop screenshot. Do not use the browser.",
+        "Take a screenshot and only reply with its path.",
+    ],
+)
 def test_capture_request_stays_tool_capable_despite_unrelated_action_restrictions(goal):
     assert not looks_like_plain_chat(goal)
     assert looks_like_tool_intent(goal)
@@ -40,16 +43,21 @@ def test_capture_request_stays_tool_capable_despite_unrelated_action_restriction
     assert "desktop-ui" in activation.labels
     assert "screen_capture" in activation.priority_skills
     assert "screen_capture" in filter_surface_compatible_skills(
-        ["screen_capture", "screen_info"], user_context={}, goal=goal,
+        ["screen_capture", "screen_info"],
+        user_context={},
+        goal=goal,
     )
 
 
-@pytest.mark.parametrize("goal", [
-    "不要使用任何工具。请截取当前桌面。",
-    "Do not use tools. Take a screenshot.",
-    "不要截图，只回答一句话。",
-    "桌面截图是什么意思？",
-])
+@pytest.mark.parametrize(
+    "goal",
+    [
+        "不要使用任何工具。请截取当前桌面。",
+        "Do not use tools. Take a screenshot.",
+        "不要截图，只回答一句话。",
+        "桌面截图是什么意思？",
+    ],
+)
 def test_global_tool_prohibition_and_explanatory_questions_remain_plain_chat(goal):
     assert looks_like_plain_chat(goal)
     assert not looks_like_tool_intent(goal)

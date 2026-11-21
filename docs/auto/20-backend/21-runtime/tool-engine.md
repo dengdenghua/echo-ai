@@ -211,7 +211,9 @@ Tool contracts are available without constructing the executor import graph.
 
 | Kind | Symbol | Doc |
 | --- | --- | --- |
+| class | `class SubagentDispatchScope` | Propagated sub-agent boundaries across nested meta-skill dispatches. |
 | func | `def read_only_dispatch_scope(read_only)` | Carry a verifier's read-only boundary through nested meta-tools. |
+| func | `def subagent_dispatch_scope(allowed_tools, locked_write_root, deny_memory_skills)` | Carry sub-agent allowlist, memory isolation, and worktree confinement. |
 | func | `def current_trust_engine()` |  |
 | func | `def use_trust_engine(engine)` | Bind ``engine`` as the ambient trust engine for the dynamic extent of the ``with`` block (and any nested meta-skill dispatch within it). |
 | func | `def canonical_tool_path(args)` |  |
@@ -223,6 +225,8 @@ Tool contracts are available without constructing the executor import graph.
 | func | `def current_execution_policy()` | Read the turn's governance policy from ambient session metadata. |
 | func | `def inner_dispatch_risk(skill, args)` | Approval risk for an inner action a meta-skill is about to run. |
 | func | `def prepare_inner_dispatch(skill, args, caller, require_approval)` | Run the executor's pre-execution pipeline for a meta-skill's inner call. |
+| func | `def fence_and_taint_inner_observation(skill_name, affinity, args, output)` | Scan/taint and fence untrusted inner skill outputs before returning to caller. |
+| func | `def execute_prepared_inner_skill(skill, call_args, caller)` | Invoke a gate-prepared inner skill with file leases, read tracking, and output fencing. |
 
 ### `tool_images.py`
 
@@ -296,7 +300,7 @@ Tool contracts are available without constructing the executor import graph.
 
 ## Who imports this
 
-**39** file(s) reference this package:
+**41** file(s) reference this package:
 
 - **`runtime/cli_core.py/`** · 1 file(s)
   - `runtime/cli_core.py`
@@ -311,13 +315,13 @@ Tool contracts are available without constructing the executor import graph.
   - `runtime/core/cerebrum/design_capabilities.py`
   - `runtime/core/cerebrum/react_action_outcomes.py`
   - _… and 4 more_
-- **`runtime/execution/`** · 13 file(s)
+- **`runtime/execution/`** · 15 file(s)
+  - `runtime/execution/codebuddy_events.py`
   - `runtime/execution/codebuddy_roles.py`
   - `runtime/execution/codex_backend/dynamic_tools.py`
   - `runtime/execution/codex_backend/role_context.py`
   - `runtime/execution/graph_planning.py`
-  - `runtime/execution/opencode_roles.py`
-  - _… and 8 more_
+  - _… and 10 more_
 - **`runtime/platform/`** · 1 file(s)
   - `runtime/platform/config/builder.py`
 - **`runtime/safety/`** · 2 file(s)

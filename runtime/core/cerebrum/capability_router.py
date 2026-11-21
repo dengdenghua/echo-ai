@@ -141,13 +141,15 @@ def filter_surface_compatible_skills(
         # merely because the turn did not request an interactive browser.
         text, mode = _context_text(goal, user_context)
         desktop_rule = next(rule for rule in _RULES if rule["label"] == "desktop-ui")
-        desktop_requested = desktop_capture_requested(text) or mode in desktop_rule["modes"] or any(
-            str(keyword).lower() in text for keyword in desktop_rule["keywords"]
+        desktop_requested = (
+            desktop_capture_requested(text)
+            or mode in desktop_rule["modes"]
+            or any(str(keyword).lower() in text for keyword in desktop_rule["keywords"])
         )
         return [
-            name for name in values
-            if not _is_browser_ui_tool(name)
-            or (desktop_requested and name in _BROWSER_UI_TOOLS)
+            name
+            for name in values
+            if not _is_browser_ui_tool(name) or (desktop_requested and name in _BROWSER_UI_TOOLS)
         ]
     if isolated_code_ui_regression(user_context):
         return [name for name in values if not name.startswith("live_browser_")]

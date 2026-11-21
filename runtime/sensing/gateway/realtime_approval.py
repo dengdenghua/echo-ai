@@ -70,9 +70,13 @@ class GatewayApprovalProvider(ApprovalProvider):
             timeout=timeout,
         )
         future = asyncio.run_coroutine_threadsafe(coro, self._loop)
+
         # Lease loss or another internal cancellation must release both the
         # blocking worker and the real pending RPC, even with its dialog open.
-        unsubscribe = current_cancellation_token().on_cancelled(lambda _reason: future.cancel())
+        def _cancel_future(_reason: str) -> None:
+            future.cancel()
+
+        unsubscribe = current_cancellation_token().on_cancelled(_cancel_future)
         # Every failure denies, but the *reason* is part of the contract:
         # "timeout" / "connection_lost" are machine-readable so the UI
         # and journal can distinguish "user said no" from "nobody was
@@ -101,7 +105,11 @@ class GatewayApprovalProvider(ApprovalProvider):
         # The client can expire first (e.g. a timer races the gateway).
         # Preserve known lifecycle reasons instead of recording a human refusal.
         reason = (decision or {}).get("reason")
-        if action != "accept" and isinstance(reason, str) and reason in {"timeout", "connection_lost"}:
+        if (
+            action != "accept"
+            and isinstance(reason, str)
+            and reason in {"timeout", "connection_lost"}
+        ):
             return self._deny(req, reason=reason, label=reason)
         result = ApprovalDecision(
             approved=(action == "accept"),

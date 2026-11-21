@@ -81,7 +81,7 @@ def _screen_capture(
     path: str,
     *,
     sandbox_dir: str | None = None,
-    region: list = None,
+    region: list[Any] | None = None,
     **_kw: Any,
 ) -> dict[str, Any]:
     if not path:

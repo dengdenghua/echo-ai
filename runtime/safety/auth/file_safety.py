@@ -89,9 +89,7 @@ def check_file_write(path: str | Path) -> FileWriteVerdict:
     resolved_norm = resolved_str.replace("\\", "/").lower()
 
     basename = resolved.name.lower()
-    canonical_basename = (
-        basename.rstrip(". ") if (os.name == "nt") else basename
-    )
+    canonical_basename = basename.rstrip(". ") if (os.name == "nt") else basename
     if canonical_basename in _DENIED_WRITE_BASENAMES:
         return FileWriteVerdict(False, p_in, f"denied_basename: {canonical_basename}")
 
@@ -124,10 +122,7 @@ def check_file_write(path: str | Path) -> FileWriteVerdict:
             rel = None
         if rel is not None:
             rel_str = str(rel).replace("\\", "/").lower()
-            parts = [
-                (p.rstrip(". ") if os.name == "nt" else p)
-                for p in rel_str.split("/")
-            ]
+            parts = [(p.rstrip(". ") if os.name == "nt" else p) for p in rel_str.split("/")]
             if parts and parts[0] in _DENIED_WRITE_HOME_SUBDIRS:
                 return FileWriteVerdict(
                     False,

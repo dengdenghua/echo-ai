@@ -459,5 +459,10 @@ warn_redundant_casts = false
 disable_error_code = ["import-untyped"]
 
 [tool.setuptools.package-data]
-"runtime" = ["kernel-release.json"]
+"runtime" = ["kernel-release.json", "bundle.json"]
 "runtime.projectos" = ["role_catalog.json"]
+"runtime.platform.i18n" = ["locales/*"]
+"runtime.execution.slash_commands" = ["bundled/*"]
+"runtime.sensing.gateway" = ["assets/*"]
+"runtime.tentacle.ios" = ["skills/**/*"]
+"runtime.tentacle.mobile" = ["skills/**/*", "kotlin_ref/*"]

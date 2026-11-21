@@ -47,14 +47,18 @@ def windows_speakers():
             try:
                 while not stopped.is_set():
                     a, b = control["frequencies"]
-                    chunk = b"".join(
-                        struct.pack(
-                            "<hh",
-                            int(4200 * math.sin(2 * math.pi * a * (index + i) / rate)),
-                            int(4200 * math.sin(2 * math.pi * b * (index + i) / rate)),
+                    chunk = (
+                        b"".join(
+                            struct.pack(
+                                "<hh",
+                                int(4200 * math.sin(2 * math.pi * a * (index + i) / rate)),
+                                int(4200 * math.sin(2 * math.pi * b * (index + i) / rate)),
+                            )
+                            for i in range(rate // 50)
                         )
-                        for i in range(rate // 50)
-                    ) if control["enabled"] else bytes(rate // 50 * 4)
+                        if control["enabled"]
+                        else bytes(rate // 50 * 4)
+                    )
                     stream.write(chunk)
                     index += rate // 50
                     started.set()
@@ -86,8 +90,12 @@ def observe(capture, *, discard=20, chunks=20):
     packets = []
     for pcm in frames:
         values = struct.unpack("<" + "h" * (len(pcm) // 2), pcm)
-        packets.append([sum(values[i:i + capture.channels]) / capture.channels
-                        for i in range(0, len(values), capture.channels)])
+        packets.append(
+            [
+                sum(values[i : i + capture.channels]) / capture.channels
+                for i in range(0, len(values), capture.channels)
+            ]
+        )
     mono = [sample for packet in packets for sample in packet]
     rms = math.sqrt(sum(x * x for x in mono) / len(mono))
 
@@ -96,10 +104,12 @@ def observe(capture, *, discard=20, chunks=20):
         # Compare spectral magnitudes without assuming phase continuity across them.
         magnitudes = []
         for packet in packets:
-            real = sum(x * math.cos(2 * math.pi * hz * i / capture.rate)
-                       for i, x in enumerate(packet))
-            imag = sum(x * math.sin(2 * math.pi * hz * i / capture.rate)
-                       for i, x in enumerate(packet))
+            real = sum(
+                x * math.cos(2 * math.pi * hz * i / capture.rate) for i, x in enumerate(packet)
+            )
+            imag = sum(
+                x * math.sin(2 * math.pi * hz * i / capture.rate) for i, x in enumerate(packet)
+            )
             magnitudes.append(2 * math.hypot(real, imag) / len(packet))
         return sum(magnitudes) / len(magnitudes)
 

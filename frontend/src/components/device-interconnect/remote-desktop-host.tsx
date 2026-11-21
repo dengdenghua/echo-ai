@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { authHeaders } from "@/core/auth/api";
-import { getBackendBaseURL } from "@/core/config";
+import { untypedApi, type HttpMethod } from "@/core/api/request";
 
 type Mode = "denied" | "view" | "control";
 type HostStatus = {
@@ -18,20 +17,20 @@ type HostStatus = {
 
 async function request(
   path: string,
-  method = "GET",
+  method: HttpMethod = "get",
   body?: unknown,
 ): Promise<HostStatus> {
-  const response = await fetch(
-    `${getBackendBaseURL()}/api/tentacle/remote-desktop/${path}`,
+  const response = await untypedApi.fetch(
+    method,
+    `/api/tentacle/remote-desktop/${path}`,
     {
-      method,
       credentials: "include",
-      headers: { ...authHeaders(), "Content-Type": "application/json" },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      ...(body === undefined ? {} : { body }),
+      errorMessage: () =>
+        "无法更新电脑远控设置，请确认设备连接和管理员登录状态。",
+      reason: "remote-desktop host control routes are mounted dynamically on tentacle",
     },
   );
-  if (!response.ok)
-    throw new Error("无法更新电脑远控设置，请确认设备连接和管理员登录状态。");
   return response.json();
 }
 
@@ -67,7 +66,7 @@ export function RemoteDesktopHost({
     const timer = window.setInterval(() => void refresh(), 5000);
     return () => window.clearInterval(timer);
   }, [refresh]);
-  const update = async (path: string, method: string, body?: unknown) => {
+  const update = async (path: string, method: HttpMethod, body?: unknown) => {
     revision.current++;
     changing.current = true;
     setBusy(true);
@@ -105,7 +104,7 @@ export function RemoteDesktopHost({
           value={status?.permissions[deviceId] ?? "denied"}
           disabled={busy || !deviceId || !status}
           onChange={(event) =>
-            void update(`permissions/${encodeURIComponent(deviceId)}`, "PUT", {
+            void update(`permissions/${encodeURIComponent(deviceId)}`, "put", {
               mode: event.target.value,
             })
           }
@@ -126,7 +125,7 @@ export function RemoteDesktopHost({
             type="button"
             disabled={busy}
             className="rounded border border-border px-2 py-1"
-            onClick={() => void update("stop", "POST")}
+            onClick={() => void update("stop", "post")}
           >
             结束当前远控
           </button>

@@ -1,4 +1,5 @@
 """Exercise the real observation handler through the image-capable tool bridge."""
+
 import base64
 import io
 import json
@@ -15,11 +16,20 @@ from runtime.safety.approval.approval_gate import ApprovalDecision
 
 @pytest.fixture(autouse=True)
 def approved_synthetic_observation():
-    provider = SimpleNamespace(request=lambda *args, **kwargs: ApprovalDecision(
-        approved=True, reason="single synthetic observation test"))
-    with session_scope(Session(actor="test", metadata={
-        "permission_mode": "default", "_approval_provider": provider,
-    })):
+    provider = SimpleNamespace(
+        request=lambda *args, **kwargs: ApprovalDecision(
+            approved=True, reason="single synthetic observation test"
+        )
+    )
+    with session_scope(
+        Session(
+            actor="test",
+            metadata={
+                "permission_mode": "default",
+                "_approval_provider": provider,
+            },
+        )
+    ):
         yield
 
 
@@ -35,14 +45,23 @@ def setup_capture(monkeypatch, *, capture_ok=True, raw=None):
         if route == "/status":
             return {"ok": True, "ready": True}
         assert (method, route, body) == ("POST", "/screenshot", {})
-        return {"ok": capture_ok, "data_url": url,
-                "path": "C:/private-gateway-cache/not-readable.png", "size_bytes": len(pixels)}
+        return {
+            "ok": capture_ok,
+            "data_url": url,
+            "path": "C:/private-gateway-cache/not-readable.png",
+            "size_bytes": len(pixels),
+        }
 
     monkeypatch.setattr(api, "_call", call)
-    stack = SimpleNamespace(executor=SimpleNamespace(registry=SimpleNamespace(
-        has=lambda _: True, is_enabled=lambda _: True,
-        get=lambda _: SimpleNamespace(handler=api._computer_observe),
-    )))
+    stack = SimpleNamespace(
+        executor=SimpleNamespace(
+            registry=SimpleNamespace(
+                has=lambda _: True,
+                is_enabled=lambda _: True,
+                get=lambda _: SimpleNamespace(handler=api._computer_observe),
+            )
+        )
+    )
     return stack, calls, pixels, url
 
 
@@ -73,7 +92,9 @@ def test_capture_failure_does_not_forward_pixels(monkeypatch):
     assert failed and images == [] and url not in text
 
 
-@pytest.mark.parametrize("raw", ["https://example.invalid/private.png", "data:text/html;base64,YQ=="])
+@pytest.mark.parametrize(
+    "raw", ["https://example.invalid/private.png", "data:text/html;base64,YQ=="]
+)
 def test_unrecognized_media_is_not_forwarded_or_fetched(monkeypatch, raw):
     setup_capture(monkeypatch, raw=raw)
     result = api._computer_observe()

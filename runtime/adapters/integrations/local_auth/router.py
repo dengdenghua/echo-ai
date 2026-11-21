@@ -246,6 +246,18 @@ def _require_local_client(config: LocalAuthConfig, request: Request) -> None:
         raise HTTPException(status_code=403, detail="开发登录仅限本机")
 
 
+def _enforce_allowed_username(
+    limiters: Any, config: LocalAuthConfig, failure_key: str, username: str
+) -> None:
+    if not config.allow_any_username:
+        _limited_credential_check(
+            limiters,
+            failure_key,
+            lambda: username in config.allowed_usernames,
+            "用户名或密码错误",
+        )
+
+
 def _upsert_identity(
     identity_store: Any,
     config: LocalAuthConfig,
@@ -448,14 +460,7 @@ def create_local_auth_router(
                 "本机登录凭证无效",
             )
 
-        if not config.allow_any_username:
-            _limited_credential_check(
-                limiters,
-                _failure_key(request, username),
-                lambda: username in config.allowed_usernames,
-                "用户名或密码错误",
-            )
-            return
+        _enforce_allowed_username(limiters, config, _failure_key(request, username), username)
 
     @router.post("/login", response_model=LoginResponse)
     def login(

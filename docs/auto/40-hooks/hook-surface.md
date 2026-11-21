@@ -12,23 +12,23 @@ tier: "standard"
 ## `notification` · 10 处
 
 - `runtime/execution/suckers/plan_mode.py:205`
-- `runtime/execution/tool_engine/_executor_helpers.py:869`
-- `runtime/execution/tool_engine/executor.py:538`
-- `runtime/execution/tool_engine/executor.py:541`
-- `runtime/execution/tool_engine/executor.py:576`
-- `runtime/execution/tool_engine/executor.py:579`
-- `runtime/sensing/model_router/anthropic_router.py:220`
-- `runtime/sensing/model_router/anthropic_router.py:231`
-- `runtime/sensing/model_router/anthropic_router.py:525`
-- `runtime/sensing/model_router/anthropic_router.py:530`
+- `runtime/execution/tool_engine/_executor_helpers.py:886`
+- `runtime/execution/tool_engine/executor.py:552`
+- `runtime/execution/tool_engine/executor.py:555`
+- `runtime/execution/tool_engine/executor.py:590`
+- `runtime/execution/tool_engine/executor.py:593`
+- `runtime/sensing/model_router/anthropic_router.py:240`
+- `runtime/sensing/model_router/anthropic_router.py:251`
+- `runtime/sensing/model_router/anthropic_router.py:532`
+- `runtime/sensing/model_router/anthropic_router.py:537`
 
 ## `post_tool` · 1 处
 
-- `runtime/execution/tool_engine/executor.py:1035`
+- `runtime/execution/tool_engine/executor.py:1018`
 
 ## `pre_tool` · 1 处
 
-- `runtime/execution/tool_engine/executor.py:650`
+- `runtime/execution/tool_engine/_executor_fileops.py:308`
 
 ## `session_start` · 2 处
 

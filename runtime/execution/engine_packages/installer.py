@@ -315,13 +315,19 @@ class EngineInstaller:
                 return current
             job = InstallJob(engine=engine_id, version=spec.version, state="checking")
             self._jobs[engine_id] = job
-        threading.Thread(target=self._prepare, args=(job, update), name=f"engine-install-{engine_id}", daemon=True).start()
+        threading.Thread(
+            target=self._prepare,
+            args=(job, update),
+            name=f"engine-install-{engine_id}",
+            daemon=True,
+        ).start()
         return job
 
     def _prepare(self, job: InstallJob, update: bool):
         from dataclasses import replace
 
         from .releases import latest, native_spec
+
         root = self._root()
         root.mkdir(parents=True, exist_ok=True)
         try:
@@ -330,12 +336,17 @@ class EngineInstaller:
                 handle.flush()
                 versions._lock(handle, False)
                 from .baseline import capture
+
                 capture(root, job.engine)
                 spec = ENGINES[job.engine]
                 data = None
                 if update or job.engine == "codebuddy":
                     data = latest(job.engine)
-                    spec = replace(spec, version=data["version"]) if job.engine == "codebuddy" else native_spec(job.engine, data)
+                    spec = (
+                        replace(spec, version=data["version"])
+                        if job.engine == "codebuddy"
+                        else native_spec(job.engine, data)
+                    )
                 job.version = spec.version
                 current = read_installed(job.engine, root)
                 if current and current.version == spec.version:
@@ -357,6 +368,7 @@ class EngineInstaller:
 
     def _run_codebuddy(self, job, data):
         from .releases import install_codebuddy
+
         root = self._root()
         staging = root / ".staging" / ("codebuddy-" + uuid.uuid4().hex)
         staging.mkdir(parents=True)
@@ -365,7 +377,22 @@ class EngineInstaller:
                 raise EngineInstallError("disk_full")
             job.state, job.source = "installing", "upstream"
             entry, files = install_codebuddy(staging, data)
-            (staging / MANIFEST_NAME).write_text(json.dumps({"schema": MANIFEST_SCHEMA, "engine": "codebuddy", "version": data["version"], "platform": platform_key(), "source": "upstream", "integrity": data["dist"]["integrity"], "entrypoint": entry, "files": files, "installed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}), "utf-8")
+            (staging / MANIFEST_NAME).write_text(
+                json.dumps(
+                    {
+                        "schema": MANIFEST_SCHEMA,
+                        "engine": "codebuddy",
+                        "version": data["version"],
+                        "platform": platform_key(),
+                        "source": "upstream",
+                        "integrity": data["dist"]["integrity"],
+                        "entrypoint": entry,
+                        "files": files,
+                        "installed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                    }
+                ),
+                "utf-8",
+            )
             versions.publish(root, "codebuddy", staging)
             job.state = "done"
         finally:
@@ -395,7 +422,9 @@ class EngineInstaller:
         self._run(job, spec, artifact)
         return job
 
-    def _run(self, job: InstallJob, spec: EngineSpec, artifact: EngineArtifact, *, verify: bool = False) -> None:
+    def _run(
+        self, job: InstallJob, spec: EngineSpec, artifact: EngineArtifact, *, verify: bool = False
+    ) -> None:
         root = self._root()
         staging = root / ".staging" / f"{spec.id}-{uuid.uuid4().hex[:8]}"
         try:
@@ -427,6 +456,7 @@ class EngineInstaller:
             archive.unlink()
             if verify:
                 from .releases import verify as verify_engine
+
                 verify_engine([str(content / artifact.entrypoint)], spec.version)
             versions.publish(root, spec.id, content)
             job.state = "done"
@@ -495,7 +525,11 @@ class EngineInstaller:
             state = versions._read(base)
             if versions._busy(base) or state.get("pending"):
                 raise EngineInstallError("busy")
-            targets = [root / engine_id] + [p for p in base.iterdir() if p.is_dir() and len(p.name) == 32 and all(c in "0123456789abcdef" for c in p.name)]
+            targets = [root / engine_id] + [
+                p
+                for p in base.iterdir()
+                if p.is_dir() and len(p.name) == 32 and all(c in "0123456789abcdef" for c in p.name)
+            ]
             targets = [p for p in targets if p.exists()]
             if not targets:
                 return False

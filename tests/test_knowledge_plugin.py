@@ -13,6 +13,12 @@ from runtime.platform.plugins.plugin_hub import PluginHub
 from runtime.sensing.gateway.storage_proxy_router import create_storage_proxy_router
 
 
+def _has_echo_storage() -> bool:
+    return (
+        Path(__file__).resolve().parents[2] / "echo-storage" / "octopus_storage" / "cli.py"
+    ).is_file()
+
+
 @pytest.fixture
 def hub(tmp_path):
     registry = SkillRegistry()
@@ -40,6 +46,7 @@ def index(service, source_id):
     pytest.fail("index timeout")
 
 
+@pytest.mark.skipif(not _has_echo_storage(), reason="requires sibling ../echo-storage checkout")
 def test_install_chinese_search_upgrade_reinstall_and_revocation(hub, tmp_path):
     value, registry = hub
     detail = value.get_plugin_detail("knowledge_storage")
@@ -91,6 +98,7 @@ def test_install_chinese_search_upgrade_reinstall_and_revocation(hub, tmp_path):
     assert not service.request("POST", "/v1/search", {"query": "中文输入"})["hits"]
 
 
+@pytest.mark.skipif(not _has_echo_storage(), reason="requires sibling ../echo-storage checkout")
 def test_private_proxy_no_disabled_bypass(hub, monkeypatch):
     monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:1")
     monkeypatch.setenv("NO_PROXY", "")
@@ -109,6 +117,7 @@ def test_private_proxy_no_disabled_bypass(hub, monkeypatch):
         assert client.get("/api/storage/v1/manifest").status_code == 503
 
 
+@pytest.mark.skipif(not _has_echo_storage(), reason="requires sibling ../echo-storage checkout")
 def test_independent_hosts_process_recovery_and_data_lease(tmp_path):
     first = ManagedStorage(tmp_path / "AI")
     second = ManagedStorage(tmp_path / "OS")
@@ -132,6 +141,8 @@ def test_independent_hosts_process_recovery_and_data_lease(tmp_path):
         second.stop()
         same_data.stop()
 
+
+@pytest.mark.skipif(not _has_echo_storage(), reason="requires sibling ../echo-storage checkout")
 def test_private_http_service_does_not_require_host_tls_store(tmp_path, monkeypatch):
     import ssl
 
@@ -181,4 +192,3 @@ def test_private_http_does_not_follow_credentialed_redirects(tmp_path):
         server.shutdown()
         server.server_close()
         worker.join(5)
-

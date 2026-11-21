@@ -476,17 +476,16 @@ def prepare_inner_dispatch(
     from runtime.execution.tool_engine.effect_receipts import is_side_effecting
 
     affinities = {str(tag).strip().lower() for tag in (getattr(skill, "affinity", None) or [])}
-    if _read_only_dispatch.get():
-        if (
-            is_side_effecting(skill.affinity)
-            or bool(affinities & {"mcp", "external"})
-            or skill_id.lower().startswith(("mcp_", "mcp__"))
-            or skill_id in EPHEMERAL_MEMORY_SKILLS
-            or skill_id in {"lint_check", "format_code", "run_tests"}
-        ):
-            return _blocked(
-                GATE_READ_ONLY, "side-effecting or untrusted inner tool is outside the verifier scope"
-            )
+    if _read_only_dispatch.get() and (
+        is_side_effecting(skill.affinity)
+        or bool(affinities & {"mcp", "external"})
+        or skill_id.lower().startswith(("mcp_", "mcp__"))
+        or skill_id in EPHEMERAL_MEMORY_SKILLS
+        or skill_id in {"lint_check", "format_code", "run_tests"}
+    ):
+        return _blocked(
+            GATE_READ_ONLY, "side-effecting or untrusted inner tool is outside the verifier scope"
+        )
 
     subagent_scope = _subagent_dispatch_scope.get()
     if subagent_scope is not None:

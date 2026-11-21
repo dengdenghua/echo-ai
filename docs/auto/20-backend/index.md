@@ -32,24 +32,24 @@ graph LR
   sensing[sensing]
   adapters[adapters]
   platform[platform]
-  sensing -- 234 --> platform
-  sensing -- 187 --> safety
-  execution -- 183 --> platform
-  sensing -- 150 --> execution
+  sensing -- 237 --> platform
+  sensing -- 188 --> safety
+  execution -- 185 --> platform
+  sensing -- 154 --> execution
   sensing -- 133 --> memory
-  execution -- 105 --> safety
+  execution -- 110 --> safety
   safety -- 105 --> platform
   memory -- 87 --> platform
   sensing -- 73 --> protocol
-  core -- 62 --> platform
-  platform -- 58 --> execution
+  core -- 63 --> platform
+  platform -- 59 --> execution
   platform -- 56 --> safety
   sensing -- 54 --> projectos
-  sensing -- 45 --> core
+  sensing -- 46 --> core
   execution -- 40 --> memory
   sensing -- 39 --> adapters
   core -- 36 --> safety
-  core -- 31 --> execution
+  core -- 33 --> execution
   memory -- 30 --> safety
   platform -- 24 --> sensing
   safety -- 22 --> memory
@@ -64,7 +64,7 @@ graph LR
   platform -- 13 --> adapters
   platform -- 13 --> core
   projectos -- 13 --> safety
-  adapters -- 11 --> safety
+  adapters -- 12 --> safety
   memory -- 10 --> execution
   tentacle -- 10 --> platform
   execution -- 9 --> adapters

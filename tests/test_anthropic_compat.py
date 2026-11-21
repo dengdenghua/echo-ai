@@ -252,7 +252,9 @@ def test_session_manager_caps_history_and_cancels_active_tasks() -> None:
         mgr = SessionManager()
         state = await mgr.create(title="cap")
         for i in range(_MAX_SESSION_HISTORY + 25):
-            await mgr.publish(state.session_id, AgentMessageEvent(content=[{"type": "text", "text": str(i)}]))
+            await mgr.publish(
+                state.session_id, AgentMessageEvent(content=[{"type": "text", "text": str(i)}])
+            )
         assert len(state.history) == _MAX_SESSION_HISTORY
         assert state.history[0].content[0]["text"] == "25"
 

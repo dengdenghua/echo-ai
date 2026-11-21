@@ -570,9 +570,12 @@ def build_codex_role_request(
             "or claim successful execution without a tool result.</echo-host-execution>"
         )
     from runtime.platform.models.custom_model_flags import model_context_window
+
     # Only the trusted provider registry may override a proxy model's window.
     # Account models keep the upstream Codex capability metadata.
-    context_window = model_context_window(profile.effective_model or "") if profile.proxy_required else None
+    context_window = (
+        model_context_window(profile.effective_model or "") if profile.proxy_required else None
+    )
     request = CodexExecutionRequest(
         outer_thread_id=thread_id,
         outer_turn_id=turn_id,

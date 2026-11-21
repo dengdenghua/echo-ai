@@ -14,7 +14,18 @@ def release(root, number, engine="codex"):
     path = root / (engine + "-" + number)
     path.mkdir()
     (path / "engine").write_text(number)
-    (path / "echo-engine.json").write_text(json.dumps({"schema": MANIFEST_SCHEMA, "engine": engine, "version": number, "platform": platform_key(), "entrypoint": "engine", "files": {"engine": {"size": len(number)}}}))
+    (path / "echo-engine.json").write_text(
+        json.dumps(
+            {
+                "schema": MANIFEST_SCHEMA,
+                "engine": engine,
+                "version": number,
+                "platform": platform_key(),
+                "entrypoint": "engine",
+                "files": {"engine": {"size": len(number)}},
+            }
+        )
+    )
     return path
 
 
@@ -40,6 +51,7 @@ def crashed_task(root, ready):
     with versions.task_lease("codex", Path(root)):
         ready.set()
         import time
+
         time.sleep(60)
 
 
@@ -79,17 +91,20 @@ def test_close_generator_cleans_up_before_switch(tmp_path, monkeypatch):
     monkeypatch.setenv("ECHO_ENGINES_DIR", str(tmp_path))
     versions.publish(tmp_path, "codebuddy", release(tmp_path, "1", "codebuddy"))
     observed = []
+
     @versions.leased("codebuddy")
     async def stream():
         try:
             yield 1
         finally:
             observed.append(read_installed("codebuddy", tmp_path).version)
+
     async def run():
         events = stream()
         await anext(events)
         versions.publish(tmp_path, "codebuddy", release(tmp_path, "2", "codebuddy"))
         await events.aclose()
+
     asyncio.run(run())
     assert observed == ["1"]
     assert read_installed("codebuddy", tmp_path).version == "2"
@@ -105,6 +120,7 @@ def test_path_escape_rejected(tmp_path):
 def test_host_task_pins_across_verification_phases(tmp_path, monkeypatch):
     monkeypatch.setenv("ECHO_ENGINES_DIR", str(tmp_path))
     versions.publish(tmp_path, "codex", release(tmp_path, "1"))
+
     @versions.task_scope
     async def task():
         with versions.task_lease("codex"):
@@ -114,12 +130,14 @@ def test_host_task_pins_across_verification_phases(tmp_path, monkeypatch):
         assert read_installed("codex", tmp_path).version == "1"
         with versions.task_lease("codex"):
             assert read_installed("codex", tmp_path).version == "1"
+
     asyncio.run(task())
     assert read_installed("codex", tmp_path).version == "2"
 
 
 def test_rollback_rejects_same_size_corruption(tmp_path):
     import hashlib
+
     first = release(tmp_path, "1")
     manifest = json.loads((first / "echo-engine.json").read_text())
     manifest["files"]["engine"]["sha256"] = hashlib.sha256(b"1").hexdigest()
@@ -138,6 +156,7 @@ def test_update_and_rollback_require_authentication(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
 
     from runtime.sensing.gateway.engine_packages_router import create_engine_packages_router
+
     app = FastAPI()
     app.include_router(create_engine_packages_router(require_auth=True))
     with TestClient(app) as client:
@@ -150,6 +169,7 @@ def test_api_reports_delayed_rollback(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
 
     from runtime.sensing.gateway.engine_packages_router import create_engine_packages_router
+
     monkeypatch.setenv("ECHO_ENGINES_DIR", str(tmp_path))
     versions.publish(tmp_path, "codex", release(tmp_path, "1"))
     versions.publish(tmp_path, "codex", release(tmp_path, "2"))
@@ -178,6 +198,7 @@ def test_npm_dependency_inventory_larger_than_one_megabyte(tmp_path):
 
 def test_private_node_pointer_cannot_escape_store(tmp_path, monkeypatch):
     from runtime.execution.engine_packages import node_runtime
+
     monkeypatch.setenv("ECHO_ENGINES_DIR", str(tmp_path))
     monkeypatch.setattr(node_runtime.shutil, "which", lambda _: None)
     base = tmp_path / ".node"

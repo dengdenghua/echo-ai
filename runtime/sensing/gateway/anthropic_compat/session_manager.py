@@ -20,7 +20,6 @@ from .models import (
     UsageInfo,
 )
 
-
 _MAX_SESSION_HISTORY = 2000
 
 

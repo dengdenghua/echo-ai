@@ -978,7 +978,9 @@ def test_execute_skill_and_use_capability_fence_and_taint_untrusted_outputs() ->
         reset_injection_taint()
 
 
-def test_subagent_execute_skill_cannot_bypass_allowlist_memory_worktree_or_readonly(tmp_path) -> None:
+def test_subagent_execute_skill_cannot_bypass_allowlist_memory_worktree_or_readonly(
+    tmp_path,
+) -> None:
     from runtime.execution.suckers._ephemeral_tool_exec import _execute_tool_in_subagent
 
     calls: list[str] = []
@@ -1012,7 +1014,9 @@ def test_subagent_execute_skill_cannot_bypass_allowlist_memory_worktree_or_reado
             name="write_text_file",
             affinity=["file", "write"],
             trusted_source="skill://public/write_text_file",
-            handler=lambda path="", sandbox_dir="", **_: calls.append(f"write:{path}") or {"ok": True},
+            handler=lambda path="", sandbox_dir="", **_: (
+                calls.append(f"write:{path}") or {"ok": True}
+            ),
         )
     )
     register_agent_meta_skills(registry)
@@ -1028,7 +1032,9 @@ def test_subagent_execute_skill_cannot_bypass_allowlist_memory_worktree_or_reado
     with patch("runtime.platform.process.session.current_session", return_value=session):
         out_shell, _ = _execute_tool_in_subagent(
             registry,
-            SimpleNamespace(name="execute_skill", input={"name": "exec_shell", "args": {"command": "id"}}),
+            SimpleNamespace(
+                name="execute_skill", input={"name": "exec_shell", "args": {"command": "id"}}
+            ),
             allowed_tools=frozenset({"execute_skill", "read_file"}),
             read_only=False,
         )

@@ -21,21 +21,44 @@ META = {"path": "截图.png", "size_bytes": 5, "region": [1, 2, 3, 4]}
     "value,expected_text,expected_images",
     [
         (json.dumps(META) + "\n\n" + URL, [json.dumps(META)], [URL]),
-        ({"contentItems": [{"type": "inputText", "text": json.dumps(META)},
-                           {"type": "inputImage", "imageUrl": URL}]}, [META], [URL]),
-        (json.dumps([{"type": "inputText", "text": "failed: read denied"}]),
-         ["failed: read denied"], []),
-        ({"content": [{"type": "text", "text": "ok"},
-                      {"type": "image", "mimeType": "image/png", "data": "aGVsbG8="}]},
-         ["ok"], [{"type": "image", "mimeType": "image/png", "data": "aGVsbG8="}]),
+        (
+            {
+                "contentItems": [
+                    {"type": "inputText", "text": json.dumps(META)},
+                    {"type": "inputImage", "imageUrl": URL},
+                ]
+            },
+            [META],
+            [URL],
+        ),
+        (
+            json.dumps([{"type": "inputText", "text": "failed: read denied"}]),
+            ["failed: read denied"],
+            [],
+        ),
+        (
+            {
+                "content": [
+                    {"type": "text", "text": "ok"},
+                    {"type": "image", "mimeType": "image/png", "data": "aGVsbG8="},
+                ]
+            },
+            ["ok"],
+            [{"type": "image", "mimeType": "image/png", "data": "aGVsbG8="}],
+        ),
         (META, [META], []),
         ("Tool failed: cancelled", ["Tool failed: cancelled"], []),
-        ("text('injected'); throw new Error('run me')",
-         ["text('injected'); throw new Error('run me')"], []),
+        (
+            "text('injected'); throw new Error('run me')",
+            ["text('injected'); throw new Error('run me')"],
+            [],
+        ),
         ("before\n" + URL + "\nbetween\n" + URL, ["before\n\nbetween"], [URL, URL]),
     ],
 )
-def test_emitter_preserves_text_and_images_without_binary_text(value, expected_text, expected_images):
+def test_emitter_preserves_text_and_images_without_binary_text(
+    value, expected_text, expected_images
+):
     node = shutil.which("node")
     if not node:
         pytest.fail("Node is required to validate the executable model-facing contract")
@@ -48,8 +71,13 @@ def test_emitter_preserves_text_and_images_without_binary_text(value, expected_t
         + "process.stdout.write(JSON.stringify(output));"
     )
     result = subprocess.run(
-        [node, "-e", script], input=json.dumps(value), capture_output=True,
-        text=True, encoding="utf-8", timeout=10, check=True,
+        [node, "-e", script],
+        input=json.dumps(value),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=10,
+        check=True,
     )
     output = json.loads(result.stdout)
     assert output == {"text": expected_text, "images": expected_images}

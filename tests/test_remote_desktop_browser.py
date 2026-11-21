@@ -50,7 +50,9 @@ async def test_phone_page_frame_unicode_and_disconnect(tmp_path, monkeypatch, tr
 
     monkeypatch.setenv("ECHO_REMOTE_ICE_SERVERS", "[]")
     monkeypatch.setattr(
-        media, "RelayedDesktopPeer", partial(media.RelayedDesktopPeer, capture_factory=Capture, audio_factory=Tone)
+        media,
+        "RelayedDesktopPeer",
+        partial(media.RelayedDesktopPeer, capture_factory=Capture, audio_factory=Tone),
     )
     server = TentacleWebSocketServer(host="127.0.0.1", port=0, auth_token="test-phone-token")
     host = RemoteDesktopHost(
@@ -84,7 +86,8 @@ async def test_phone_page_frame_unicode_and_disconnect(tmp_path, monkeypatch, tr
         await host.grant("phone", "control")
         async with async_playwright() as playwright:
             browser = await playwright.chromium.launch(
-                headless=True, channel=os.environ.get("ECHO_REMOTE_BROWSER_CHANNEL"),
+                headless=True,
+                channel=os.environ.get("ECHO_REMOTE_BROWSER_CHANNEL"),
                 args=["--disable-features=WebRtcHideLocalIpsWithMdns"],
             )
             page = await browser.new_page(viewport={"width": 420, "height": 850})
@@ -128,7 +131,9 @@ async def test_phone_page_frame_unicode_and_disconnect(tmp_path, monkeypatch, tr
             await wait_for(lambda: session.input.events[-1].get("text") == "ctrl+a")
             await page.locator('[data-key="b"]').click()
             await wait_for(lambda: session.input.events[-1].get("text") == "b")
-            await expect(page.locator('[data-modifier="ctrl"]')).to_have_attribute("aria-pressed", "false")
+            await expect(page.locator('[data-modifier="ctrl"]')).to_have_attribute(
+                "aria-pressed", "false"
+            )
             await page.locator("#btn-kb-close").click()
             await page.locator("#wrap").click(position={"x": 100, "y": 120})
             await expect(page.locator("#kb")).to_be_visible()
@@ -151,7 +156,7 @@ async def test_phone_page_frame_unicode_and_disconnect(tmp_path, monkeypatch, tr
             before = len(session.input.events)
             await page.mouse.click(100, 120)
             await page.evaluate("document.querySelector('#btn-enter').click()")
-            await asyncio.sleep(.15)
+            await asyncio.sleep(0.15)
             assert len(session.input.events) == before
             await page.evaluate("window.remoteMini(false)")
             await page.locator("#btn-kb").click()
@@ -160,7 +165,13 @@ async def test_phone_page_frame_unicode_and_disconnect(tmp_path, monkeypatch, tr
             old_session = session
             await page.locator("#quality").select_option("sharp")
             await expect(page.locator("#st")).to_contain_text("可控制", timeout=30000)
-            await wait_for(lambda: "phone" in host.sessions and host.sessions["phone"] is not old_session and host.sessions["phone"].state == "connected")
+            await wait_for(
+                lambda: (
+                    "phone" in host.sessions
+                    and host.sessions["phone"] is not old_session
+                    and host.sessions["phone"].state == "connected"
+                )
+            )
             session = host.sessions["phone"]
             assert session.quality == "sharp" and old_session.peer.closed
             assert await page.locator("#kbi").input_value() == "切换画质保留的草稿"
@@ -178,7 +189,9 @@ async def test_phone_page_frame_unicode_and_disconnect(tmp_path, monkeypatch, tr
             await page.locator("#kbi").fill("断线时保留的文字")
             await phone.close()
             await page.evaluate("window.remoteConnection(false)")
-            await wait_for(lambda: session.peer.closed and session.input.released and audio_capture.closed)
+            await wait_for(
+                lambda: session.peer.closed and session.input.released and audio_capture.closed
+            )
             assert audio_capture.closed
             assert await page.evaluate("document.querySelector('#system-audio').srcObject === null")
             assert await page.locator("#kbi").input_value() == "断线时保留的文字"

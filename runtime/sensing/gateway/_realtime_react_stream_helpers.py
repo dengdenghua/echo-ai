@@ -221,18 +221,19 @@ def _apply_codex_task_model_override(session_metadata: dict[str, Any]) -> None:
     # context and removes any forged private value first.
     session_metadata.pop("_server_codex_execution_override", None)
     if (
-        str(session_metadata.get("execution_engine") or "").strip().lower()
-        != "codex"
-        or str(session_metadata.get("model_scope") or "").strip().lower()
-        != "task"
+        str(session_metadata.get("execution_engine") or "").strip().lower() != "codex"
+        or str(session_metadata.get("model_scope") or "").strip().lower() != "task"
     ):
         return
     raw_model = session_metadata.get("model_name")
-    model = str(raw_model or "").strip() if isinstance(raw_model, str) else ""
-    if model.casefold().startswith("chatgpt/") or model.casefold().startswith("chatgpt:"):
-        model = model.split("/", 1)[1] if "/" in model else model.split(":", 1)[1]
-    if model.casefold() in {"", "auto", "default", "follow_system", "inherit"}:
-        model = None
+    model_str = str(raw_model or "").strip() if isinstance(raw_model, str) else ""
+    if model_str.casefold().startswith("chatgpt/") or model_str.casefold().startswith("chatgpt:"):
+        model_str = model_str.split("/", 1)[1] if "/" in model_str else model_str.split(":", 1)[1]
+    model: str | None = (
+        None
+        if model_str.casefold() in {"", "auto", "default", "follow_system", "inherit"}
+        else model_str
+    )
     raw_effort = session_metadata.get("reasoning_effort")
     effort = str(raw_effort or "").strip() if isinstance(raw_effort, str) else ""
     try:
@@ -240,11 +241,9 @@ def _apply_codex_task_model_override(session_metadata: dict[str, Any]) -> None:
             ServerCodexExecutionOverride,
         )
 
-        session_metadata["_server_codex_execution_override"] = (
-            ServerCodexExecutionOverride(
-                model=model,
-                reasoning_effort=effort or None,
-            )
+        session_metadata["_server_codex_execution_override"] = ServerCodexExecutionOverride(
+            model=model,
+            reasoning_effort=effort or None,
         )
     except (ImportError, TypeError, ValueError):
         # Invalid task metadata falls back to the principal-scoped profile;

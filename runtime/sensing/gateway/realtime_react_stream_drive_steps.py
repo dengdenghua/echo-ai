@@ -69,6 +69,18 @@ class _ReactBudgetKwargs(TypedDict, total=False):
 _INTERRUPT_PRODUCER_DRAIN_TIMEOUT_S = 0.75
 
 
+async def _cleanup_turn_bridge_tasks(runtime: CerebrumRuntime, turn_id: Any) -> None:
+    tasks_by_turn: dict[str, set[asyncio.Task]] = getattr(
+        runtime, "_orchestrator_bridge_tasks_by_turn", {}
+    )
+    bridge_tasks = tasks_by_turn.pop(str(turn_id), set())
+    for task in list(bridge_tasks):
+        task.cancel()
+    if bridge_tasks:
+        with contextlib.suppress(asyncio.CancelledError):
+            await asyncio.gather(*bridge_tasks, return_exceptions=True)
+
+
 async def _drive_react(
     runtime: CerebrumRuntime,
     turn: Turn,
@@ -770,15 +782,7 @@ async def _drive_react(
         # subscribes to a parallel batch that already terminated (the loop
         # consumed its synthetic observation), so leaving them running would
         # only leak tasks idling until batch GC.
-        tasks_by_turn: dict[str, set[asyncio.Task]] = getattr(
-            runtime, "_orchestrator_bridge_tasks_by_turn", {}
-        )
-        bridge_tasks = tasks_by_turn.pop(str(turn.id), set())
-        for task in list(bridge_tasks):
-            task.cancel()
-        if bridge_tasks:
-            with contextlib.suppress(asyncio.CancelledError):
-                await asyncio.gather(*bridge_tasks, return_exceptions=True)
+        await _cleanup_turn_bridge_tasks(runtime, turn.id)
 
     # Finalize anything still open. Wrapped in suppress so a torn-
     # down ws doesn't take the whole turn-completion path with it.

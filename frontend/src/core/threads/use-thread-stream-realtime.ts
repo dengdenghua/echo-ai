@@ -1,8 +1,6 @@
 import { QueryClientContext } from "@tanstack/react-query";
 import { coderQueryKeys, type CoderModelProfile } from "@/core/coder/api";
-import { readCodexContextBudget } from "@/core/models/codex-context-budget";
 import { useOptionalAuth } from "@/providers/AuthProvider";
-import { codeBuddyTurnPreferences } from "@/core/models/codebuddy-preferences";
 /**
  * Realtime-backed implementation of `useThreadStream`.
  *
@@ -13,6 +11,10 @@ import { codeBuddyTurnPreferences } from "@/core/models/codebuddy-preferences";
 
 import { executionEnginePreference } from "@/core/realtime/execution-policy";
 import { useContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  buildOutboundMetadataContext,
+  stringValue,
+} from "./outbound-context";
 
 import {
   conversationIsLoading,
@@ -52,7 +54,7 @@ import type {
 
 import type { BaseStream } from "@/core/api/use-stream-types";
 import type { LiveToolEvent } from "@/components/workspace/live-tool-timeline";
-import type { AgentThreadState, ReasoningEffort } from "@/core/threads/types";
+import type { AgentThreadState } from "@/core/threads/types";
 import type { ToolEndEvent } from "@/core/threads/hooks";
 import { getStreamErrorMessage } from "@/core/threads/errors";
 import {
@@ -73,10 +75,7 @@ import {
   commandExecutionToolName,
 } from "./realtime-tool-compat";
 import { liveEventIsReportLike } from "./report-deliverable";
-import {
-  applyCodexComposerModeContext,
-  parseCodexComposerModeMarker,
-} from "./codex-composer-mode";
+import { parseCodexComposerModeMarker } from "./codex-composer-mode";
 import {
   RETRY_PENDING_MESSAGE_EVENT,
   acknowledgedClientMessageIds,
@@ -163,41 +162,6 @@ export interface UseThreadStreamRealtimeOptions {
   onToolEnd?: (event: ToolEndEvent) => void;
   /** Opaque settings bag surfaced to the server as turn context. */
   context?: unknown;
-}
-
-function reasoningEffortValue(value: unknown): ReasoningEffort | undefined {
-  // `off` is a UI/provider capability value, not a valid public
-  // turn/start effort.  Preserve it in metadata so the selected provider can
-  // disable thinking, but never forward it as the protocol-level `effort`
-  // field (which only accepts concrete reasoning tiers).
-  if (value === "off") return undefined;
-  if (
-    value === "minimal" ||
-    value === "low" ||
-    value === "medium" ||
-    value === "high" ||
-    value === "xhigh" ||
-    value === "max"
-  ) {
-    return value;
-  }
-  return undefined;
-}
-
-function stringValue(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim() ? value.trim() : undefined;
-}
-
-function topologyIdValue(value: Record<string, unknown>): string | undefined {
-  return stringValue(value.topology_id) ?? stringValue(value.topologyId);
-}
-
-function stripUndefinedValues(
-  value: Record<string, unknown>,
-): Record<string, unknown> {
-  return Object.fromEntries(
-    Object.entries(value).filter(([, entry]) => entry !== undefined),
-  );
 }
 
 function activeConversationThreadId(
@@ -1714,43 +1678,22 @@ export function useThreadStreamRealtime(
               context && typeof context === "object"
                 ? (context as Record<string, unknown>)
                 : {};
-            const currentModelProfile = modelControlCache?.getQueryData<CoderModelProfile>(coderQueryKeys(modelControlPrincipal).profile);
-            const budgetModel = rawContext.model_scope === "task" ? model : (currentModelProfile?.effective_model || model);
-            const explicitMode = stringValue(rawContext.mode);
-            const selectedMode = explicitMode ?? "code";
-            const explicitCapabilityMode = stringValue(
-              rawContext.capability_mode,
+            const currentModelProfile = modelControlCache?.getQueryData<CoderModelProfile>(
+              coderQueryKeys(modelControlPrincipal).profile,
             );
-            const explicitCodeMode = stringValue(rawContext.code_mode);
-            const shouldDefaultCodeCapability =
-              !explicitMode || selectedMode === "code";
-            const runtimeContext = applyCodexComposerModeContext(
-              stripUndefinedValues({
-                ...rawContext,
-                codex_autocompact: readCodexContextBudget(modelControlPrincipal, budgetModel || "auto"),
-                ...codeBuddyTurnPreferences(modelControlPrincipal, model || "auto", rawContext.execution_engine_preference),
-                mode: selectedMode,
-                capability_mode:
-                  explicitCapabilityMode ??
-                  (shouldDefaultCodeCapability ? "code" : undefined),
-                code_mode:
-                  explicitCodeMode ??
-                  (shouldDefaultCodeCapability ? "solo" : undefined),
-                permission_mode: permissionRuntime.mode,
-                approvals_reviewer: permissionRuntime.approvalReviewer,
-                sandbox_mode: permissionRuntime.sandbox_mode,
-                execution_environment: permissionRuntime.execution_environment,
-              }),
-              parsedComposerMode.mode,
-            );
-            const reasoningEffort = reasoningEffortValue(
-              rawContext["reasoning_effort"],
-            );
-            const topologyId = topologyIdValue(rawContext);
-            const metadataContext = reasoningEffort
-              ? { ...runtimeContext, reasoning_effort: reasoningEffort }
-              : runtimeContext;
-            const projectCwd = stringValue(metadataContext.workspace_path);
+            const budgetModel =
+              rawContext.model_scope === "task"
+                ? model
+                : currentModelProfile?.effective_model || model;
+            const { metadataContext, reasoningEffort, topologyId, projectCwd } =
+              buildOutboundMetadataContext({
+                rawContext,
+                model,
+                budgetModel,
+                modelControlPrincipal,
+                composerMode: parsedComposerMode.mode,
+                permissionRuntime,
+              });
             setUploadingForEpoch(deliveryEpoch, false);
             if (!isCurrentThreadEpoch(deliveryEpoch)) return;
             await startTurn({
@@ -1838,11 +1781,7 @@ export function useThreadStreamRealtime(
       context,
       queuesGroup,
       threadEpoch,
-      permissionRuntime.mode,
-      permissionRuntime.approvalReviewer,
-      permissionRuntime.planningMode,
-      permissionRuntime.sandbox_mode,
-      permissionRuntime.execution_environment,
+      permissionRuntime,
       t.conversation.previousMessagePending,
       t.conversation.steeringTurnUnavailable,
       t.streaming?.networkLost,

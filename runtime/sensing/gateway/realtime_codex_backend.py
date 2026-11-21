@@ -227,7 +227,10 @@ def _request_for_turn(
     if trusted_parent is not None:
         # Legacy direct Codex execution also needs the gateway's model/effort
         # promotion after the task guard rebuilt its narrow parent metadata.
-        from runtime.sensing.gateway._realtime_react_stream_helpers import _apply_codex_task_model_override
+        from runtime.sensing.gateway._realtime_react_stream_helpers import (
+            _apply_codex_task_model_override,
+        )
+
         model_metadata = dict(trusted_parent.metadata or {})
         model_metadata["execution_engine"] = "codex"
         for key in ("model_scope", "model_name", "reasoning_effort"):

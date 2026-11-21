@@ -20,6 +20,7 @@ def test_input_is_never_recorded_and_result_is_preserved(signal):
     def action(**kwargs):
         assert json.loads(signal.read_text())["phase"] == "active"
         return {"text_len": len(kwargs["text"])}
+
     result = action(text="私密内容🙂", keys=["secret"], title="private window")
     data = json.loads(signal.read_text())
     assert result == {"text_len": 5}
@@ -33,6 +34,7 @@ def test_exception_is_preserved_and_error_published(signal, failure):
     @desktop_feedback("click")
     def action(**kwargs):
         raise failure("original")
+
     with pytest.raises(failure, match="original"):
         action(x=100, y=200)
     assert json.loads(signal.read_text())["phase"] == "error"
@@ -43,6 +45,7 @@ def test_error_result_does_not_claim_success(signal):
     @desktop_feedback("key")
     def action():
         return {"error": "blocked"}
+
     assert action() == {"error": "blocked"}
     assert json.loads(signal.read_text())["phase"] == "error"
 
@@ -55,6 +58,7 @@ def test_unwritable_path_does_not_prevent_action(signal, monkeypatch):
 def test_unavailable_thread_does_not_prevent_action(signal, monkeypatch):
     def unavailable(self):
         raise RuntimeError("cannot start thread")
+
     monkeypatch.setattr(threading.Thread, "start", unavailable)
     assert desktop_feedback("key")(lambda: "executed")() == "executed"
     assert json.loads(signal.read_text())["phase"] == "done"
@@ -67,6 +71,7 @@ def test_heartbeat_stays_active_then_stops(signal):
         time.sleep(0.55)
         active = json.loads(signal.read_text())
         assert active["at"] > first and active["phase"] == "active"
+
     action(x=100, y=200)
     final = signal.read_text()
     time.sleep(0.5)

@@ -113,7 +113,8 @@ def _execute(action: dict[str, Any]) -> dict[str, Any]:
             from runtime.execution.suckers.computer_windows import activate_window_target
 
             activated = activate_window_target(
-                target, point=(int(action["x"]), int(action["y"])) if kind in {"click", "move"} else None,
+                target,
+                point=(int(action["x"]), int(action["y"])) if kind in {"click", "move"} else None,
             )
             if activated.get("error"):
                 return {**activated, "automation_target": target}

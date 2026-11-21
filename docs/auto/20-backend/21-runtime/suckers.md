@@ -90,11 +90,13 @@ Suckers = skill pool.
 | `codex_plugin_skills.py` | — |
 | `collaboration_skills.py` | One shared tool surface for native, Codex and OpenCode group execution. |
 | `computer_api_skills.py` | Agent-facing computer automation skills. |
+| `computer_feedback.py` | Content-free desktop activity signal for the owning Electron shell. |
 | `computer_macos.py` | — |
 | `computer_skills.py` | — |
 | `computer_uia_skills.py` | — |
 | `computer_use_loop.py` | — |
 | `computer_use_record.py` | Record a successful computer-use loop as a journal Trajectory. |
+| `computer_windows.py` | Activate and validate a confirmed Windows desktop target before input. |
 | `crawler_skills.py` | — |
 | `cron_skills.py` | cron_skills · let the agent self-schedule a future turn from inside a turn. |
 | `delegation_budget.py` | Smart per-turn delegation budget. |
@@ -288,6 +290,7 @@ Suckers = skill pool.
 
 | Kind | Symbol | Doc |
 | --- | --- | --- |
+| func | `def install_context_ssrf_guard(context, allow_private)` | Install a per-context Playwright route interceptor blocking SSRF/redirects/subframes. |
 | class | `class BrowserSessionWorker` | A dedicated thread owning one persistent browser page. |
 | class | `class BrowserSessionPool` | Keyed pool of :class:`BrowserSessionWorker` with idle reaping + a cap. |
 | func | `def get_browser_session_pool()` | Process-wide lazy singleton pool. |
@@ -341,6 +344,12 @@ Suckers = skill pool.
 | --- | --- | --- |
 | func | `def register_computer_api_skills(registry)` |  |
 
+### `computer_feedback.py`
+
+| Kind | Symbol | Doc |
+| --- | --- | --- |
+| func | `def desktop_feedback(kind)` |  |
+
 ### `computer_macos.py`
 
 | Kind | Symbol | Doc |
@@ -386,6 +395,13 @@ Suckers = skill pool.
 | func | `def loop_result_to_trajectory(loop_result)` | Convert a *successful* computer-use loop result into a Trajectory. |
 | func | `def record_successful_loop(journal, loop_result)` | Write a successful loop to the journal so SkillForge can distil it. |
 | func | `def record_failed_loop(loop_result, review_queue_path)` | Capture a *failed* computer-use loop into the review queue. |
+
+### `computer_windows.py`
+
+| Kind | Symbol | Doc |
+| --- | --- | --- |
+| func | `def window_target(hwnd)` | Return a read-only identity without depending on optional preview routes. |
+| func | `def activate_window_target(target, point)` |  |
 
 ### `crawler_skills.py`
 
@@ -682,7 +698,7 @@ Suckers = skill pool.
 | --- | --- | --- |
 | func | `def storage_manifest(timeout)` | Probe Storage's ``/v1/manifest`` — ``None`` when the service is down. |
 | func | `def storage_alive(timeout)` | Liveness probe: True when Storage RESPONDS at all — including an auth error. A 401/403 means the server is up and answering (restarting it w |
-| func | `def register_storage_skills(registry)` | Register the File Agent document-search skill. Always registered; it self-reports at call time when Storage isn't available. |
+| func | `def register_storage_skills(registry, requester)` | Register the File Agent document-search skill. Always registered; it self-reports at call time when Storage isn't available. |
 
 ### `sub_agent.py`
 
@@ -761,7 +777,7 @@ Suckers = skill pool.
 
 ## Who imports this
 
-**110** file(s) reference this package:
+**112** file(s) reference this package:
 
 - **`runtime/_cli_commands.py/`** · 1 file(s)
   - `runtime/_cli_commands.py`
@@ -786,24 +802,24 @@ Suckers = skill pool.
   - _… and 4 more_
 - **`runtime/evals/`** · 1 file(s)
   - `runtime/evals/multi_agent_benchmark.py`
-- **`runtime/execution/`** · 21 file(s)
+- **`runtime/execution/`** · 22 file(s)
   - `runtime/execution/all_skills/__init__.py`
   - `runtime/execution/all_skills/documents/__init__.py`
   - `runtime/execution/all_skills/presentations/__init__.py`
   - `runtime/execution/all_skills/spreadsheets/__init__.py`
   - `runtime/execution/arms/base.py`
-  - _… and 16 more_
+  - _… and 17 more_
 - **`runtime/memory/`** · 3 file(s)
   - `runtime/memory/cowork/recruitment.py`
   - `runtime/memory/cowork/runtime.py`
   - `runtime/memory/hemolymph/composer.py`
-- **`runtime/platform/`** · 31 file(s)
+- **`runtime/platform/`** · 32 file(s)
   - `runtime/platform/assets/skill_lifecycle.py`
   - `runtime/platform/config/_mcp_bootstrap.py`
   - `runtime/platform/config/builder.py`
   - `runtime/platform/lifecycle/demo.py`
   - `runtime/platform/plugins/automation.py`
-  - _… and 26 more_
+  - _… and 27 more_
 - **`runtime/research/`** · 2 file(s)
   - `runtime/research/pipeline.py`
   - `runtime/research/prefetch.py`

@@ -48,7 +48,11 @@ def _permitted_image_roots() -> list[Path]:
         from runtime.platform.process.paths import app_paths
 
         paths = app_paths()
-        for candidate in (paths.data_dir / "thread_uploads", paths.data_dir / "workspaces", paths.data_dir):
+        for candidate in (
+            paths.data_dir / "thread_uploads",
+            paths.data_dir / "workspaces",
+            paths.data_dir,
+        ):
             resolved = candidate.resolve(strict=False)
             if resolved not in roots:
                 roots.append(resolved)

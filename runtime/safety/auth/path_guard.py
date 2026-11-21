@@ -124,7 +124,9 @@ def strip_windows_trailing_ambiguity(path_str: str) -> str:
         return path_str
     parts = path_str.replace("\\", "/").split("/")
     cleaned = [
-        part if part in ("", ".", "..") or (len(part) == 2 and part[1] == ":") else part.rstrip(". ")
+        part
+        if part in ("", ".", "..") or (len(part) == 2 and part[1] == ":")
+        else part.rstrip(". ")
         for part in parts
     ]
     sep = "\\" if "\\" in path_str and "/" not in path_str else os.sep

@@ -1,4 +1,5 @@
 """A requested window must never silently become a different UIA scope."""
+
 from types import SimpleNamespace
 
 import pytest
@@ -9,8 +10,12 @@ from runtime.execution.suckers import computer_uia_skills as uia
 @pytest.fixture
 def provider(monkeypatch):
     calls = []
-    target = SimpleNamespace(Name="Fixture - Notepad", ControlTypeName="WindowControl",
-                             NativeWindowHandle=42, GetChildren=lambda: [])
+    target = SimpleNamespace(
+        Name="Fixture - Notepad",
+        ControlTypeName="WindowControl",
+        NativeWindowHandle=42,
+        GetChildren=lambda: [],
+    )
     desktop = SimpleNamespace(GetChildren=lambda: [target])
 
     def root():

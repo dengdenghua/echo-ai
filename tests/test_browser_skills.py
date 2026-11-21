@@ -310,11 +310,11 @@ def test_context_ssrf_guard_blocks_redirects_and_subframes(monkeypatch):
     monkeypatch.setattr(
         url_guard.socket,
         "getaddrinfo",
-        lambda host, *a, **kw: [
-            (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("142.250.72.14", 0))
-        ]
-        if host == "example.com"
-        else [],
+        lambda host, *a, **kw: (
+            [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("142.250.72.14", 0))]
+            if host == "example.com"
+            else []
+        ),
     )
 
     ctx = _FakeContext()

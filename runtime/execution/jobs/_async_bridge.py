@@ -41,7 +41,12 @@ def get_background_loop() -> asyncio.AbstractEventLoop:
     """Return a shared, daemon-backed running asyncio event loop."""
     global _loop, _thread, _atexit_registered
     with _lock:
-        if _loop is not None and not _loop.is_closed() and _thread is not None and _thread.is_alive():
+        if (
+            _loop is not None
+            and not _loop.is_closed()
+            and _thread is not None
+            and _thread.is_alive()
+        ):
             return _loop
         ready = threading.Event()
         holder: list[asyncio.AbstractEventLoop] = []

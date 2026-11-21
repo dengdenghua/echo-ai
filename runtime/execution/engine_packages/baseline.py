@@ -1,4 +1,5 @@
 """Capture a known bundled/global engine as the first immutable rollback."""
+
 from __future__ import annotations
 
 import hashlib
@@ -22,10 +23,16 @@ def capture(root: Path, engine: str):
         return  # The legacy store remains available as a rollback already.
     source = None
     if engine == "codebuddy":
-        command = os.environ.get(EXECUTABLE_ENV[engine]) or shutil.which("codebuddy.cmd" if os.name == "nt" else "codebuddy")
+        command = os.environ.get(EXECUTABLE_ENV[engine]) or shutil.which(
+            "codebuddy.cmd" if os.name == "nt" else "codebuddy"
+        )
         if command:
             path = Path(command).resolve()
-            candidate = path.parent / "node_modules/@tencent-ai/codebuddy-code" if path.suffix in {".cmd", ".bat"} else path.parent.parent
+            candidate = (
+                path.parent / "node_modules/@tencent-ai/codebuddy-code"
+                if path.suffix in {".cmd", ".bat"}
+                else path.parent.parent
+            )
             manifest = candidate / "package.json"
             if manifest.is_file():
                 data = json.loads(manifest.read_text("utf-8"))
@@ -42,7 +49,9 @@ def capture(root: Path, engine: str):
         return
     # Copy only the recognized package closure, never the whole global npm tree.
     paths = list(source.rglob("*"))
-    if any(path.is_symlink() and not path.resolve().is_relative_to(source.resolve()) for path in paths):
+    if any(
+        path.is_symlink() and not path.resolve().is_relative_to(source.resolve()) for path in paths
+    ):
         return  # Do not follow external links during baseline capture.
     size = sum(path.stat().st_size for path in paths if path.is_file())
     if shutil.disk_usage(root).free < size + 512 * 1024**2:
@@ -51,6 +60,7 @@ def capture(root: Path, engine: str):
     try:
         shutil.copytree(source, staged)
         from .releases import verify
+
         command = [str(staged / entry)]
         if engine == "codebuddy":
             node = shutil.which("node")
@@ -63,9 +73,27 @@ def capture(root: Path, engine: str):
             if path.is_file():
                 with path.open("rb") as handle:
                     digest = hashlib.file_digest(handle, "sha256").hexdigest()
-                files[path.relative_to(staged).as_posix()] = {"size": path.stat().st_size, "sha256": digest}
-        (staged / MANIFEST_NAME).write_text(json.dumps({"schema": MANIFEST_SCHEMA, "engine": engine, "version": version, "platform": platform_key(), "source": "baseline", "entrypoint": entry, "files": files, "installed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}), "utf-8")
+                files[path.relative_to(staged).as_posix()] = {
+                    "size": path.stat().st_size,
+                    "sha256": digest,
+                }
+        (staged / MANIFEST_NAME).write_text(
+            json.dumps(
+                {
+                    "schema": MANIFEST_SCHEMA,
+                    "engine": engine,
+                    "version": version,
+                    "platform": platform_key(),
+                    "source": "baseline",
+                    "entrypoint": entry,
+                    "files": files,
+                    "installed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                }
+            ),
+            "utf-8",
+        )
         from .store import read_release
+
         if read_release(staged, engine) is None:
             raise ValueError("rollback baseline manifest is invalid")
         with versions.locked(root, engine) as base:

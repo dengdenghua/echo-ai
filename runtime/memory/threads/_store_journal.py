@@ -355,29 +355,23 @@ class ThreadJournalMixin:
                                 target.name,
                                 lock_exc,
                             )
-                    try:  # noqa: SIM105
+                    with contextlib.suppress(OSError):
                         handle.seek(0, 2)
-                    except OSError:
-                        pass
                     if header_line is not None and handle.tell() == 0:
                         handle.write(header_line)
                     handle.write(line)
                     handle.flush()
-                    try:  # noqa: SIM105
+                    with contextlib.suppress(OSError):
                         _os.fsync(fd)
-                    except OSError:
-                        pass
                     if locked and _os.name != "nt":
-                        try:
+                        with contextlib.suppress(OSError):
                             import fcntl as _fcntl
 
                             _fcntl.flock(fd, _fcntl.LOCK_UN)
-                        except OSError:
-                            pass
                         locked = False
             finally:
                 if locked and _os.name == "nt" and sidecar_lock is not None:
-                    try:
+                    with contextlib.suppress(OSError):
                         import msvcrt as _msvcrt
 
                         with contextlib.suppress(OSError):
@@ -387,8 +381,6 @@ class ThreadJournalMixin:
                             _msvcrt.LK_UNLCK,  # type: ignore[attr-defined]
                             1,
                         )
-                    except OSError:
-                        pass
                 if sidecar_lock is not None:
                     with contextlib.suppress(OSError):
                         sidecar_lock.close()

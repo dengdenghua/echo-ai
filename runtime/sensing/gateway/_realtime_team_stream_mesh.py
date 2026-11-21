@@ -29,6 +29,7 @@ from runtime.protocol import (
 from runtime.sensing.gateway.realtime_gateway import EventEmitter
 
 _logger = logging.getLogger(__name__)
+_EXTERNAL_GRAPH_ENGINES = frozenset({"opencode", "codex", "codebuddy"})
 
 
 def _render_mesh_outputs(graph: Any, arms: list[Any], *, limit: int = 16_000) -> str:
@@ -230,11 +231,10 @@ async def _drive_swarm_mesh(
 
     def _plan() -> Any:
         with _session():
-            if host_request is not None and host_request.task.execution_engine in {
-                "opencode",
-                "codex",
-                "codebuddy",
-            }:
+            if (
+                host_request is not None
+                and host_request.task.execution_engine in _EXTERNAL_GRAPH_ENGINES
+            ):
                 from runtime.execution.graph_planning import plan_external_graph
 
                 return plan_external_graph(

@@ -328,7 +328,9 @@ def test_register_agent_allows_loopback_ssh_tunnel_only_with_bearer_token(a2a_ap
         assert token
         return _FakeOwnedClient()
 
-    monkeypatch.setattr("runtime.sensing.gateway.remote_credentials.remote_client", _fake_remote_client)
+    monkeypatch.setattr(
+        "runtime.sensing.gateway.remote_credentials.remote_client", _fake_remote_client
+    )
     resp = a2a_app.post(
         "/api/a2a/agents/register",
         json={"url": "http://127.0.0.1:19443", "bearer_token": "x" * 24},

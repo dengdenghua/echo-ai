@@ -40,7 +40,9 @@ class DesktopPeer:
     def configure_video(self, quality):
         self.video_profile = VIDEO_PROFILES[quality]
 
-    def __init__(self, servers, on_input, on_state, capture_factory=DesktopCapture, audio_factory=None):
+    def __init__(
+        self, servers, on_input, on_state, capture_factory=DesktopCapture, audio_factory=None
+    ):
         from aiortc import RTCConfiguration, RTCIceServer, RTCPeerConnection
 
         self.pc = RTCPeerConnection(
@@ -129,7 +131,9 @@ class DesktopPeer:
                     self.capture = await self.capture_future
             if self.capture:
                 with contextlib.suppress(Exception, RuntimeError):
-                    await asyncio.get_running_loop().run_in_executor(self.worker, self.capture.close)
+                    await asyncio.get_running_loop().run_in_executor(
+                        self.worker, self.capture.close
+                    )
         finally:
             self.worker.shutdown(wait=False, cancel_futures=True)
 
@@ -154,8 +158,9 @@ class RelayedDesktopPeer:
         self.video_profile = VIDEO_PROFILES["auto"]
         self.audio_task = None
         self._send_tasks: set[asyncio.Task[Any]] = set()
-        self.audio = SessionAudio(rate=24000, channels=1,
-                                 **({"capture_factory": audio_factory} if audio_factory else {}))
+        self.audio = SessionAudio(
+            rate=24000, channels=1, **({"capture_factory": audio_factory} if audio_factory else {})
+        )
 
     async def prepare(self):
         loop = asyncio.get_running_loop()
@@ -197,12 +202,17 @@ class RelayedDesktopPeer:
             pcm = await self.audio.read()
             if self.audio.state != "enabled":
                 return
-            await self.emit("remote_desktop/audio", {
-                "pcm": base64.b64encode(pcm).decode(), "rate": 24000,
-                "channels": 1, "seq": sequence,
-            })
+            await self.emit(
+                "remote_desktop/audio",
+                {
+                    "pcm": base64.b64encode(pcm).decode(),
+                    "rate": 24000,
+                    "channels": 1,
+                    "seq": sequence,
+                },
+            )
             sequence += 1
-            deadline = max(deadline + .02, asyncio.get_running_loop().time())
+            deadline = max(deadline + 0.02, asyncio.get_running_loop().time())
             await asyncio.sleep(max(0, deadline - asyncio.get_running_loop().time()))
 
     async def _stream(self):
@@ -250,6 +260,8 @@ class RelayedDesktopPeer:
                     self.capture = await self.capture_future
             if self.capture:
                 with contextlib.suppress(Exception, RuntimeError):
-                    await asyncio.get_running_loop().run_in_executor(self.worker, self.capture.close)
+                    await asyncio.get_running_loop().run_in_executor(
+                        self.worker, self.capture.close
+                    )
         finally:
             self.worker.shutdown(wait=False, cancel_futures=True)

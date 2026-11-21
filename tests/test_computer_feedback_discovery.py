@@ -1,4 +1,5 @@
 """Native Linux discovery: a separate Agent only sees its live private shell."""
+
 import json
 import os
 import sys
@@ -8,7 +9,9 @@ import pytest
 
 from runtime.execution.suckers.computer_feedback import _feedback_endpoint, desktop_feedback
 
-pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="native Linux ownership/mode contract")
+pytestmark = pytest.mark.skipif(
+    sys.platform != "linux", reason="native Linux ownership/mode contract"
+)
 
 
 @pytest.fixture
@@ -20,12 +23,14 @@ def discovery(tmp_path, monkeypatch):
     monkeypatch.delenv("ECHO_AUTOMATION_FEEDBACK_SESSION", raising=False)
     directory = tmp_path / ".cache/echo-os/automation-feedback"
     directory.mkdir(parents=True, mode=0o700)
+
     def owner(session="a" * 32, **extra):
         value = {"session": session, "display": ":0", "at": int(time.time() * 1000), **extra}
         path = directory / f"owner-{session}.json"
         path.write_text(json.dumps(value))
         path.chmod(0o600)
         return path
+
     return directory, owner
 
 
@@ -41,11 +46,17 @@ def test_independent_agent_discovers_live_shell_without_inherited_session(discov
     assert set(packet) == {"session", "id", "kind", "phase", "at"}
 
 
-@pytest.mark.parametrize("extra", [
-    {"at": 1}, {"at": int(time.time() * 1000) + 60000},
-    {"at": "not a time"}, {"display": ":1"}, {"display": None},
-    {"session": "../../outside"},
-])
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"at": 1},
+        {"at": int(time.time() * 1000) + 60000},
+        {"at": "not a time"},
+        {"display": ":1"},
+        {"display": None},
+        {"session": "../../outside"},
+    ],
+)
 def test_stale_wrong_seat_and_malformed_owners_are_ignored(discovery, extra):
     directory, owner = discovery
     path = owner()

@@ -111,6 +111,7 @@ def _entry_supported_efforts(entry: dict[str, Any], model: str) -> list[str] | N
     if efforts is not None:
         return list(efforts)
     from runtime.platform.models.official_capabilities import official_model_capabilities
+
     return official_model_capabilities(model).get("reasoning_efforts", [])
 
 

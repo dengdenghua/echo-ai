@@ -33,8 +33,8 @@ from runtime.execution.engine_packages.store import (
     installed_executable,
     missing_status,
 )
-from runtime.execution.host_mcp_connection import HostMCPConnection
 from runtime.execution.engine_packages.versions import leased
+from runtime.execution.host_mcp_connection import HostMCPConnection
 
 # One turn against a running server; re-exported because callers and tests
 # import these from here.
@@ -773,6 +773,7 @@ async def managed_server(
     keeps its TurnBoundResponsesProxy, bound to one turn at a time.
     """
     from runtime.execution.engine_packages.store import refresh_managed_command
+
     command = refresh_managed_command("opencode", command)
     if (
         shared_provider is None

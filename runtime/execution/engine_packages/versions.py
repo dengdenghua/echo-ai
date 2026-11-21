@@ -4,6 +4,7 @@ The small state lock serializes admission and activation. Task locks live for
 the entire call, including cancellation cleanup; the OS releases them on a
 crash. No PID guessing, heartbeat expiry or replacement of running binaries.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -33,6 +34,7 @@ def _base(root: Path, engine: str) -> Path:
 def _lock(handle, blocking=True):
     if os.name == "nt":
         import msvcrt
+
         deadline = time.monotonic() + (10 if blocking else 0)
         while True:
             try:
@@ -42,9 +44,10 @@ def _lock(handle, blocking=True):
             except OSError:
                 if time.monotonic() >= deadline:
                     raise
-                time.sleep(.01)
+                time.sleep(0.01)
     else:
         import fcntl
+
         fcntl.flock(handle, fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
 
 
@@ -67,7 +70,11 @@ def _read(base):
         if not isinstance(value, dict):
             raise ValueError("invalid engine state")
         for key in ("active", "previous", "pending"):
-            if value.get(key) and value[key] != "legacy" and not re.fullmatch(r"[a-f0-9]{32}", value[key]):
+            if (
+                value.get(key)
+                and value[key] != "legacy"
+                and not re.fullmatch(r"[a-f0-9]{32}", value[key])
+            ):
                 raise ValueError("invalid release pointer")
         return value
     except FileNotFoundError:
@@ -81,7 +88,7 @@ def _replace_with_retry(source, target, *, timeout=5.0):
     Never fall back to copying, alter permissions, or retry unrelated failures.
     """
     deadline = time.monotonic() + timeout
-    delay = .05
+    delay = 0.05
     while True:
         try:
             os.replace(source, target)
@@ -91,7 +98,7 @@ def _replace_with_retry(source, target, *, timeout=5.0):
             if getattr(exc, "winerror", None) not in {5, 32, 33} or remaining <= 0:
                 raise
             time.sleep(min(delay, remaining))
-            delay = min(delay * 2, .25)
+            delay = min(delay * 2, 0.25)
 
 
 def _write(base, state):
@@ -128,9 +135,12 @@ def _folder(base, token):
 def _settle(base, state):
     if state.get("pending") and not _busy(base):
         from .store import read_release
+
         if read_release(_folder(base, state["pending"]), base.name) is None:
             raise ValueError("pending engine release is damaged")
-        state["previous"] = state.get("active") or ("legacy" if read_release(_folder(base, "legacy"), base.name) else None)
+        state["previous"] = state.get("active") or (
+            "legacy" if read_release(_folder(base, "legacy"), base.name) else None
+        )
         state["active"] = state.pop("pending")
         state["revision"] = int(state.get("revision", 0)) + 1
         _write(base, state)
@@ -151,6 +161,7 @@ def release_folder(root, engine):
 def publish(root, engine, staged):
     """Publish validated bytes; activation waits for all admitted tasks."""
     from .store import read_release
+
     if read_release(staged, engine) is None:
         raise ValueError("invalid engine release")
     validate_files(staged)
@@ -167,6 +178,7 @@ def publish(root, engine, staged):
 
 def rollback(root, engine):
     from .store import read_release
+
     with locked(root, engine) as base:
         state = _read(base)
         previous = state.get("previous")
@@ -203,6 +215,7 @@ def validate_files(folder):
 @contextlib.contextmanager
 def _task_lease(engine, root=None):
     from .store import engines_root
+
     root = root if root is not None else engines_root()
     with locked(root, engine) as base:
         _settle(base, _read(base))
@@ -230,6 +243,7 @@ def _task_lease(engine, root=None):
 @contextlib.contextmanager
 def task_lease(engine, root=None):
     from .store import engines_root
+
     root = root if root is not None else engines_root()
     scope = _scope.get()
     key = (str(root.resolve()), engine)
@@ -250,6 +264,7 @@ def task_lease(engine, root=None):
 
 def task_scope(function):
     """Pin engines across all phases of a host task, not just one model call."""
+
     @functools.wraps(function)
     async def call(*args, **kwargs):
         with contextlib.ExitStack() as stack:
@@ -260,23 +275,30 @@ def task_scope(function):
             finally:
                 alive["alive"] = False
                 _scope.reset(token)
+
     return call
 
 
 def leased(engine):
     """Keep leases through generator close, subprocess cleanup and errors."""
+
     def decorate(function):
         if inspect.isasyncgenfunction(function):
+
             @functools.wraps(function)
             async def stream(*args, **kwargs):
                 with task_lease(engine):
                     async with contextlib.aclosing(function(*args, **kwargs)) as events:
                         async for event in events:
                             yield event
+
             return stream
+
         @functools.wraps(function)
         async def call(*args, **kwargs):
             with task_lease(engine):
                 return await function(*args, **kwargs)
+
         return call
+
     return decorate

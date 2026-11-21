@@ -535,10 +535,17 @@ def test_catalog_refreshes_when_official_login_changes(monkeypatch, tmp_path):
     monkeypatch.setattr(backend, "executable", lambda: __file__)
     monkeypatch.setattr(backend, "command", lambda _: [__file__])
     calls = []
+
     def discover(*args, **kwargs):
         calls.append(1)
         assert kwargs["env"]["CODEBUDDY_INTERNET_ENVIRONMENT"] == "internal"
-        return SimpleNamespace(stdout="Currently supported: (hy4std)" if settings.exists() else "Currently supported: (hy4-preview)", returncode=0)
+        return SimpleNamespace(
+            stdout="Currently supported: (hy4std)"
+            if settings.exists()
+            else "Currently supported: (hy4-preview)",
+            returncode=0,
+        )
+
     monkeypatch.setattr(backend.subprocess, "run", discover)
     backend._models.cache_clear()
     try:
@@ -556,5 +563,7 @@ def test_real_compacting_status_is_recorded_without_double_counting():
     reducer = CodeBuddyEvents(model="glm-5.3")
     for status in ("compacting", "compacting", None, "compacting", None):
         assert reducer.consume({"type": "system", "subtype": "status", "status": status}) == []
-    events = reducer.consume({"type": "result", "subtype": "success", "result": "DONE", "usage": {}})
+    events = reducer.consume(
+        {"type": "result", "subtype": "success", "result": "DONE", "usage": {}}
+    )
     assert events[-1]["completion_receipt"]["compaction_count"] == 2

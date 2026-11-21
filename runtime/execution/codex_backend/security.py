@@ -650,7 +650,10 @@ class CodexSidecarSecurity:
             task_key=task_key,
             provider_profile=provider_profile,
             selected_app_ids=tuple(dict.fromkeys(selected_app_ids)),
-            prefer_mxc=(os.name == "nt" and "prefer_mxc" in (supported_codex_features(codex_executable) or ())),
+            prefer_mxc=(
+                os.name == "nt"
+                and "prefer_mxc" in (supported_codex_features(codex_executable) or ())
+            ),
             _launch_env=MappingProxyType(launch_env),
             _scratch_allocation=_capture_cleanup_allocation(
                 scratch_root, root=state_root, kind="scratch"
