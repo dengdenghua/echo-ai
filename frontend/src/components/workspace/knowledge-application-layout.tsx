@@ -116,7 +116,7 @@ export function KnowledgeApplicationLayout({
                 {label}
               </Link>
             ))}
-            <p className="mt-auto hidden px-3 pb-2 pt-6 text-xs leading-5 text-muted-foreground/75 md:block">
+            <p className="mt-auto hidden px-3 pb-2 pt-6 text-xs leading-5 text-muted-foreground md:block">
               {zh
                 ? "仅检索已授权的本机目录"
                 : "Search authorized local folders"}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { authHeaders } from "@/core/auth/api";
 import { getBackendBaseURL } from "@/core/config";
 
@@ -42,6 +42,7 @@ export function RemoteDesktopHost({
   deviceId: string;
   online: boolean;
 }) {
+  const permissionSelectId = useId();
   const [status, setStatus] = useState<HostStatus | null>(null);
   const [error, setError] = useState("");
   const errorMessage = (failure: unknown): string =>
@@ -94,11 +95,11 @@ export function RemoteDesktopHost({
       className="border-t border-border bg-card px-3 py-3 text-xs"
     >
       <div className="flex flex-wrap items-center gap-3">
-        <label className="font-medium" htmlFor="remote-desktop-permission">
+        <label className="font-medium" htmlFor={permissionSelectId}>
           手机控制这台电脑
         </label>
         <select
-          id="remote-desktop-permission"
+          id={permissionSelectId}
           aria-label="此手机的电脑远控权限"
           className="rounded border border-border bg-background px-2 py-1"
           value={status?.permissions[deviceId] ?? "denied"}

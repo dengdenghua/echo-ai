@@ -3,9 +3,13 @@ export function isQuotaExhausted(signal: string): boolean {
   return /usageLimitExceeded|usage_limit_exceeded|insufficient_quota|quota[_ ](?:exceeded|exhausted)|(?:hit|reached|exceeded) your usage limit|usage limit quota reached|额度(?:已)?(?:耗尽|用完)|用量(?:已)?(?:达到|达).*(?:上限)/i.test(signal);
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 export function providerResetTime(detail: string): {value: string; timezoneKnown: boolean} | null {
   let record: Record<string, unknown> | null = null;
-  try { const v: unknown = JSON.parse(detail); if(v && typeof v === 'object' && !Array.isArray(v)) record=v as Record<string,unknown>; } catch { /* Plain provider text. */ }
+  try { const v: unknown = JSON.parse(detail); if (isPlainRecord(v)) record = v; } catch { /* Plain provider text. */ }
   const value = record?.resetsAt ?? record?.resets_at ?? record?.reset_at;
   if(typeof value === 'number' && Number.isFinite(value) && value > 0) {
     const d=new Date(value < 1e12 ? value*1000 : value);

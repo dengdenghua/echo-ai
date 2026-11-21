@@ -1,5 +1,5 @@
 import { CodexContextBudget } from "./codex-context-budget";
-import { CODEBUDDY_EFFORTS, readCodeBuddyPreferences, writeCodeBuddyPreferences, type CodeBuddyPreferences } from "@/core/models/codebuddy-preferences";
+import { readCodeBuddyPreferences, writeCodeBuddyPreferences, type CodeBuddyPreferences } from "@/core/models/codebuddy-preferences";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDownIcon, SparklesIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";

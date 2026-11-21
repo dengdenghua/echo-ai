@@ -83,6 +83,36 @@ def test_image_blocks_skips_attachment_without_url() -> None:
     assert consumed == set()
 
 
+def test_image_blocks_reads_uploaded_file_within_allowed_roots_only(tmp_path) -> None:
+    uploads = tmp_path / "thread_uploads" / "thr-1"
+    uploads.mkdir(parents=True)
+    img = uploads / "shot.png"
+    img.write_bytes(b"\x89PNG\r\n\x1a\npayload")
+
+    outside = tmp_path / "secret.png"
+    outside.write_bytes(b"SECRET")
+
+    blocks, consumed = _image_blocks_from_attachments(
+        [
+            {
+                "filename": "shot.png",
+                "mediaType": "image/png",
+                "path": str(img),
+                "artifact_url": "/api/threads/thr-1/artifacts/shot.png",
+            },
+            {
+                "filename": "secret.png",
+                "mediaType": "image/png",
+                "path": str(outside),
+            },
+        ],
+        allowed_roots=[tmp_path / "thread_uploads"],
+    )
+    assert consumed == {0}
+    assert len(blocks) == 1
+    assert blocks[0]["image_url"]["url"].startswith("data:image/png;base64,")
+
+
 # ── _build_user_message_content ───────────────────────────
 
 

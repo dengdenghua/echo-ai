@@ -1,11 +1,12 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { renderWithProviders } from "@/test/harness";
+import type * as StorageApi from "@/core/storage/api";
 import { AppsView } from "./apps-view";
 
 vi.mock("@/core/apps/desktop-apps", () => ({ useDesktopApps: () => [] }));
 vi.mock("@/core/storage/api", async importOriginal => ({
-  ...await importOriginal<typeof import("@/core/storage/api")>(),
+  ...await importOriginal<typeof StorageApi>(),
   loadNASAssetURL: vi.fn().mockResolvedValue("blob:native-test"),
 }));
 

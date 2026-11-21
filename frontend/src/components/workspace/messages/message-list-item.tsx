@@ -13,6 +13,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import {
   memo,
   useCallback,
+  useContext,
   useMemo,
   type ImgHTMLAttributes,
   type ReactNode,
@@ -58,6 +59,7 @@ import {
 } from "../task-progress-checklist";
 
 import { MarkdownContent } from "./markdown-content";
+import { ThreadMetaContext } from "./context";
 import { ProjectResultContent } from "./project-result-content";
 import { ProjectCommandContent } from "./project-command-content";
 import {
@@ -151,6 +153,8 @@ export const MessageListItem = memo(function MessageListItem({
   projectMessageActions,
   shadowReview,
   allowThreadFork = true,
+  threadId: explicitThreadId,
+  allowConversationActions = true,
 }: {
   className?: string;
   message: Message;
@@ -167,11 +171,16 @@ export const MessageListItem = memo(function MessageListItem({
   shadowReview?: ShadowReviewContext;
   /** Legacy on-demand-owned threads are readable but cannot clone that owner. */
   allowThreadFork?: boolean;
+  /** Optional explicit thread scope (overrides ThreadMetaContext / URL params). */
+  threadId?: string | null;
+  /** Disable conversation-mutating actions when rendered inside isolated subviews. */
+  allowConversationActions?: boolean;
 }) {
   const { locale, t } = useI18n();
   const actionsCopy = messageActionsCopy(locale);
   const navigate = useNavigate();
   const forkThread = useForkThread();
+  const threadMeta = useContext(ThreadMetaContext);
   const isHuman = message.type === "human";
   const deliveryState = outboundDeliveryState(message);
   const messageMetadata =
@@ -194,7 +203,12 @@ export const MessageListItem = memo(function MessageListItem({
     (isHuman ||
       (assistantIsSettledAnswer && clipboardText.length > 0));
   const params = useParams();
-  const threadIdForFeedback = params.threadId ?? params.thread_id ?? null;
+  const threadIdForFeedback =
+    explicitThreadId ??
+    threadMeta?.threadId ??
+    params.threadId ??
+    params.thread_id ??
+    null;
   const { messageMetadataBySourceId, ...coworkProjectMessageActions } =
     projectMessageActions ?? {};
   const roomMessageForProjectActions = useMemo<CoworkRoomMessage | null>(() => {
@@ -295,7 +309,7 @@ export const MessageListItem = memo(function MessageListItem({
             }));
           },
         },
-        ...(allowThreadFork && threadIdForFeedback && threadIdForFeedback !== "new" ? [{
+        ...(allowConversationActions && allowThreadFork && threadIdForFeedback && threadIdForFeedback !== "new" ? [{
           id: "side-question",
           label: actionsCopy.sideQuestion,
           icon: <MessageSquareQuoteIcon />,
@@ -331,7 +345,8 @@ export const MessageListItem = memo(function MessageListItem({
               },
             ]
           : []),
-        ...(allowThreadFork &&
+        ...(allowConversationActions &&
+        allowThreadFork &&
         threadIdForFeedback != null &&
         messageIndex != null
           ? [
@@ -343,7 +358,7 @@ export const MessageListItem = memo(function MessageListItem({
               },
             ]
           : []),
-        ...(isHuman || isLastMessage ? [{
+        ...(allowConversationActions && (isHuman || isLastMessage) ? [{
           id: "edit-or-regenerate",
           label: isHuman
             ? t.conversation.editResend
@@ -374,6 +389,7 @@ export const MessageListItem = memo(function MessageListItem({
           chatFontSize={chatFontSize}
           suppressReasoningPanel={suppressReasoningPanel}
           enableClarificationActions={enableClarificationActions}
+          threadId={threadIdForFeedback}
         />
         {isHuman ? (
           <HumanMessageDeliveryStatus
@@ -382,7 +398,8 @@ export const MessageListItem = memo(function MessageListItem({
           />
         ) : null}
         {afterContent}
-        {!isLoading &&
+        {allowConversationActions &&
+          !isLoading &&
           isLastMessage &&
           (messageMetadata?.response_state === "interrupted" ||
             messageMetadata?.response_state === "cancelled") && (
@@ -444,6 +461,7 @@ function MessageContent_({
   chatFontSize,
   suppressReasoningPanel = false,
   enableClarificationActions = false,
+  threadId: explicitThreadId,
 }: {
   className?: string;
   message: Message;
@@ -451,13 +469,19 @@ function MessageContent_({
   chatFontSize?: "small" | "medium" | "large";
   suppressReasoningPanel?: boolean;
   enableClarificationActions?: boolean;
+  threadId?: string | null;
 }) {
   const rehypePlugins = useRehypeSplitWordsIntoSpans(isLoading);
   const humanMessagePlugins = useHumanMessagePlugins();
   const { locale, t } = useI18n();
   const isHuman = message.type === "human";
   const params = useParams();
-  const thread_id = params.threadId ?? params.thread_id;
+  const threadMeta = useContext(ThreadMetaContext);
+  const thread_id =
+    explicitThreadId ??
+    threadMeta?.threadId ??
+    params.threadId ??
+    params.thread_id;
 
   // useRehypeSplitWordsIntoSpans now returns the full plugin stack including
   // rehypeRaw and rehypeKatex, so we don't need to add them again.

@@ -1,5 +1,6 @@
 import { screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
+import type * as ApiRequest from "@/core/api/request";
 import type * as StorageApi from "@/core/storage/api";
 import {
   NASRequestError,
@@ -20,7 +21,7 @@ vi.mock("@/core/storage/api", async (importOriginal) => ({
 }));
 
 vi.mock("@/core/api/request", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/core/api/request")>();
+  const actual = await importOriginal<typeof ApiRequest>();
   return {
     ...actual,
     untypedApi: {

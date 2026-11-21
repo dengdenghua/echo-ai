@@ -181,6 +181,7 @@ function MemberProcessContent({
                   <MessageListItem
                     message={messages.task}
                     isLastMessage={false}
+                    allowConversationActions={false}
                   />
                 </div>
               )}
@@ -214,6 +215,7 @@ function MemberProcessContent({
                 message={messages.answer}
                 isLoading={false}
                 isLastMessage
+                allowConversationActions={false}
               />
             </section>
           )}

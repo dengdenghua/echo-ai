@@ -520,10 +520,30 @@ export function RemoteWorkbenchSurface({
     }
   }, [activeAgentId, app.cloudId, app.moduleId, app.name]);
 
+  const entryHostPath = initialHostPathRef.current;
+  const src = useMemo(() => {
+    if (!manifest) return "";
+    const entry = new URL(
+      manifest.entry_url,
+      getBackendBaseURL() || window.location.origin,
+    );
+    entry.searchParams.set("echo_host_path", entryHostPath);
+    entry.searchParams.set("echo_host_origin", window.location.origin);
+    return entry.toString();
+  }, [manifest, entryHostPath]);
+  const frameOrigin = useMemo(() => {
+    if (!src) return backendOrigin();
+    try {
+      return new URL(src, window.location.href).origin;
+    } catch {
+      return backendOrigin();
+    }
+  }, [src]);
+
   useEffect(() => {
     const receive = (event: MessageEvent) => {
       if (event.source !== iframeRef.current?.contentWindow) return;
-      if (event.origin !== backendOrigin()) return;
+      if (event.origin !== frameOrigin) return;
       const payload = event.data as { type?: unknown; href?: unknown } | null;
       if (
         payload?.type !== "echo.workbench.navigate" ||
@@ -547,19 +567,7 @@ export function RemoteWorkbenchSurface({
     };
     window.addEventListener("message", receive);
     return () => window.removeEventListener("message", receive);
-  }, [navigate]);
-
-  const entryHostPath = initialHostPathRef.current;
-  const src = useMemo(() => {
-    if (!manifest) return "";
-    const entry = new URL(
-      manifest.entry_url,
-      getBackendBaseURL() || window.location.origin,
-    );
-    entry.searchParams.set("echo_host_path", entryHostPath);
-    entry.searchParams.set("echo_host_origin", window.location.origin);
-    return entry.toString();
-  }, [manifest, entryHostPath]);
+  }, [frameOrigin, navigate]);
 
   const sendContext = useCallback(() => {
     iframeRef.current?.contentWindow?.postMessage(
@@ -571,9 +579,9 @@ export function RemoteWorkbenchSurface({
           : "light",
         locale: document.documentElement.lang || "zh-CN",
       },
-      backendOrigin(),
+      frameOrigin,
     );
-  }, [effectiveHostPath]);
+  }, [effectiveHostPath, frameOrigin]);
 
   useEffect(() => {
     if (manifest) sendContext();

@@ -1650,10 +1650,14 @@ export function useThreadStreamRealtime(
     ],
   );
 
+  const inFlightDeliveriesRef = useRef<Set<string>>(new Set());
+
   const deliverOutbound = useCallback(
     (outbound: PendingOutboundMessage) => {
       const deliveryEpoch = threadEpoch;
       if (!isCurrentThreadEpoch(deliveryEpoch)) return;
+      if (inFlightDeliveriesRef.current.has(outbound.clientMessageId)) return;
+      inFlightDeliveriesRef.current.add(outbound.clientMessageId);
       const rawText = outbound.message.text.trim();
       const parsedComposerMode = parseCodexComposerModeMarker(rawText);
       const text = parsedComposerMode.text.trim();
@@ -1662,115 +1666,119 @@ export function useThreadStreamRealtime(
       updateOptimisticMessages(deliveryEpoch, {
         type: "set-delivery",
         clientMessageId: outbound.clientMessageId,
-        deliveryState: transportReady ? "sending" : "queued",
+        deliveryState: "sending",
       });
       void (async () => {
-        if (!isCurrentThreadEpoch(deliveryEpoch)) return;
-        setSendErrorForEpoch(deliveryEpoch, null);
-        if (outbound.intent === "steer") {
-          if (!runningTurnId || runningTurnId !== outbound.targetTurnId) {
-            throw new Error(t.conversation.steeringTurnUnavailable);
-          }
-          if (files.length > 0) {
-            throw new Error(
-              "Files cannot be added while the current task is running; send a text correction or stop first.",
-            );
-          }
-          if (!isCurrentThreadEpoch(deliveryEpoch)) return;
-          await steer({ input: text, itemId: outbound.clientMessageId });
-          if (!isCurrentThreadEpoch(deliveryEpoch)) return;
-          window.dispatchEvent(
-            new CustomEvent(STEER_RECEIPT_EVENT, {
-              detail: {
-                threadId: outbound.threadId,
-                clientMessageId: outbound.clientMessageId,
-              },
-            }),
-          );
-          return;
-        }
-        if (isLoading && !queuesGroup) {
-          throw new Error(t.conversation.previousMessagePending);
-        }
-        setUploadingForEpoch(deliveryEpoch, hasFileUploads);
         try {
-          const attachments =
-            outbound.threadId && outbound.threadId !== "new"
-              ? await uploadPromptInputFiles(outbound.threadId, files)
-              : await fallbackFileAttachmentsAsync(files);
-          // Uploads can outlive a route switch. Never let an A upload resume
-          // through useRealtimeThread's now-current B client.
           if (!isCurrentThreadEpoch(deliveryEpoch)) return;
-          // No upload toast here: the composer chip owns that signal now. A
-          // floating "uploaded 1 file" popup fired at send time told the user
-          // about work they had already watched finish, and it appeared
-          // detached from the attachment it described.
-          const rawContext =
-            context && typeof context === "object"
-              ? (context as Record<string, unknown>)
-              : {};
-          const currentModelProfile = modelControlCache?.getQueryData<CoderModelProfile>(coderQueryKeys(modelControlPrincipal).profile);
-          const budgetModel = rawContext.model_scope === "task" ? model : (currentModelProfile?.effective_model || model);
-          const explicitMode = stringValue(rawContext.mode);
-          const selectedMode = explicitMode ?? "code";
-          const explicitCapabilityMode = stringValue(
-            rawContext.capability_mode,
-          );
-          const explicitCodeMode = stringValue(rawContext.code_mode);
-          const shouldDefaultCodeCapability =
-            !explicitMode || selectedMode === "code";
-          const runtimeContext = applyCodexComposerModeContext(
-            stripUndefinedValues({
-              ...rawContext,
-              codex_autocompact: readCodexContextBudget(modelControlPrincipal, budgetModel || "auto"),
-              ...codeBuddyTurnPreferences(modelControlPrincipal, model || "auto", rawContext.execution_engine_preference),
-              mode: selectedMode,
-              capability_mode:
-                explicitCapabilityMode ??
-                (shouldDefaultCodeCapability ? "code" : undefined),
-              code_mode:
-                explicitCodeMode ??
-                (shouldDefaultCodeCapability ? "solo" : undefined),
-              permission_mode: permissionRuntime.mode,
-              approvals_reviewer: permissionRuntime.approvalReviewer,
-              sandbox_mode: permissionRuntime.sandbox_mode,
-              execution_environment: permissionRuntime.execution_environment,
-            }),
-            parsedComposerMode.mode,
-          );
-          const reasoningEffort = reasoningEffortValue(
-            rawContext["reasoning_effort"],
-          );
-          const topologyId = topologyIdValue(rawContext);
-          const metadataContext = reasoningEffort
-            ? { ...runtimeContext, reasoning_effort: reasoningEffort }
-            : runtimeContext;
-          const projectCwd = stringValue(metadataContext.workspace_path);
-          setUploadingForEpoch(deliveryEpoch, false);
-          if (!isCurrentThreadEpoch(deliveryEpoch)) return;
-          await startTurn({
-            input: text,
-            executionEngine: executionEnginePreference(rawContext.execution_engine_preference),
-            ...(projectCwd ? { cwd: projectCwd } : {}),
-            clientItemId: outbound.clientMessageId,
-            attachments,
-            approvalPolicy: effectiveApprovalPolicy,
-            sandboxPolicy: effectiveSandboxPolicy,
-            ...(permissionRuntime.planningMode ? { planningMode: true } : {}),
-            ...(parsedComposerMode.mode === "plan" ||
-            parsedComposerMode.mode === "spec"
-              ? { planningMode: true }
-              : {}),
-            ...(model ? { model } : {}),
-            ...(reasoningEffort ? { effort: reasoningEffort } : {}),
-            ...(topologyId ? { topologyId } : {}),
-            metadata: {
-              context: metadataContext,
-            },
-          });
-          if (!isCurrentThreadEpoch(deliveryEpoch)) return;
+          setSendErrorForEpoch(deliveryEpoch, null);
+          if (outbound.intent === "steer") {
+            if (!runningTurnId || runningTurnId !== outbound.targetTurnId) {
+              throw new Error(t.conversation.steeringTurnUnavailable);
+            }
+            if (files.length > 0) {
+              throw new Error(
+                "Files cannot be added while the current task is running; send a text correction or stop first.",
+              );
+            }
+            if (!isCurrentThreadEpoch(deliveryEpoch)) return;
+            await steer({ input: text, itemId: outbound.clientMessageId });
+            if (!isCurrentThreadEpoch(deliveryEpoch)) return;
+            window.dispatchEvent(
+              new CustomEvent(STEER_RECEIPT_EVENT, {
+                detail: {
+                  threadId: outbound.threadId,
+                  clientMessageId: outbound.clientMessageId,
+                },
+              }),
+            );
+            return;
+          }
+          if (isLoading && !queuesGroup) {
+            throw new Error(t.conversation.previousMessagePending);
+          }
+          setUploadingForEpoch(deliveryEpoch, hasFileUploads);
+          try {
+            const attachments =
+              outbound.threadId && outbound.threadId !== "new"
+                ? await uploadPromptInputFiles(outbound.threadId, files)
+                : await fallbackFileAttachmentsAsync(files);
+            // Uploads can outlive a route switch. Never let an A upload resume
+            // through useRealtimeThread's now-current B client.
+            if (!isCurrentThreadEpoch(deliveryEpoch)) return;
+            // No upload toast here: the composer chip owns that signal now. A
+            // floating "uploaded 1 file" popup fired at send time told the user
+            // about work they had already watched finish, and it appeared
+            // detached from the attachment it described.
+            const rawContext =
+              context && typeof context === "object"
+                ? (context as Record<string, unknown>)
+                : {};
+            const currentModelProfile = modelControlCache?.getQueryData<CoderModelProfile>(coderQueryKeys(modelControlPrincipal).profile);
+            const budgetModel = rawContext.model_scope === "task" ? model : (currentModelProfile?.effective_model || model);
+            const explicitMode = stringValue(rawContext.mode);
+            const selectedMode = explicitMode ?? "code";
+            const explicitCapabilityMode = stringValue(
+              rawContext.capability_mode,
+            );
+            const explicitCodeMode = stringValue(rawContext.code_mode);
+            const shouldDefaultCodeCapability =
+              !explicitMode || selectedMode === "code";
+            const runtimeContext = applyCodexComposerModeContext(
+              stripUndefinedValues({
+                ...rawContext,
+                codex_autocompact: readCodexContextBudget(modelControlPrincipal, budgetModel || "auto"),
+                ...codeBuddyTurnPreferences(modelControlPrincipal, model || "auto", rawContext.execution_engine_preference),
+                mode: selectedMode,
+                capability_mode:
+                  explicitCapabilityMode ??
+                  (shouldDefaultCodeCapability ? "code" : undefined),
+                code_mode:
+                  explicitCodeMode ??
+                  (shouldDefaultCodeCapability ? "solo" : undefined),
+                permission_mode: permissionRuntime.mode,
+                approvals_reviewer: permissionRuntime.approvalReviewer,
+                sandbox_mode: permissionRuntime.sandbox_mode,
+                execution_environment: permissionRuntime.execution_environment,
+              }),
+              parsedComposerMode.mode,
+            );
+            const reasoningEffort = reasoningEffortValue(
+              rawContext["reasoning_effort"],
+            );
+            const topologyId = topologyIdValue(rawContext);
+            const metadataContext = reasoningEffort
+              ? { ...runtimeContext, reasoning_effort: reasoningEffort }
+              : runtimeContext;
+            const projectCwd = stringValue(metadataContext.workspace_path);
+            setUploadingForEpoch(deliveryEpoch, false);
+            if (!isCurrentThreadEpoch(deliveryEpoch)) return;
+            await startTurn({
+              input: text,
+              executionEngine: executionEnginePreference(rawContext.execution_engine_preference),
+              ...(projectCwd ? { cwd: projectCwd } : {}),
+              clientItemId: outbound.clientMessageId,
+              attachments,
+              approvalPolicy: effectiveApprovalPolicy,
+              sandboxPolicy: effectiveSandboxPolicy,
+              ...(permissionRuntime.planningMode ? { planningMode: true } : {}),
+              ...(parsedComposerMode.mode === "plan" ||
+              parsedComposerMode.mode === "spec"
+                ? { planningMode: true }
+                : {}),
+              ...(model ? { model } : {}),
+              ...(reasoningEffort ? { effort: reasoningEffort } : {}),
+              ...(topologyId ? { topologyId } : {}),
+              metadata: {
+                context: metadataContext,
+              },
+            });
+            if (!isCurrentThreadEpoch(deliveryEpoch)) return;
+          } finally {
+            setUploadingForEpoch(deliveryEpoch, false);
+          }
         } finally {
-          setUploadingForEpoch(deliveryEpoch, false);
+          inFlightDeliveriesRef.current.delete(outbound.clientMessageId);
         }
       })().catch((err) => {
         if (!isCurrentThreadEpoch(deliveryEpoch)) return;
@@ -1835,7 +1843,6 @@ export function useThreadStreamRealtime(
       permissionRuntime.planningMode,
       permissionRuntime.sandbox_mode,
       permissionRuntime.execution_environment,
-      transportReady,
       t.conversation.previousMessagePending,
       t.conversation.steeringTurnUnavailable,
       t.streaming?.networkLost,

@@ -60,7 +60,7 @@ export function AppShortcutRow({
           "mr-1 grid size-8 shrink-0 place-items-center rounded-md outline-none transition-colors hover:bg-foreground/[0.08] focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-35",
           pinned
             ? "text-foreground"
-            : "text-muted-foreground/60 hover:text-foreground",
+            : "text-muted-foreground hover:text-foreground",
         )}
       >
         <PinIcon
