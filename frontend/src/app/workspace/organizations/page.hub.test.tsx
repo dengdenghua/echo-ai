@@ -347,4 +347,49 @@ describe("DingTalk unified organization hub UI", () => {
       "/workspace/organizations?view=agents",
     );
   });
+
+  it("renders sidebar Overview and empty-state shortcuts when no organizations exist", async () => {
+    const user = userEvent.setup();
+    mocks.listOrgs.mockResolvedValue([]);
+    renderWithProviders(
+      <>
+        <LocationSpy />
+        <OrganizationsPage />
+      </>,
+      { initialRoute: "/workspace/organizations" },
+    );
+
+    expect(await screen.findByText("No organizations yet.")).toBeVisible();
+    expect(screen.queryByRole("navigation")).toBeNull();
+
+    const sidebar = screen.getByRole("complementary", {
+      name: "Organization directory",
+    });
+    const overviewBtn = within(sidebar).getByRole("button", {
+      name: "Overview",
+    });
+    expect(overviewBtn).toHaveAttribute("aria-current", "page");
+
+    expect(
+      screen.getByRole("link", { name: "AI digital employees" }),
+    ).toHaveAttribute("href", "/workspace/organizations?view=agents");
+    expect(
+      screen.getByRole("link", { name: "Create or join org / team" }),
+    ).toHaveAttribute("href", "/workspace/organizations?view=create-join");
+
+    await user.click(
+      within(sidebar).getByRole("button", { name: "AI digital employees" }),
+    );
+    expect(screen.getByTestId("location-spy")).toHaveTextContent(
+      "/workspace/organizations?view=agents",
+    );
+
+    await user.click(overviewBtn);
+    await waitFor(() => {
+      expect(screen.getByTestId("location-spy")).toHaveTextContent(
+        "/workspace/organizations",
+      );
+    });
+    expect(overviewBtn).toHaveAttribute("aria-current", "page");
+  });
 });

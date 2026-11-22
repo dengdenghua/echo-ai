@@ -1,6 +1,7 @@
 import {
   BookUserIcon,
   BotIcon,
+  Building2Icon,
   HashIcon,
   NetworkIcon,
   PlusCircleIcon,
@@ -78,6 +79,7 @@ export function OrgDirectorySidebar({
   onRefresh,
   onSelectView,
   onSelectOrg,
+  onSelectOverview,
 }: {
   organizations: Organization[];
   selectedOrgId: string;
@@ -88,6 +90,7 @@ export function OrgDirectorySidebar({
   onRefresh: () => void;
   onSelectView: (view: OrgHubView) => void;
   onSelectOrg: (orgId: string, section?: OrgSection) => void;
+  onSelectOverview?: () => void;
 }) {
   return (
     <aside
@@ -147,6 +150,33 @@ export function OrgDirectorySidebar({
           );
         })}
       </div>
+
+      {organizations.length === 0 && (
+        <>
+          <div className="mx-3 my-1 border-t border-border" />
+          <div className="space-y-1 p-2 pb-4">
+            <div className="px-2 py-1 text-xs font-medium text-muted-foreground">
+              {copy.myOrganizations}
+            </div>
+            <button
+              type="button"
+              aria-current={activeView === "org" ? "page" : undefined}
+              onClick={() => onSelectOverview?.()}
+              className={cn(
+                "flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                activeView === "org"
+                  ? "bg-background text-foreground shadow-xs"
+                  : "text-foreground/85 hover:bg-muted",
+              )}
+            >
+              <span className="grid size-6 shrink-0 place-items-center rounded-md bg-primary/12 text-primary">
+                <Building2Icon className="size-3.5" />
+              </span>
+              <span className="min-w-0 flex-1 truncate">{copy.overview}</span>
+            </button>
+          </div>
+        </>
+      )}
 
       {organizations.length > 0 && (
         <>

@@ -68,6 +68,8 @@ export interface WorkBuddyCloudStorePanelProps {
   onInstalled?: (expert: CloudExpertAgent) => void;
   /** 本机已添加成员打开角色资料详情。 */
   onSelectLocalAgent?: (agent: Agent) => void;
+  /** 本机角色被移除后通知外层刷新列表。 */
+  onLocalRemoved?: () => void;
 }
 
 /** 安装分步:后端接口为单次 POST,无分步回调,前端按阶段展示文案。 */
@@ -232,6 +234,7 @@ export function WorkBuddyCloudStorePanel({
   showTeamFilter = false,
   onInstalled,
   onSelectLocalAgent,
+  onLocalRemoved,
 }: WorkBuddyCloudStorePanelProps = {}) {
   const { t } = useI18n();
   const { confirm, confirmDialog } = useConfirmDialog();
@@ -406,7 +409,8 @@ export function WorkBuddyCloudStorePanel({
     <UnifiedRoleCatalog experts={experts} searchQuery={searchQuery} loading={loading} error={error}
       retry={() => void load(true)} onDetail={setDetailTarget}
       onAdd={expert => { window.location.hash = agentCreationRoute({ cloudExpertId: expert.id }); }}
-      onSelectLocalAgent={onSelectLocalAgent} />
+      onSelectLocalAgent={onSelectLocalAgent}
+      onLocalRemoved={onLocalRemoved} />
     {detailTarget && <ExpertDetailDialog expert={detailTarget} open
       onOpenChange={open => { if (!open) setDetailTarget(null); }}
       onInstall={onInstall} onUninstall={expert => void onUninstall(expert)}

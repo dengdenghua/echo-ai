@@ -155,13 +155,14 @@ export function OrgAgentsWorkspace({
 
   return (
     <div className="space-y-4">
-      <header className="flex flex-wrap items-start justify-between gap-3 border-b border-border/60 pb-4">
-        <div>
-          <h2 className="text-xl font-semibold">{copy.aiMembers}</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {copy.agentsDirectoryHint}
-          </p>
-        </div>
+      <header>
+        <h2 className="text-xl font-semibold">{copy.aiMembers}</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {copy.agentsDirectoryHint}
+        </p>
+      </header>
+
+      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border/60 pb-4">
         <div className="relative w-full sm:max-w-[320px]">
           <SearchIcon className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -189,49 +190,48 @@ export function OrgAgentsWorkspace({
             </button>
           )}
         </div>
-      </header>
-
-      <div className="flex flex-wrap justify-end gap-1.5">
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          className="h-8 text-ui text-muted-foreground"
-          onClick={() => setRemoteAgentsOpen(true)}
-        >
-          {hub.agents.connectExternal}
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          className="h-8 rounded-md border-primary/20 bg-primary/5 px-2.5 text-ui text-primary shadow-none hover:bg-primary/10"
-          onClick={() => setSmartTeamOpen(true)}
-        >
-          <SparklesIcon className="mr-1.5 size-3.5" />
-          {hub.agents.smartTeam}
-        </Button>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="h-8 shrink-0 rounded-md px-2.5 text-ui text-muted-foreground shadow-none"
-            >
-              {hub.agents.add}
-              <ChevronDownIcon className="ml-1 size-3.5" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-44">
-            <DropdownMenuItem
-              onSelect={() => void navigate(agentCreationRoute())}
-            >
-              <BotIcon className="size-4" />
-              {hub.agents.createMember}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-8 text-ui text-muted-foreground"
+            onClick={() => setRemoteAgentsOpen(true)}
+          >
+            {hub.agents.connectExternal}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-8 rounded-md border-primary/20 bg-primary/5 px-2.5 text-ui text-primary shadow-none hover:bg-primary/10"
+            onClick={() => setSmartTeamOpen(true)}
+          >
+            <SparklesIcon className="mr-1.5 size-3.5" />
+            {hub.agents.smartTeam}
+          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-8 shrink-0 rounded-md px-2.5 text-ui text-muted-foreground shadow-none"
+              >
+                {hub.agents.add}
+                <ChevronDownIcon className="ml-1 size-3.5" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-44">
+              <DropdownMenuItem
+                onSelect={() => void navigate(agentCreationRoute())}
+              >
+                <BotIcon className="size-4" />
+                {hub.agents.createMember}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       </div>
 
       <AgentsTab
@@ -292,6 +292,7 @@ export function OrgAgentsWorkspace({
           showTeamFilter
           searchQuery={searchQuery}
           onInstalled={() => handleInstallChange()}
+          onLocalRemoved={handleInstallChange}
           onSelectLocalAgent={(agent) =>
             setSelectedAgent(localAgentToWorldAgent(agent))
           }

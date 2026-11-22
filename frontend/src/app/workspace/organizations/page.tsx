@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Building2Icon } from "lucide-react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 
 import { OrgAgentsWorkspace } from "@/components/organizations/org-agents-workspace";
 import {
@@ -143,6 +143,11 @@ function OrganizationWorkspace({
               setSection(nextSection);
               syncViewSearchParams("org");
             }}
+            onSelectOverview={() => {
+              setView("org");
+              setSection("all");
+              syncViewSearchParams("org");
+            }}
           />
 
           <main className="min-h-0 min-w-0 flex-1 p-4 sm:p-6 md:overflow-y-auto">
@@ -217,9 +222,12 @@ function OrganizationWorkspace({
                       </Button>
                     </form>
                   ) : (
-                    <p className="rounded-lg border border-border bg-muted/30 px-4 py-3 text-sm text-muted-foreground">
-                      {copy.signedIn}
-                    </p>
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/30 px-4 py-3 text-sm text-muted-foreground">
+                      <span>{copy.signedIn}</span>
+                      <Button asChild size="sm" variant="outline">
+                        <Link to="/login">{copy.signInAction}</Link>
+                      </Button>
+                    </div>
                   )}
 
                   {action.error && (
@@ -243,7 +251,7 @@ function OrganizationWorkspace({
                   )}
 
                   {query.data && !query.error && !organizations.length && (
-                    <div className="flex min-h-48 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border bg-muted/15 px-6 text-center">
+                    <div className="flex min-h-48 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border bg-muted/15 px-6 py-8 text-center">
                       <div className="grid size-10 place-items-center rounded-xl bg-muted text-muted-foreground">
                         <Building2Icon className="size-5" />
                       </div>
@@ -254,6 +262,18 @@ function OrganizationWorkspace({
                             {copy.emptyHint}
                           </p>
                         )}
+                      </div>
+                      <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                        <Button asChild size="sm" variant="outline">
+                          <Link to="/workspace/organizations?view=agents">
+                            {copy.aiMembers}
+                          </Link>
+                        </Button>
+                        <Button asChild size="sm" variant="ghost">
+                          <Link to="/workspace/organizations?view=create-join">
+                            {copy.createOrJoin}
+                          </Link>
+                        </Button>
                       </div>
                     </div>
                   )}
