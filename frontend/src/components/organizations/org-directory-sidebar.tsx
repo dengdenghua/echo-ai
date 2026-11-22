@@ -92,7 +92,7 @@ export function OrgDirectorySidebar({
   return (
     <aside
       aria-label={copy.directory}
-      className="flex w-full shrink-0 flex-col border-b border-border bg-muted/20 md:w-64 md:border-b-0 md:border-r"
+      className="flex w-full shrink-0 flex-col border-b border-border bg-muted/20 md:h-full md:w-64 md:overflow-y-auto md:border-b-0 md:border-r"
     >
       <div className="flex items-center justify-between gap-2 border-b border-border px-3.5 py-3">
         <div className="flex min-w-0 items-center gap-2.5">

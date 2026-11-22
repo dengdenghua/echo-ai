@@ -2030,7 +2030,7 @@ export const jaJP: Translations = {
     navDesign: "デザインキャンバス",
     navNarrative: "物語工房",
     navPlugins: "プラグイン",
-    navHR: "人材",
+    navHR: "HUB",
     navDesktopOrganizer: "デスクトップ整理",
     navArchitecture: "アーキテクチャ",
     groupTools: "ツール",

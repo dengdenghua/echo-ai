@@ -6,7 +6,6 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 
 import {
   BookUserIcon,
-  BotIcon,
   CoinsIcon,
   DatabaseIcon,
   CompassIcon,
@@ -16,6 +15,7 @@ import {
   PencilIcon,
   SearchIcon,
   SettingsIcon,
+  StoreIcon,
   UserRoundPenIcon,
   Trash2Icon,
 } from "lucide-react";
@@ -188,8 +188,11 @@ export function ChatsDrawer({ open, onOpenChange }: ChatsDrawerProps) {
     {
       label: t.sidebar.navHR,
       to: "/workspace/agents?surface=chat",
-      icon: BotIcon,
-      active: pathname.startsWith("/workspace/agents"),
+      icon: MODULE_ICONS.hr ?? StoreIcon,
+      active:
+        pathname === "/workspace/agents" ||
+        (pathname.startsWith("/workspace/agents/") &&
+          new URLSearchParams(search).get("return") === "hud"),
     },
 
     {

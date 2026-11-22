@@ -398,9 +398,17 @@ describe("HUB market shell", () => {
     expect(screen.queryByRole("tab", { name: "已添加" })).toBeNull();
     expect(screen.queryByRole("combobox", { name: "应用范围" })).toBeNull();
     expect(screen.getByRole("heading", { name: "插件" })).toBeVisible();
+    expect(screen.getByTestId("agents-search-input")).toHaveAttribute(
+      "placeholder",
+      "搜索插件…",
+    );
 
     await user.click(screen.getByRole("tab", { name: "应用" }));
     expect(screen.getByRole("heading", { name: "应用", exact: true })).toBeVisible();
+    expect(screen.getByTestId("agents-search-input")).toHaveAttribute(
+      "placeholder",
+      "搜索应用…",
+    );
   });
 
   it("shows repair and rollback controls for a broken workbench package", async () => {

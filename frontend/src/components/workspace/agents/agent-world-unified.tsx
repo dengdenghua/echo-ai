@@ -476,7 +476,11 @@ export function AgentWorldUnified() {
   );
 
   const searchPlaceholder =
-    activeMarket === "skills" ? hub.search.skills : hub.search.applications;
+    activeMarket === "skills"
+      ? hub.search.skills
+      : activeMarket === "plugins"
+        ? hub.search.plugins
+        : hub.search.applications;
 
   if (orgRedirectTarget) {
     return <Navigate to={orgRedirectTarget} replace />;
@@ -762,7 +766,7 @@ export function AgentWorldUnified() {
                     })}
                   </div>
                 </div>
-                <OnDemandStoreSections />
+                <OnDemandStoreSections searchQuery={searchQuery} />
               </section>
             </TabsContent>
 

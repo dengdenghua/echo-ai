@@ -61,9 +61,11 @@ const AgentRoleProfileDialog = lazy(() =>
 export function OrgAgentsWorkspace({
   copy,
   initialRemoteOpen = false,
+  onRemoteClose,
 }: {
   copy: OrgCopy;
   initialRemoteOpen?: boolean;
+  onRemoteClose?: () => void;
 }) {
   const { locale } = useI18n();
   const hub = hubCopy(locale);
@@ -85,6 +87,27 @@ export function OrgAgentsWorkspace({
       setRemoteAgentsOpen(true);
     }
   }, [initialRemoteOpen]);
+
+  const handleRemoteOpenChange = useCallback(
+    (nextOpen: boolean) => {
+      setRemoteAgentsOpen(nextOpen);
+      if (!nextOpen) {
+        onRemoteClose?.();
+      }
+    },
+    [onRemoteClose],
+  );
+
+  useEffect(() => {
+    if (!remoteAgentsOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        handleRemoteOpenChange(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [handleRemoteOpenChange, remoteAgentsOpen]);
 
   const fetchAgents = useCallback(async () => {
     setLoading(true);
@@ -226,8 +249,11 @@ export function OrgAgentsWorkspace({
         sceneOnly
       />
 
-      <Dialog open={remoteAgentsOpen} onOpenChange={setRemoteAgentsOpen}>
-        <DialogContent className="flex max-h-[85vh] flex-col sm:max-w-3xl">
+      <Dialog open={remoteAgentsOpen} onOpenChange={handleRemoteOpenChange}>
+        <DialogContent
+          className="flex max-h-[85vh] flex-col sm:max-w-3xl"
+          onEscapeKeyDown={() => handleRemoteOpenChange(false)}
+        >
           <DialogHeader>
             <DialogTitle>{hub.agents.externalTitle}</DialogTitle>
             <DialogDescription>
@@ -266,6 +292,9 @@ export function OrgAgentsWorkspace({
           showTeamFilter
           searchQuery={searchQuery}
           onInstalled={() => handleInstallChange()}
+          onSelectLocalAgent={(agent) =>
+            setSelectedAgent(localAgentToWorldAgent(agent))
+          }
         />
       </section>
 
@@ -282,9 +311,7 @@ export function OrgAgentsWorkspace({
               }
             }}
             onSelectAgent={handleSwitchAgent}
-            onCreateAgent={() =>
-              void navigate(agentCreationRoute({ returnTo: "hud" }))
-            }
+            onCreateAgent={() => void navigate(agentCreationRoute())}
           />
         </Suspense>
       ) : null}

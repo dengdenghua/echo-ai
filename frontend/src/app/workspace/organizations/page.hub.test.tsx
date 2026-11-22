@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { buildDepartmentTree } from "@/components/organizations/department-panel";
@@ -62,17 +63,36 @@ vi.mock("@/components/store/workbuddy-cloud-store-panel", () => ({
     embedded,
     showTeamFilter,
     searchQuery,
+    onSelectLocalAgent,
   }: {
     embedded?: boolean;
     showTeamFilter?: boolean;
     searchQuery?: string;
+    onSelectLocalAgent?: (agent: AgentsApi.Agent) => void;
   }) => (
     <div
       data-testid="workbuddy-talent-market"
       data-embedded={String(embedded)}
       data-show-team-filter={String(showTeamFilter)}
       data-search={searchQuery ?? ""}
-    />
+    >
+      {onSelectLocalAgent ? (
+        <button
+          type="button"
+          onClick={() =>
+            onSelectLocalAgent({
+              name: "kane",
+              display_name: "Kane",
+              description: "Engineering specialist",
+              model: "sonnet",
+              tool_groups: null,
+            })
+          }
+        >
+          Inspect local agent profile
+        </button>
+      ) : null}
+    </div>
   ),
 }));
 
@@ -80,7 +100,24 @@ vi.mock("@/components/workspace/a2a-agents-panel", () => ({
   A2AAgentsPanel: () => <div data-testid="a2a-agents-panel" />,
 }));
 
+vi.mock("@/components/workspace/agents/agent-role-profile-dialog", () => ({
+  AgentRoleProfileDialog: ({
+    agent,
+  }: {
+    agent: { display_name: string } | null;
+  }) => (
+    <div data-testid="agent-role-profile-dialog">
+      {agent?.display_name ?? ""}
+    </div>
+  ),
+}));
+
 import OrganizationsPage from "./page";
+
+function LocationSpy() {
+  const { pathname, search } = useLocation();
+  return <div data-testid="location-spy">{`${pathname}${search}`}</div>;
+}
 
 const sampleOrg: Organization = {
   id: "org-1",
@@ -182,7 +219,13 @@ describe("DingTalk unified organization hub UI", () => {
 
   it("switches sidebar directory views and filters org sub-sections", async () => {
     const user = userEvent.setup();
-    renderWithProviders(<OrganizationsPage />);
+    renderWithProviders(
+      <>
+        <LocationSpy />
+        <OrganizationsPage />
+      </>,
+      { initialRoute: "/workspace/organizations" },
+    );
 
     await screen.findByRole("article", { name: "Echo Corp" });
     // Lazily skips agents & teams queries while viewing an org.
@@ -219,11 +262,15 @@ describe("DingTalk unified organization hub UI", () => {
       screen.getByRole("region", { name: "Departments" }),
     ).toBeInTheDocument();
 
-    // Switch to AI digital employees (unified full scenes + directory workspace).
+    // Switch to AI digital employees (unified full scenes + directory workspace)
+    // and verify the URL ?view= param stays synchronized.
     await user.click(
       screen.getByRole("button", { name: "AI digital employees" }),
     );
     await waitFor(() => expect(mocks.listAgents).toHaveBeenCalled());
+    expect(screen.getByTestId("location-spy")).toHaveTextContent(
+      "/workspace/organizations?view=agents",
+    );
     expect(screen.getByTestId("workbuddy-talent-market")).toHaveAttribute(
       "data-embedded",
       "true",
@@ -235,6 +282,12 @@ describe("DingTalk unified organization hub UI", () => {
     expect(
       screen.getByTestId("workbuddy-talent-market"),
     ).not.toHaveAttribute("data-kind");
+    await user.click(
+      screen.getByRole("button", { name: "Inspect local agent profile" }),
+    );
+    expect(
+      await screen.findByTestId("agent-role-profile-dialog"),
+    ).toHaveTextContent("Kane");
     await user.click(screen.getByRole("button", { name: "Add" }));
     expect(
       screen.getByRole("menuitem", { name: "Create AI member" }),
@@ -271,12 +324,27 @@ describe("DingTalk unified organization hub UI", () => {
   });
 
   it("opens the unified AI employee workspace and remote dialog from deep-link query params", async () => {
-    renderWithProviders(<OrganizationsPage />, {
-      initialRoute: "/workspace/organizations?view=agents&remote=1",
-    });
+    const user = userEvent.setup();
+    renderWithProviders(
+      <>
+        <LocationSpy />
+        <OrganizationsPage />
+      </>,
+      {
+        initialRoute: "/workspace/organizations?view=agents&remote=1",
+      },
+    );
 
     await waitFor(() => expect(mocks.listAgents).toHaveBeenCalled());
     expect(screen.getByRole("dialog")).toBeVisible();
     expect(screen.getByTestId("a2a-agents-panel")).toBeVisible();
+
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    expect(screen.getByTestId("location-spy")).toHaveTextContent(
+      "/workspace/organizations?view=agents",
+    );
   });
 });

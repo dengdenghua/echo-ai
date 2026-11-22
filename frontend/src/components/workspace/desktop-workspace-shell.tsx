@@ -188,6 +188,9 @@ function DesktopFrame({ actor }: { actor: string }) {
     window.addEventListener("storage", sync);
     return () => window.removeEventListener("storage", sync);
   }, [pinKey]);
+  const isOrgAgentCreation =
+    pathname === "/workspace/agents/new" &&
+    new URLSearchParams(search).get("return") !== "hud";
   const entries = useMemo<AppEntry[]>(
     () => [
       { id: "chat", to: conversationReturn, label: locale.startsWith("zh") ? "对话" : "Chats",
@@ -204,7 +207,9 @@ function DesktopFrame({ actor }: { actor: string }) {
         group: m.group,
         active: m.id === "assistant"
           ? pathname.startsWith("/workspace/realtime/echo-assistant") && new URLSearchParams(search).get("agent") === "echo"
-          : moduleMatchesLocation(m, pathname, search),
+          : m.id === "hr"
+            ? !isOrgAgentCreation && moduleMatchesLocation(m, pathname, search)
+            : moduleMatchesLocation(m, pathname, search),
       })),
       ...[
         { id: "local-knowledge", to: "/workspace/storage", zh: "本地知识库", en: "Local knowledge", icon: DatabaseIcon },
@@ -229,7 +234,7 @@ function DesktopFrame({ actor }: { actor: string }) {
           new URLSearchParams(search).get("url") === w.url,
       })),
     ],
-    [availabilityKnown, enabled, pathname, search, t.sidebar, web, locale, conversationReturn],
+    [availabilityKnown, enabled, pathname, search, t.sidebar, web, locale, conversationReturn, isOrgAgentCreation],
   );
   const devices: AppEntry = {
     id: "devices", to: "/workspace/devices", label: copy.devices,
@@ -243,7 +248,8 @@ function DesktopFrame({ actor }: { actor: string }) {
     group: "core",
     active:
       pathname.startsWith("/workspace/organizations") ||
-      pathname.startsWith("/workspace/team"),
+      pathname.startsWith("/workspace/team") ||
+      isOrgAgentCreation,
   };
   const pinned = pins.flatMap((id) => entries.find((e) => e.id === id) ?? []);
   const savePins = (next: string[]) => {

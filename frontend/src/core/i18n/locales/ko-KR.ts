@@ -2014,7 +2014,7 @@ export const koKR: Translations = {
     navDesign: "디자인 캔버스",
     navNarrative: "스토리 공방",
     navPlugins: "플러그인",
-    navHR: "인재",
+    navHR: "HUB",
     navDesktopOrganizer: "데스크톱 정리",
     navArchitecture: "아키텍처",
     groupTools: "도구",

@@ -2052,7 +2052,7 @@ export const enUS: Translations = {
     navDesign: "Design Canvas",
     navNarrative: "Narrative Studio",
     navPlugins: "Plugins",
-    navHR: "Agents",
+    navHR: "HUB",
     navDesktopOrganizer: "Desktop Organizer",
     navArchitecture: "Architecture",
     groupTools: "Tools",

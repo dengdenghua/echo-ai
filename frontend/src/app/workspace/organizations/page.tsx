@@ -75,10 +75,7 @@ function OrganizationWorkspace({
   const [section, setSection] = useState<OrgSection>("all");
 
   useEffect(() => {
-    const requestedView = parseHubViewParam(searchParams);
-    if (requestedView) {
-      setView(requestedView);
-    }
+    setView(parseHubViewParam(searchParams) ?? "org");
   }, [searchParams]);
 
   const remoteRequested =
@@ -87,12 +84,33 @@ function OrganizationWorkspace({
     searchParams.get("talent") === "remote";
 
   const syncViewSearchParams = (nextView: OrgHubView) => {
-    if (!searchParams.toString()) return;
     const next = new URLSearchParams(searchParams);
-    next.set("view", nextView);
+    if (nextView === "org") {
+      next.delete("view");
+    } else {
+      next.set("view", nextView);
+    }
     next.delete("tab");
     next.delete("remote");
     next.delete("talent");
+    if (next.toString() !== searchParams.toString()) {
+      setSearchParams(next, { replace: true });
+    }
+  };
+
+  const clearRemoteParam = () => {
+    if (
+      !searchParams.has("remote") &&
+      searchParams.get("view") !== "remote" &&
+      searchParams.get("talent") !== "remote"
+    ) {
+      return;
+    }
+    const next = new URLSearchParams(searchParams);
+    next.set("view", "agents");
+    next.delete("remote");
+    next.delete("talent");
+    next.delete("tab");
     setSearchParams(next, { replace: true });
   };
 
@@ -101,9 +119,12 @@ function OrganizationWorkspace({
     organizations.find((entry) => entry.id === selected) ?? organizations[0];
 
   return (
-    <WorkspaceContainer mobileNavigation className="px-0 pb-0 md:px-0">
-      <WorkspaceBody className="items-stretch pt-0">
-        <div className="flex min-h-0 w-full flex-1 flex-col md:flex-row">
+    <WorkspaceContainer
+      mobileNavigation
+      className="h-full min-h-0 px-0 pb-0 md:px-0"
+    >
+      <WorkspaceBody className="items-stretch overflow-hidden pt-0">
+        <div className="flex min-h-0 w-full flex-1 flex-col overflow-y-auto md:flex-row md:overflow-hidden">
           <OrgDirectorySidebar
             organizations={organizations}
             selectedOrgId={organization?.id ?? ""}
@@ -124,7 +145,7 @@ function OrganizationWorkspace({
             }}
           />
 
-          <main className="min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">
+          <main className="min-h-0 min-w-0 flex-1 p-4 sm:p-6 md:overflow-y-auto">
             <div className="mx-auto w-full max-w-5xl space-y-5 pb-8">
               {view === "invites" && (
                 <OrgInvitesPanel actor={actor} copy={copy} />
@@ -148,6 +169,7 @@ function OrganizationWorkspace({
                 <OrgAgentsWorkspace
                   copy={copy}
                   initialRemoteOpen={remoteRequested}
+                  onRemoteClose={clearRemoteParam}
                 />
               )}
 

@@ -22,6 +22,7 @@ export interface HubCopy {
   search: {
     agents: string;
     skills: string;
+    plugins: string;
     applications: string;
     clear: string;
   };
@@ -126,6 +127,7 @@ const zhCN: HubCopy = {
   search: {
     agents: "搜索智能体…",
     skills: "搜索技能名称、用途或标签…",
+    plugins: "搜索插件…",
     applications: "搜索应用…",
     clear: "清空搜索",
   },
@@ -253,6 +255,7 @@ const enUS: HubCopy = {
   search: {
     agents: "Search agents…",
     skills: "Search skills by name, purpose or tag…",
+    plugins: "Search plugins…",
     applications: "Search apps…",
     clear: "Clear search",
   },
@@ -389,6 +392,7 @@ const jaJP: HubCopy = {
   search: {
     agents: "エージェントを検索…",
     skills: "スキル名・用途・タグで検索…",
+    plugins: "プラグインを検索…",
     applications: "アプリを検索…",
     clear: "検索をクリア",
   },
@@ -528,6 +532,7 @@ const koKR: HubCopy = {
   search: {
     agents: "에이전트 검색…",
     skills: "스킬 이름, 용도 또는 태그로 검색…",
+    plugins: "플러그인 검색…",
     applications: "앱 검색…",
     clear: "검색 지우기",
   },

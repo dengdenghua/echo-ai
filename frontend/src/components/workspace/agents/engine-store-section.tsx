@@ -202,7 +202,11 @@ function EngineRow({
   );
 }
 
-export function EngineStoreSection() {
+export function EngineStoreSection({
+  searchQuery = "",
+}: {
+  searchQuery?: string;
+} = {}) {
   const { locale } = useI18n();
   const copy = engineStoreCopy(locale);
   const canManage = useCanManageWorkbenches();
@@ -213,6 +217,21 @@ export function EngineStoreSection() {
       { id: engine.id, action: kind },
       { onError: (error) => toast.error(workbenchActionErrorMessage(error)) },
     );
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const filteredEngines = (engines.data?.engines ?? []).filter((engine) => {
+    if (!normalizedQuery) return true;
+    const descKey =
+      engine.id === "codebuddy"
+        ? "codebuddy"
+        : engine.id === "opencode"
+          ? "opencode"
+          : "codex";
+    const haystack = `${engine.id} ${engine.name} ${copy.descriptions[descKey]}`.toLowerCase();
+    return haystack.includes(normalizedQuery);
+  });
+  if (normalizedQuery && filteredEngines.length === 0 && !engines.isError) {
+    return null;
+  }
   return (
     <div className="mb-6" data-testid="engine-store">
       <h3 className="mb-1 text-sm font-semibold">{copy.sectionTitle}</h3>
@@ -225,7 +244,7 @@ export function EngineStoreSection() {
         </p>
       ) : null}
       <div className="grid gap-x-8 sm:grid-cols-2">
-        {(engines.data?.engines ?? []).map((engine) => (
+        {filteredEngines.map((engine) => (
           <EngineRow
             key={engine.id}
             engine={engine}

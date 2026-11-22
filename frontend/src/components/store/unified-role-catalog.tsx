@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import type { Agent } from '@/core/agents';
 import { useAgents } from '@/core/agents/hooks';
 import { mergeProfessions } from '@/core/agents/profession-catalog';
 import type { CloudExpertAgent } from '@/core/agents/agent-world-api';
@@ -13,9 +14,9 @@ import { getBackendBaseURL } from '@/core/config';
 import { authHeaders } from '@/core/auth/api';
 import { useEffect } from 'react';
 
-export function UnifiedRoleCatalog({ experts, searchQuery, loading, error, retry, onDetail, onAdd }: {
+export function UnifiedRoleCatalog({ experts, searchQuery, loading, error, retry, onDetail, onAdd, onSelectLocalAgent }: {
   experts: CloudExpertAgent[]; searchQuery: string; loading: boolean; error: string | null; retry: () => void;
-  onDetail: (expert: CloudExpertAgent) => void; onAdd: (expert: CloudExpertAgent) => void;
+  onDetail: (expert: CloudExpertAgent) => void; onAdd: (expert: CloudExpertAgent) => void; onSelectLocalAgent?: (agent: Agent) => void;
 }) {
   const local = useAgents();
   const [echoCatalog, setEchoCatalog] = useState<CloudExpertAgent[]>([]);
@@ -47,7 +48,7 @@ export function UnifiedRoleCatalog({ experts, searchQuery, loading, error, retry
           <span className="mt-1 block truncate text-xs text-muted-foreground" title={entry.description}>{entry.description}</span>
           <span className="text-xs text-muted-foreground">{entry.local ? '已添加' : entry.profession ? '岗位模板' : '未添加'}</span>
         </div>
-        {entry.local ? <div className="flex shrink-0 gap-1"><Button variant="ghost" size="sm" asChild><a href={`#${taskWorkspaceRoute({ agentId: entry.local.name })}`}>对话</a></Button>{!['echo','eve','kane','raven','luna','shion','noah','zero','leon'].includes(entry.local.name) && <Button variant="ghost" size="sm" onClick={async () => { if (!window.confirm(`移除${entry.title}？`)) return; await deleteAgent(entry.local!.name); window.location.reload(); }}>移除</Button>}</div> : entry.cloud ? <div className="flex shrink-0 gap-1"><Button variant="ghost" size="sm" onClick={() => onDetail(entry.cloud!)}>详情</Button><Button variant="ghost" size="sm" onClick={() => onAdd(entry.cloud!)}>添加</Button></div> : entry.profession ? <Button variant="ghost" size="sm" asChild><a href={`#${employeeSetupRoute(entry.profession)}`}>添加</a></Button> : null}
+        {entry.local ? <div className="flex shrink-0 gap-1">{onSelectLocalAgent ? <Button type="button" variant="ghost" size="sm" onClick={() => onSelectLocalAgent(entry.local!)}>资料</Button> : null}<Button variant="ghost" size="sm" asChild><a href={`#${taskWorkspaceRoute({ agentId: entry.local.name })}`}>对话</a></Button>{!['echo','eve','kane','raven','luna','shion','noah','zero','leon'].includes(entry.local.name) && <Button variant="ghost" size="sm" onClick={async () => { if (!window.confirm(`移除${entry.title}？`)) return; await deleteAgent(entry.local!.name); window.location.reload(); }}>移除</Button>}</div> : entry.cloud ? <div className="flex shrink-0 gap-1"><Button variant="ghost" size="sm" onClick={() => onDetail(entry.cloud!)}>详情</Button><Button variant="ghost" size="sm" onClick={() => onAdd(entry.cloud!)}>添加</Button></div> : entry.profession ? <Button variant="ghost" size="sm" asChild><a href={`#${employeeSetupRoute(entry.profession)}`}>添加</a></Button> : null}
       </article>)}
     </div>
     {filtered.length > limit && <Button variant="ghost" onClick={() => setLimit(value => value + 48)}>加载更多（{limit}/{filtered.length}）</Button>}

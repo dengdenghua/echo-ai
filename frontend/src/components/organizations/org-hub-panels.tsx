@@ -331,7 +331,7 @@ export function OrgCreateJoinPanel({
             <div>
               <h3 className="text-sm font-semibold">{copy.create}</h3>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                {copy.emptyHint}
+                {copy.createOrgHint}
               </p>
             </div>
           </div>
@@ -398,8 +398,8 @@ export function OrgCreateJoinPanel({
                 <span className="block text-xs font-medium text-muted-foreground">
                   {copy.selectAiMembers}
                 </span>
-                <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto py-0.5">
-                  {agents.slice(0, 12).map((agent) => {
+                <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto py-0.5">
+                  {agents.map((agent) => {
                     const selected = selectedAgentIds.includes(agent.name);
                     return (
                       <button

@@ -201,7 +201,11 @@ function PluginRow({
   );
 }
 
-export function PluginStoreSection() {
+export function PluginStoreSection({
+  searchQuery = "",
+}: {
+  searchQuery?: string;
+} = {}) {
   const { locale } = useI18n();
   const copy = pluginStoreCopy(locale);
   const canManage = useCanManageWorkbenches();
@@ -219,11 +223,24 @@ export function PluginStoreSection() {
     onError: (failure) => toast.error(workbenchActionErrorMessage(failure)),
     onSettled: () => client.invalidateQueries({ queryKey: ["plugins", "hub"] }),
   });
-  const optional = plugins.filter(
-    (plugin) =>
-      plugin.optional === true &&
-      !(plugin.installed === false && RETIRED_STORE_PLUGINS.has(plugin.id)),
-  );
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const optional = plugins.filter((plugin) => {
+    if (
+      !(
+        plugin.optional === true &&
+        !(plugin.installed === false && RETIRED_STORE_PLUGINS.has(plugin.id))
+      )
+    ) {
+      return false;
+    }
+    if (!normalizedQuery) return true;
+    const title = pluginTitle(plugin, copy);
+    const description =
+      copy.plugins[plugin.id]?.description || plugin.description || "";
+    return `${plugin.id} ${plugin.name} ${title} ${description}`
+      .toLowerCase()
+      .includes(normalizedQuery);
+  });
   if (!error && optional.length === 0) return null;
   return (
     <div className="mb-6" data-testid="plugin-store">
@@ -253,11 +270,15 @@ export function PluginStoreSection() {
 }
 
 /** The HUB 应用 groups whose items are installed on demand. */
-export function OnDemandStoreSections() {
+export function OnDemandStoreSections({
+  searchQuery = "",
+}: {
+  searchQuery?: string;
+} = {}) {
   return (
     <>
-      <EngineStoreSection />
-      <PluginStoreSection />
+      <EngineStoreSection searchQuery={searchQuery} />
+      <PluginStoreSection searchQuery={searchQuery} />
     </>
   );
 }

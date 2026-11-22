@@ -2,10 +2,10 @@ import { WORKBENCH_BUILTIN_APPS } from "@/core/workbench/apps";
 import {
   ActivityIcon,
   BookUserIcon,
+  BotIcon,
   BoxesIcon,
   BrainCircuitIcon,
   CableIcon,
-  DnaIcon,
   FolderIcon,
   GlobeIcon,
   KeyboardIcon,
@@ -16,6 +16,7 @@ import {
   SettingsIcon,
   SparklesIcon,
   StoreIcon,
+  UsersIcon,
 } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -40,6 +41,7 @@ import { emitOpenSettings } from "@/core/events";
 import { useI18n } from "@/core/i18n/hooks";
 import { ORG_COPY } from "@/core/organizations/copy";
 import { creationCopy } from "@/core/i18n/locales/asset-creation";
+import { desktopCopy } from "@/core/workspace/desktop-navigation";
 import { BROWSER_WORKSPACE_ROUTE } from "@/core/workspace/sidebar-routing";
 import { useGlobalShortcuts } from "@/hooks/use-global-shortcuts";
 
@@ -121,12 +123,28 @@ export function CommandPalette() {
           "organization org contacts directory department member team invite 组织 通讯录 架构 成员 部门 团队 邀请",
       },
       {
+        id: "org-agents",
+        to: "/workspace/organizations?view=agents",
+        label: `${ORG_COPY[locale].title} · ${ORG_COPY[locale].aiMembers}`,
+        icon: BotIcon,
+        keywords:
+          "agents roles ai digital employees members smart team a2a 智能体 数字员工 角色 专家 智能组队",
+      },
+      {
+        id: "org-teams",
+        to: "/workspace/organizations?view=teams",
+        label: `${ORG_COPY[locale].title} · ${ORG_COPY[locale].teams}`,
+        icon: UsersIcon,
+        keywords:
+          "teams project group collaboration 团队 项目群 协作",
+      },
+      {
         id: "devices",
         to: "/workspace/devices",
-        label: "设备互联",
+        label: desktopCopy(locale).devices,
         icon: MonitorSmartphoneIcon,
         keywords:
-          "devices phone mobile mirror transfer 手机 同屏 文件 电脑 虚拟",
+          "devices phone mobile mirror transfer remote control 设备互联 设备与远控 手机 同屏 文件 电脑 虚拟",
       },
       ...WORKBENCH_BUILTIN_APPS.map((app) => ({
         id: app.id,
@@ -155,7 +173,7 @@ export function CommandPalette() {
         to: "/workspace/agents?surface=chat",
         label: t.sidebar.navHR,
         icon: StoreIcon,
-        keywords: "hub agents roles market store shop asset center",
+        keywords: "hub apps plugins skills market store shop asset center 应用 插件 技能 商店",
       },
       {
         id: "channels",
@@ -245,15 +263,6 @@ export function CommandPalette() {
                 <KeyboardIcon className="mr-2 h-4 w-4" />
                 {t.shortcuts.keyboardShortcuts}
                 <CommandShortcut>{metaKey}/</CommandShortcut>
-              </CommandItem>
-              <CommandItem
-                onSelect={() => {
-                  void navigate("/workspace/evolution");
-                  setOpen(false);
-                }}
-              >
-                <DnaIcon className="mr-2 h-4 w-4" />
-                {t.evolutionDashboard.title}
               </CommandItem>
             </CommandGroup>
             <CommandGroup heading={t.shortcuts.pages}>

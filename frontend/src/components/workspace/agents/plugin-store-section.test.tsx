@@ -113,4 +113,28 @@ describe("PluginStoreSection", () => {
     await waitFor(() => expect(api.hubListPlugins).toHaveBeenCalled());
     expect(screen.queryByTestId("plugin-store")).not.toBeInTheDocument();
   });
+
+  it("filters on-demand plugins by searchQuery and hides when none match", async () => {
+    api.hubListPlugins.mockResolvedValue([
+      plugin({ id: "clip_studio", name: "AI 剪辑工坊" }),
+      plugin({ id: "github", name: "github" }),
+    ]);
+
+    const { rerender } = renderWithProviders(
+      <PluginStoreSection searchQuery="剪辑" />,
+      { locale: "zh-CN" },
+    );
+
+    expect(
+      await screen.findByTestId("optional-plugin-clip_studio"),
+    ).toBeVisible();
+    expect(
+      screen.queryByTestId("optional-plugin-github"),
+    ).not.toBeInTheDocument();
+
+    rerender(<PluginStoreSection searchQuery="nomatch-plugin-xyz" />);
+    await waitFor(() =>
+      expect(screen.queryByTestId("plugin-store")).not.toBeInTheDocument(),
+    );
+  });
 });
