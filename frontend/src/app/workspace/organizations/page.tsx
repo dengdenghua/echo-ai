@@ -1,16 +1,15 @@
-import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Building2Icon } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { OrgAgentsWorkspace } from "@/components/organizations/org-agents-workspace";
 import {
   OrgDirectorySidebar,
   type OrgHubView,
   type OrgSection,
 } from "@/components/organizations/org-directory-sidebar";
 import {
-  OrgAgentsDirectoryPanel,
   OrgCreateJoinPanel,
   OrgInvitesPanel,
   OrgTeamsDirectoryPanel,
@@ -20,6 +19,8 @@ import {
   orgError,
   useOrgAction,
 } from "@/components/organizations/use-org-action";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   WorkspaceBody,
   WorkspaceContainer,
@@ -33,6 +34,25 @@ import { ORG_COPY, type OrgCopy } from "@/core/organizations/copy";
 import { organizationActor } from "@/core/organizations/permissions";
 import { useAuth } from "@/providers/AuthProvider";
 
+function parseHubViewParam(searchParams: URLSearchParams): OrgHubView | null {
+  const rawView = searchParams.get("view")?.trim();
+  if (
+    rawView === "org" ||
+    rawView === "invites" ||
+    rawView === "create-join" ||
+    rawView === "agents" ||
+    rawView === "teams"
+  ) {
+    return rawView;
+  }
+  const rawTab = searchParams.get("tab")?.trim();
+  if (rawTab === "agents" || rawTab === "enterprise") return "agents";
+  if (rawView === "remote" || searchParams.get("talent") === "remote") {
+    return "agents";
+  }
+  return null;
+}
+
 function OrganizationWorkspace({
   actor,
   copy,
@@ -40,7 +60,7 @@ function OrganizationWorkspace({
   actor: string;
   copy: OrgCopy;
 }) {
-  const queryClient = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
   const query = useQuery({
     queryKey: ["organizations", actor],
     queryFn: ({ signal }) => listOrganizations(signal),
@@ -49,8 +69,32 @@ function OrganizationWorkspace({
   const action = useOrgAction(copy, () => query.refetch());
   const [name, setName] = useState("");
   const [selected, setSelected] = useState("");
-  const [view, setView] = useState<OrgHubView>("org");
+  const [view, setView] = useState<OrgHubView>(
+    () => parseHubViewParam(searchParams) ?? "org",
+  );
   const [section, setSection] = useState<OrgSection>("all");
+
+  useEffect(() => {
+    const requestedView = parseHubViewParam(searchParams);
+    if (requestedView) {
+      setView(requestedView);
+    }
+  }, [searchParams]);
+
+  const remoteRequested =
+    searchParams.get("remote") === "1" ||
+    searchParams.get("view") === "remote" ||
+    searchParams.get("talent") === "remote";
+
+  const syncViewSearchParams = (nextView: OrgHubView) => {
+    if (!searchParams.toString()) return;
+    const next = new URLSearchParams(searchParams);
+    next.set("view", nextView);
+    next.delete("tab");
+    next.delete("remote");
+    next.delete("talent");
+    setSearchParams(next, { replace: true });
+  };
 
   const organizations = query.data ?? [];
   const organization =
@@ -68,11 +112,15 @@ function OrganizationWorkspace({
             copy={copy}
             refreshing={query.isFetching || action.busy}
             onRefresh={() => void query.refetch()}
-            onSelectView={(nextView) => setView(nextView)}
+            onSelectView={(nextView) => {
+              setView(nextView);
+              syncViewSearchParams(nextView);
+            }}
             onSelectOrg={(orgId, nextSection = "all") => {
               setSelected(orgId);
               setView("org");
               setSection(nextSection);
+              syncViewSearchParams("org");
             }}
           />
 
@@ -90,21 +138,16 @@ function OrganizationWorkspace({
                     setSelected(created.id);
                     setView("org");
                     setSection("all");
+                    syncViewSearchParams("org");
                     void query.refetch();
                   }}
                 />
               )}
 
               {view === "agents" && (
-                <OrgAgentsDirectoryPanel
+                <OrgAgentsWorkspace
                   copy={copy}
-                  activeOrg={organization}
-                  canManageActiveOrg={Boolean(actor && organization)}
-                  onAddedToOrg={() =>
-                    queryClient.invalidateQueries({
-                      queryKey: ["organization-details"],
-                    })
-                  }
+                  initialRemoteOpen={remoteRequested}
                 />
               )}
 

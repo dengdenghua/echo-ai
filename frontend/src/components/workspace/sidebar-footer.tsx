@@ -460,13 +460,15 @@ export function AgentFooter({
               <span>{t.sidebar.settingsTooltip}</span>
             </DropdownMenuItem>
           )}
-          <DropdownMenuItem
-            onSelect={() => void _navigate("/workspace/organizations")}
-            className="flex min-h-9 items-center gap-2 rounded-lg px-2 py-1.5 text-xs focus:bg-foreground/[0.035]"
-          >
-            <BookUserIcon className="size-4 shrink-0 opacity-70" />
-            <span>{ORG_COPY[locale].title}</span>
-          </DropdownMenuItem>
+          {!compact && (
+            <DropdownMenuItem
+              onSelect={() => void _navigate("/workspace/organizations")}
+              className="flex min-h-9 items-center gap-2 rounded-lg px-2 py-1.5 text-xs focus:bg-foreground/[0.035]"
+            >
+              <BookUserIcon className="size-4 shrink-0 opacity-70" />
+              <span>{ORG_COPY[locale].title}</span>
+            </DropdownMenuItem>
+          )}
           {compact && hasPersonaAgents ? (
             <DropdownMenuSub>
               <DropdownMenuSubTrigger className="min-h-9 gap-2 rounded-lg px-2 text-xs">

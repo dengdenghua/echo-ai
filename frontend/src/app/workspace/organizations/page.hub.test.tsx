@@ -53,6 +53,33 @@ vi.mock("@/core/teams", async (original) => ({
   fetchTeams: mocks.fetchTeams,
 }));
 
+vi.mock("@/core/backend/readiness", () => ({
+  waitForBackendAvailability: vi.fn().mockResolvedValue(undefined),
+}));
+
+vi.mock("@/components/store/workbuddy-cloud-store-panel", () => ({
+  WorkBuddyCloudStorePanel: ({
+    embedded,
+    showTeamFilter,
+    searchQuery,
+  }: {
+    embedded?: boolean;
+    showTeamFilter?: boolean;
+    searchQuery?: string;
+  }) => (
+    <div
+      data-testid="workbuddy-talent-market"
+      data-embedded={String(embedded)}
+      data-show-team-filter={String(showTeamFilter)}
+      data-search={searchQuery ?? ""}
+    />
+  ),
+}));
+
+vi.mock("@/components/workspace/a2a-agents-panel", () => ({
+  A2AAgentsPanel: () => <div data-testid="a2a-agents-panel" />,
+}));
+
 import OrganizationsPage from "./page";
 
 const sampleOrg: Organization = {
@@ -192,12 +219,32 @@ describe("DingTalk unified organization hub UI", () => {
       screen.getByRole("region", { name: "Departments" }),
     ).toBeInTheDocument();
 
-    // Switch to AI digital employees.
+    // Switch to AI digital employees (unified full scenes + directory workspace).
     await user.click(
       screen.getByRole("button", { name: "AI digital employees" }),
     );
-    await waitFor(() => expect(mocks.listAgents).toHaveBeenCalledTimes(1));
-    expect(await screen.findByText("Kane")).toBeVisible();
+    await waitFor(() => expect(mocks.listAgents).toHaveBeenCalled());
+    expect(screen.getByTestId("workbuddy-talent-market")).toHaveAttribute(
+      "data-embedded",
+      "true",
+    );
+    expect(screen.getByTestId("workbuddy-talent-market")).toHaveAttribute(
+      "data-show-team-filter",
+      "true",
+    );
+    expect(
+      screen.getByTestId("workbuddy-talent-market"),
+    ).not.toHaveAttribute("data-kind");
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    expect(
+      screen.getByRole("menuitem", { name: "Create AI member" }),
+    ).toBeVisible();
+    await user.keyboard("{Escape}");
+    await user.click(
+      screen.getByRole("button", { name: "Connect external agent" }),
+    );
+    expect(screen.getByTestId("a2a-agents-panel")).toBeVisible();
+    await user.keyboard("{Escape}");
 
     // Switch to Collaboration teams & groups.
     await user.click(
@@ -221,5 +268,15 @@ describe("DingTalk unified organization hub UI", () => {
     expect(
       await screen.findByRole("region", { name: "Create collaboration team" }),
     ).toBeVisible();
+  });
+
+  it("opens the unified AI employee workspace and remote dialog from deep-link query params", async () => {
+    renderWithProviders(<OrganizationsPage />, {
+      initialRoute: "/workspace/organizations?view=agents&remote=1",
+    });
+
+    await waitFor(() => expect(mocks.listAgents).toHaveBeenCalled());
+    expect(screen.getByRole("dialog")).toBeVisible();
+    expect(screen.getByTestId("a2a-agents-panel")).toBeVisible();
   });
 });

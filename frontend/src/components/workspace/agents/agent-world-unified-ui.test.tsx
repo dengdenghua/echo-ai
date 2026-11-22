@@ -3,7 +3,7 @@ vi.mock("@/components/store/personal-apps-panel", () => ({
 }));
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useNavigate } from "react-router-dom";
+import { Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SidebarProvider } from "@/components/ui/sidebar";
@@ -107,6 +107,7 @@ import {
   AgentWorldUnified,
   AgentsTab,
   resolveHubMarketRoute,
+  resolveHubOrgRedirect,
   resolveHubTalentView,
 } from "./agent-world-unified";
 
@@ -206,49 +207,51 @@ describe("Agent Hub role list states", () => {
   });
 });
 
+function LocationEcho() {
+  const { pathname, search } = useLocation();
+  return <div data-testid="redirect-location">{`${pathname}${search}`}</div>;
+}
+
 describe("HUB market shell", () => {
-  it("keeps the heavy role profile out of the scene-first directory", async () => {
-    listLocalAgentsMock.mockResolvedValue([
-      {
-        id: "eve",
-        name: "eve",
-        display_name: "Lazy Agent",
-        description: "Loaded on demand",
-        author: "echo",
-        category: "assistant",
-        tags: [],
-        icon: "🤖",
-        version: "1.0.0",
-        downloads: 1,
-        rating: 0,
-        rating_count: 0,
-        is_featured: false,
-        is_official: true,
-        is_installed: true,
-        created_at: "0",
-      },
-    ]);
+  it.each([
+    ["/workspace/agents?tab=agents", "/workspace/organizations?view=agents"],
+    [
+      "/workspace/agents?tab=agents&talent=teams",
+      "/workspace/organizations?view=agents",
+    ],
+    [
+      "/workspace/agents?surface=chat&tab=plugins&view=remote",
+      "/workspace/organizations?view=agents&remote=1",
+    ],
+  ])(
+    "redirects %s into Organization without fetching agent directories in HUB",
+    async (initialRoute, expected) => {
+      renderWithProviders(
+        <Routes>
+          <Route
+            path="/workspace/agents"
+            element={
+              <SidebarProvider>
+                <AgentWorldUnified />
+              </SidebarProvider>
+            }
+          />
+          <Route path="/workspace/organizations" element={<LocationEcho />} />
+        </Routes>,
+        {
+          initialRoute,
+          locale: "zh-CN",
+        },
+      );
 
-    renderWithProviders(
-      <SidebarProvider>
-        <AgentWorldUnified />
-      </SidebarProvider>,
-      {
-        initialRoute: "/workspace/agents?tab=agents",
-        locale: "zh-CN",
-      },
-    );
+      expect(await screen.findByTestId("redirect-location")).toHaveTextContent(
+        expected,
+      );
+      expect(listLocalAgentsMock).not.toHaveBeenCalled();
+    },
+  );
 
-    await userEvent.click(
-      await screen.findByRole("button", { name: /展开全部 .* 个场景/ }),
-    );
-    expect(
-      await screen.findByRole("button", { name: /^启动部门场景：白幽灵行动组/ }),
-    ).toBeVisible();
-    expect(screen.queryByTestId("agent-role-profile-dialog")).toBeNull();
-  });
-
-  it("opens the HUB directly on the role directory", () => {
+  it("opens the HUB directly on the app, plugin and skill marketplace", () => {
     renderWithProviders(
       <SidebarProvider>
         <AgentWorldUnified />
@@ -260,109 +263,32 @@ describe("HUB market shell", () => {
     );
 
     expect(screen.queryByRole("tab", { name: "开始" })).toBeNull();
-    expect(screen.getByRole("tab", { name: "智能体" })).toHaveAttribute(
+    expect(screen.queryByRole("tab", { name: "智能体" })).toBeNull();
+    expect(screen.getByRole("tab", { name: "应用" })).toHaveAttribute(
       "aria-selected",
       "true",
     );
-    expect(screen.getByRole("tab", { name: "应用" })).toBeVisible();
+    expect(screen.getByRole("tab", { name: "插件" })).toBeVisible();
     expect(screen.getByRole("tab", { name: "技能" })).toBeVisible();
-    expect(
-      screen.getByRole("button", { name: "添加", exact: true }),
-    ).toBeVisible();
     expect(screen.getAllByRole("heading", { name: "HUB" })).not.toHaveLength(0);
-    expect(screen.queryByRole("heading", { name: "开始一项工作" })).toBeNull();
-    expect(screen.queryByRole("heading", { name: "常用应用" })).toBeNull();
     expect(
       // type=search (autofill guard) makes this a searchbox, not a textbox.
       screen.getByRole("searchbox", {
-        name: "搜索智能体…",
+        name: "搜索应用…",
       }),
     ).toBeVisible();
     expect(screen.queryByText(/统一资产/)).toBeNull();
+    expect(listLocalAgentsMock).not.toHaveBeenCalled();
     expect(
       within(screen.getByTestId("hub-market-navigation"))
         .getAllByRole("tab")
         .map((tab) => tab.textContent?.trim()),
-    ).toEqual(["智能体", "应用", "插件", "技能"]);
+    ).toEqual(["应用", "插件", "技能"]);
   });
 
-  it("keeps primary personas in scenes and aggregates every remote source", async () => {
-    listLocalAgentsMock.mockResolvedValue([
-      {
-        id: "eve",
-        name: "eve",
-        display_name: "通用助手",
-        description: "White Ghost local identity",
-        author: "echo",
-        category: "assistant",
-        tags: [],
-        icon: "🤖",
-        version: "1.0.0",
-        downloads: 0,
-        rating: 0,
-        rating_count: 0,
-        is_featured: true,
-        is_official: true,
-        is_installed: true,
-        created_at: "0",
-      },
-      {
-        id: "twin_legal",
-        name: "twin_legal",
-        display_name: "法务合规分身",
-        description: "Cloud-origin persona",
-        author: "registry",
-        category: "specialist",
-        tags: ["legal"],
-        icon: "⚖️",
-        version: "1.0.0",
-        downloads: 0,
-        rating: 0,
-        rating_count: 0,
-        is_featured: false,
-        is_official: false,
-        is_installed: true,
-        source_kind: "digital-twin-human-role",
-        created_at: "0",
-      },
-    ]);
-    renderWithProviders(
-      <SidebarProvider>
-        <AgentWorldUnified />
-      </SidebarProvider>,
-      { initialRoute: "/workspace/agents?tab=agents", locale: "zh-CN" },
-    );
-
-    await userEvent.click(
-      await screen.findByRole("button", { name: /展开全部 .* 个场景/ }),
-    );
-    const scene = await screen.findByRole("button", {
-      name: /^启动部门场景：白幽灵行动组/,
-    });
-    expect(scene).toHaveAttribute("title", expect.stringContaining("通用助手"));
-    expect(screen.queryByText("法务合规分身")).toBeNull();
-    expect(screen.getByRole("heading", { name: "精选场景" })).toBeVisible();
-    expect(screen.getByRole("heading", { name: "智能体目录" })).toBeVisible();
-    expect(screen.getByTestId("workbuddy-talent-market")).not.toHaveAttribute(
-      "data-kind",
-    );
-    expect(screen.getByTestId("workbuddy-talent-market")).toHaveAttribute(
-      "data-show-type-filter",
-      "false",
-    );
-    expect(screen.getByTestId("workbuddy-talent-market")).toHaveAttribute(
-      "data-show-team-filter",
-      "true",
-    );
-  });
-
-  it("keeps legacy HUB tabs mapped into the new market hierarchy", () => {
+  it("maps HUB tabs cleanly and routes legacy agent deep links to Organization", () => {
     expect(resolveHubMarketRoute("")).toEqual({
-      section: "agents",
-      applicationView: "all",
-    });
-    expect(resolveHubMarketRoute("?tab=agents")).toEqual({
-      section: "agents",
+      section: "applications",
       applicationView: "all",
     });
     expect(resolveHubMarketRoute("?tab=plugins")).toEqual({
@@ -381,10 +307,6 @@ describe("HUB market shell", () => {
       section: "plugins",
       applicationView: "installed",
     });
-    expect(resolveHubMarketRoute("?tab=plugins&view=remote")).toEqual({
-      section: "agents",
-      applicationView: "all",
-    });
     expect(resolveHubMarketRoute("?tab=skills")).toEqual({
       section: "skills",
       applicationView: "all",
@@ -393,6 +315,14 @@ describe("HUB market shell", () => {
       section: "applications",
       applicationView: "all",
     });
+    expect(resolveHubOrgRedirect("")).toBeNull();
+    expect(resolveHubOrgRedirect("?tab=agents")).toBe(
+      "/workspace/organizations?view=agents",
+    );
+    expect(resolveHubOrgRedirect("?tab=plugins&view=remote")).toBe(
+      "/workspace/organizations?view=agents&remote=1",
+    );
+    expect(resolveHubOrgRedirect("?hud=1&agent=eve&tab=agents")).toBeNull();
     expect(resolveHubTalentView("?tab=agents")).toBe("roles");
     expect(resolveHubTalentView("?tab=agents&talent=experts")).toBe("experts");
     expect(resolveHubTalentView("?tab=agents&talent=teams")).toBe("teams");
@@ -453,43 +383,7 @@ describe("HUB market shell", () => {
     expect(agentWorldApiMocks.fetchRuntimePluginStatus).not.toHaveBeenCalled();
   });
 
-  it("makes the A2A remote-agent control plane reachable from HUB", () => {
-    renderWithProviders(
-      <SidebarProvider>
-        <AgentWorldUnified />
-      </SidebarProvider>,
-      {
-        initialRoute: "/workspace/agents?surface=chat&tab=plugins&view=remote",
-        locale: "zh-CN",
-      },
-    );
-
-    expect(
-      screen.queryByRole("tab", { name: "外部智能体" }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByRole("dialog")).toBeVisible();
-    expect(screen.getByTestId("a2a-agents-panel")).toBeVisible();
-  });
-
-  it("shows role actions only on the AI member tab", async () => {
-    const user = userEvent.setup();
-    renderWithProviders(
-      <SidebarProvider>
-        <AgentWorldUnified />
-      </SidebarProvider>,
-      {
-        initialRoute: "/workspace/agents?tab=agents",
-        locale: "zh-CN",
-      },
-    );
-
-    await user.click(screen.getByRole("button", { name: "添加", exact: true }));
-    expect(
-      screen.getByRole("menuitem", { name: "创建 AI 成员" }),
-    ).toBeVisible();
-  });
-
-  it("keeps installed state on individual remote items", async () => {
+  it("keeps installed state cleanly separated across plugins and apps tabs", async () => {
     const user = userEvent.setup();
     renderWithProviders(
       <SidebarProvider>
@@ -505,9 +399,8 @@ describe("HUB market shell", () => {
     expect(screen.queryByRole("combobox", { name: "应用范围" })).toBeNull();
     expect(screen.getByRole("heading", { name: "插件" })).toBeVisible();
 
-    await user.click(screen.getByRole("tab", { name: "智能体" }));
-    expect(screen.queryByRole("group", { name: "成员范围" })).toBeNull();
-    expect(screen.getByRole("heading", { name: "智能体目录" })).toBeVisible();
+    await user.click(screen.getByRole("tab", { name: "应用" }));
+    expect(screen.getByRole("heading", { name: "应用", exact: true })).toBeVisible();
   });
 
   it("shows repair and rollback controls for a broken workbench package", async () => {
@@ -667,53 +560,7 @@ describe("HUB market shell", () => {
     ).toBeVisible();
   });
 
-  it("uses one WorkBuddy directory for remote roles and teams", () => {
-    renderWithProviders(
-      <SidebarProvider>
-        <AgentWorldUnified />
-      </SidebarProvider>,
-      {
-        initialRoute: "/workspace/agents?tab=agents",
-        locale: "zh-CN",
-      },
-    );
-
-    expect(screen.getByRole("tab", { name: "智能体" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-    expect(screen.queryByRole("group", { name: "成员库" })).toBeNull();
-    expect(screen.getByTestId("workbuddy-talent-market")).toHaveAttribute(
-      "data-embedded",
-      "true",
-    );
-    expect(screen.getByTestId("workbuddy-talent-market")).not.toHaveAttribute(
-      "data-kind",
-    );
-  });
-
-  it("maps legacy talent deep links into the unified remote directory", () => {
-    renderWithProviders(
-      <SidebarProvider>
-        <AgentWorldUnified />
-      </SidebarProvider>,
-      {
-        initialRoute: "/workspace/agents?tab=agents&talent=teams",
-        locale: "zh-CN",
-      },
-    );
-
-    expect(screen.getByRole("tab", { name: "智能体" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-    expect(screen.queryByRole("button", { name: "专家团" })).toBeNull();
-    expect(screen.getByTestId("workbuddy-talent-market")).not.toHaveAttribute(
-      "data-kind",
-    );
-  });
-
-  it("returns to the role directory when the HUB link clears a legacy tab", async () => {
+  it("returns to the applications marketplace when the HUB link clears a legacy tab", async () => {
     function NavigableHub() {
       const navigate = useNavigate();
       return (
@@ -745,7 +592,7 @@ describe("HUB market shell", () => {
     await userEvent.click(screen.getByRole("button", { name: "返回 HUB" }));
 
     await waitFor(() => {
-      expect(screen.getByRole("tab", { name: "智能体" })).toHaveAttribute(
+      expect(screen.getByRole("tab", { name: "应用" })).toHaveAttribute(
         "aria-selected",
         "true",
       );

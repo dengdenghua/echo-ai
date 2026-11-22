@@ -1,18 +1,15 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
-  BotIcon,
   Building2Icon,
   LinkIcon,
   MessageSquareIcon,
   SearchIcon,
   ShieldCheckIcon,
-  SparklesIcon,
   UserPlusIcon,
   UsersIcon,
 } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
-import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -20,10 +17,8 @@ import { Input } from "@/components/ui/input";
 import { InviteDialog } from "@/components/workspace/collab/invite-dialog";
 import { TeamMembersDialog } from "@/components/workspace/collab/team-members-dialog";
 import { listAgents } from "@/core/agents/api";
-import type { Agent } from "@/core/agents/types";
 import {
   createOrganization,
-  saveOrgMember,
   type Organization,
 } from "@/core/organizations/api";
 import type { OrgCopy } from "@/core/organizations/copy";
@@ -467,188 +462,6 @@ export function OrgCreateJoinPanel({
           </p>
         )}
       </section>
-    </div>
-  );
-}
-
-export function OrgAgentsDirectoryPanel({
-  copy,
-  activeOrg,
-  canManageActiveOrg,
-  onAddedToOrg,
-}: {
-  copy: OrgCopy;
-  activeOrg?: Organization | null;
-  canManageActiveOrg?: boolean;
-  onAddedToOrg?: () => Promise<unknown>;
-}) {
-  const navigate = useNavigate();
-  const [search, setSearch] = useState("");
-  const [addingId, setAddingId] = useState<string | null>(null);
-
-  const agentsQuery = useQuery({
-    queryKey: ["org-hub-agents"],
-    queryFn: ({ signal }) => listAgents({ signal }),
-    retry: false,
-  });
-
-  const filtered = useMemo(() => {
-    const items = agentsQuery.data ?? [];
-    const q = search.trim().toLowerCase();
-    if (!q) return items;
-    return items.filter(
-      (agent) =>
-        agent.name.toLowerCase().includes(q) ||
-        (agent.display_name ?? "").toLowerCase().includes(q) ||
-        agent.description.toLowerCase().includes(q),
-    );
-  }, [agentsQuery.data, search]);
-
-  const handleAddToOrg = async (agent: Agent) => {
-    if (!activeOrg || !canManageActiveOrg || addingId) return;
-    setAddingId(agent.name);
-    try {
-      await saveOrgMember(activeOrg.id, {
-        member_id: agent.name,
-        display_name: agent.display_name || agent.name,
-        kind: "agent",
-        role: "member",
-      });
-      await onAddedToOrg?.();
-      toast.success(`${agent.display_name || agent.name} → ${activeOrg.name}`);
-    } catch (failure) {
-      toast.error(failure instanceof Error ? failure.message : copy.failed);
-    } finally {
-      setAddingId(null);
-    }
-  };
-
-  return (
-    <div className="space-y-5">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-semibold">{copy.aiMembers}</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {copy.agentsDirectoryHint}
-          </p>
-        </div>
-        <Button asChild variant="outline" size="sm">
-          <Link to="/workspace/agents?surface=chat">
-            <SparklesIcon className="mr-1.5 size-3.5" />
-            {copy.openAgentHub}
-          </Link>
-        </Button>
-      </header>
-
-      <div className="relative max-w-sm">
-        <SearchIcon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          aria-label={copy.searchPlaceholder}
-          placeholder={copy.searchPlaceholder}
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          className="pl-9"
-        />
-      </div>
-
-      {agentsQuery.isPending && (
-        <p role="status" className="text-sm text-muted-foreground">
-          {copy.loading}
-        </p>
-      )}
-      {agentsQuery.error && (
-        <div role="alert" className="space-y-2">
-          <p className="text-sm text-destructive">{copy.failed}</p>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => void agentsQuery.refetch()}
-          >
-            {copy.retry}
-          </Button>
-        </div>
-      )}
-      {agentsQuery.data && !filtered.length && (
-        <p className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-          {copy.noAgentsYet}
-        </p>
-      )}
-      {filtered.length > 0 && (
-        <ul className="divide-y rounded-xl border border-border bg-card">
-          {filtered.map((agent) => {
-            const label = agent.display_name || agent.name;
-            const initial = label.trim().slice(0, 1).toUpperCase() || "A";
-            return (
-              <li
-                key={agent.name}
-                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
-              >
-                <div className="flex min-w-0 flex-1 items-center gap-3">
-                  {agent.avatar_url ? (
-                    <img
-                      src={agent.avatar_url}
-                      alt={label}
-                      className="size-9 shrink-0 rounded-lg object-cover"
-                    />
-                  ) : (
-                    <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-violet-500/12 text-xs font-semibold text-violet-700 dark:text-violet-300">
-                      {initial}
-                    </span>
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="truncate text-sm font-medium">
-                        {label}
-                      </span>
-                      <Badge variant="outline" className="text-xs">
-                        {agent.name}
-                      </Badge>
-                      {agent.model && (
-                        <Badge variant="secondary" className="text-xs">
-                          {agent.model}
-                        </Badge>
-                      )}
-                    </div>
-                    {agent.description && (
-                      <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">
-                        {agent.description}
-                      </p>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex shrink-0 items-center gap-2">
-                  {activeOrg && canManageActiveOrg && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={addingId === agent.name}
-                      onClick={() => void handleAddToOrg(agent)}
-                    >
-                      <BotIcon className="mr-1.5 size-3.5" />
-                      {copy.addToOrg}
-                    </Button>
-                  )}
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() =>
-                      void navigate(
-                        `/workspace/realtime/new?agent=${encodeURIComponent(agent.name)}`,
-                      )
-                    }
-                  >
-                    <MessageSquareIcon className="mr-1.5 size-3.5" />
-                    {copy.startChat}
-                  </Button>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
     </div>
   );
 }

@@ -11,29 +11,10 @@ import {
   useState,
 } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import {
-  BotIcon,
-  ChevronDownIcon,
-  SearchIcon,
-  SparklesIcon,
-  XIcon,
-} from "lucide-react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { SearchIcon, XIcon } from "lucide-react";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -76,10 +57,7 @@ import {
   workbenchActionErrorMessage,
 } from "@/core/workbench/workbench-permissions";
 import { WORKBENCH_APP_ICONS } from "@/components/workspace/module-icons";
-import { A2AAgentsPanel } from "@/components/workspace/a2a-agents-panel";
 import { CloudSkillsPanel } from "@/components/store/cloud-skills-panel";
-import { WorkBuddyCloudStorePanel } from "@/components/store/workbuddy-cloud-store-panel";
-import { SmartTeamDialog } from "./smart-team-dialog";
 import {
   RestoreWorkbenchDialog,
   UninstallWorkbenchDialog,
@@ -97,11 +75,11 @@ import {
   resolveHudAgent,
   dedupeAgentWorldAgents,
 } from "./agent-world-identity";
-import { AgentsTab } from "./agents-tab";
 import {
   LOCAL_LIBRARY_INSTALLED_ONLY,
   HIDDEN_LOCAL_AGENT_IDS,
   resolveHubMarketRoute,
+  resolveHubOrgRedirect,
 } from "./hub-routes";
 import type { HubMarketSection } from "./hub-routes";
 
@@ -111,7 +89,11 @@ export {
   dedupeAgentWorldAgents,
 } from "./agent-world-identity";
 export { AgentsTab } from "./agents-tab";
-export { resolveHubMarketRoute, resolveHubTalentView } from "./hub-routes";
+export {
+  resolveHubMarketRoute,
+  resolveHubOrgRedirect,
+  resolveHubTalentView,
+} from "./hub-routes";
 export type {
   HubMarketSection,
   HubApplicationView,
@@ -166,22 +148,15 @@ export function AgentWorldUnified() {
   const [selectedAgent, setSelectedAgent] = useState<AgentWorldAgent | null>(
     null,
   );
-  const [hubSmartTeamOpen, setHubSmartTeamOpen] = useState(false);
-  const [remoteAgentsOpen, setRemoteAgentsOpen] = useState(false);
-  useEffect(() => {
-    const params = new URLSearchParams(location.search);
-    if (params.get("view") === "remote" || params.get("talent") === "remote") {
-      setRemoteAgentsOpen(true);
-    }
-  }, [location.search]);
   const hudOnly = new URLSearchParams(location.search).get("hud") === "1";
+  const orgRedirectTarget = hudOnly
+    ? null
+    : resolveHubOrgRedirect(location.search);
   const requestedAgentName =
     new URLSearchParams(location.search).get("agent")?.trim() || "";
 
   // Data
   const [agents, setAgents] = useState<AgentWorldAgent[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [agentsLoadError, setAgentsLoadError] = useState(false);
   const [installedWorkbenchPackages, setInstalledWorkbenchPackages] = useState<
     Set<string>
   >(new Set());
@@ -207,27 +182,22 @@ export function AgentWorldUnified() {
   >("keep");
   const canManageWorkbenches = useCanManageWorkbenches();
 
-  // Fetch agents
+  // Fetch HUD agents only when rendered in HUD deep-link mode
   const fetchAgents = useCallback(async () => {
-    setLoading(true);
-    setAgentsLoadError(false);
     try {
       await waitForBackendAvailability();
       const localAgents = await listLocalAgents();
       setAgents(localAgents.map(localAgentToWorldAgent));
     } catch (e) {
       swallow(e);
-      // Preserve the last good scene roster during a later refresh failure.
-      // This keeps the HUB usable while the backend reconnects.
-      setAgentsLoadError(true);
-    } finally {
-      setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void fetchAgents();
-  }, [fetchAgents]);
+    if (hudOnly) {
+      void fetchAgents();
+    }
+  }, [fetchAgents, hudOnly]);
 
   const refreshWorkbenchPackages = useCallback(async () => {
     setWorkbenchPackageLoading(true);
@@ -251,8 +221,10 @@ export function AgentWorldUnified() {
   }, []);
 
   useEffect(() => {
-    if (activeMarket === "applications") void refreshWorkbenchPackages();
-  }, [activeMarket, refreshWorkbenchPackages]);
+    if (!orgRedirectTarget && activeMarket === "applications") {
+      void refreshWorkbenchPackages();
+    }
+  }, [activeMarket, orgRedirectTarget, refreshWorkbenchPackages]);
 
   const mutateWorkbenchPackage = useCallback(
     async (
@@ -452,9 +424,6 @@ export function AgentWorldUnified() {
     setSelectedAgent(nextAgent);
   }, [agents, dedupedAgents, hudOnly, requestedAgentName, selectedAgent]);
 
-  const handleSelectAgent = useCallback((agent: AgentWorldAgent) => {
-    setSelectedAgent(agent);
-  }, []);
   const handleSwitchAgent = useCallback((agent: AgentWorldAgent) => {
     setSelectedAgent(agent);
     if (isPrimaryPersonaAgentId(agent.name)) {
@@ -478,7 +447,6 @@ export function AgentWorldUnified() {
       params.delete("talent");
       params.delete("installed");
       params.delete("view");
-      if (section === "agents") params.set("tab", "agents");
       if (section === "applications") params.set("tab", "applications");
       if (section === "plugins") {
         params.set("tab", "plugins");
@@ -508,11 +476,11 @@ export function AgentWorldUnified() {
   );
 
   const searchPlaceholder =
-    activeMarket === "agents"
-      ? hub.search.agents
-      : activeMarket === "skills"
-        ? hub.search.skills
-        : hub.search.applications;
+    activeMarket === "skills" ? hub.search.skills : hub.search.applications;
+
+  if (orgRedirectTarget) {
+    return <Navigate to={orgRedirectTarget} replace />;
+  }
 
   return (
     <div className="relative flex size-full flex-col px-2 pb-2 pt-[calc(0.5rem+var(--window-titlebar-reserve,0px))] md:px-3">
@@ -547,9 +515,6 @@ export function AgentWorldUnified() {
                   variant="line"
                   className="mb-0 w-fit justify-start gap-1 overflow-x-auto pr-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:pr-0"
                 >
-                  <TabsTrigger value="agents" className="h-9 px-3 text-ui">
-                    {hub.tabs.agents}
-                  </TabsTrigger>
                   <TabsTrigger
                     value="applications"
                     className="h-9 px-3 text-ui"
@@ -594,112 +559,6 @@ export function AgentWorldUnified() {
                 )}
               </div>
             </header>
-
-            <TabsContent value="agents" className="mt-0">
-              <h2 className="sr-only">{hub.tabs.agents}</h2>
-              <div className="mb-2 flex flex-wrap justify-end gap-1.5">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="h-8 text-ui text-muted-foreground"
-                  onClick={() => setRemoteAgentsOpen(true)}
-                >
-                  {hub.agents.connectExternal}
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="h-8 rounded-md border-primary/20 bg-primary/5 px-2.5 text-ui text-primary shadow-none hover:bg-primary/10"
-                  onClick={() => setHubSmartTeamOpen(true)}
-                >
-                  <SparklesIcon className="mr-1.5 size-3.5" />
-                  {hub.agents.smartTeam}
-                </Button>
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      className="h-8 shrink-0 rounded-md px-2.5 text-ui text-muted-foreground shadow-none"
-                    >
-                      {hub.agents.add}
-                      <ChevronDownIcon className="ml-1 size-3.5" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-44">
-                    <DropdownMenuItem
-                      onSelect={() => navigate(agentCreationRoute())}
-                    >
-                      <BotIcon className="size-4" />
-                      {hub.agents.createMember}
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </div>
-
-              <AgentsTab
-                agents={dedupedAgents}
-                filteredAgents={dedupedAgents}
-                loading={loading}
-                loadError={agentsLoadError}
-                activeCategory="all"
-                onCategoryChange={() => undefined}
-                onSelectAgent={handleSelectAgent}
-                onInstallChange={handleInstallChange}
-                onRetry={() => void fetchAgents()}
-                onCreateAgent={() => navigate(agentCreationRoute())}
-                showManagementActions={false}
-                sceneOnly
-              />
-
-              <Dialog
-                open={remoteAgentsOpen}
-                onOpenChange={setRemoteAgentsOpen}
-              >
-                <DialogContent className="flex max-h-[85vh] flex-col sm:max-w-3xl">
-                  <DialogHeader>
-                    <DialogTitle>{hub.agents.externalTitle}</DialogTitle>
-                    <DialogDescription>
-                      {hub.agents.externalDescription}
-                    </DialogDescription>
-                  </DialogHeader>
-                  <div className="min-h-0 overflow-y-auto">
-                    <A2AAgentsPanel className="rounded-xl border border-border-subtle" />
-                  </div>
-                </DialogContent>
-              </Dialog>
-
-              <SmartTeamDialog
-                open={hubSmartTeamOpen}
-                onOpenChange={setHubSmartTeamOpen}
-                agents={dedupedAgents}
-                onInstallChange={handleInstallChange}
-              />
-
-              <section
-                aria-labelledby="remote-role-directory-title"
-                className="mt-5 border-t border-border-subtle pt-4"
-              >
-                <div className="mb-3">
-                  <h3
-                    id="remote-role-directory-title"
-                    className="text-sm font-semibold text-foreground"
-                  >
-                    {hub.agents.directory}
-                  </h3>
-                </div>
-                <WorkBuddyCloudStorePanel
-                  digitalEmployeesOnly
-                  embedded
-                  showTypeFilter={false}
-                  showTeamFilter
-                  searchQuery={searchQuery}
-                  onInstalled={() => handleInstallChange()}
-                />
-              </section>
-            </TabsContent>
 
             <TabsContent value="applications" className="mt-0 space-y-4">
               <section aria-labelledby="application-library-title">

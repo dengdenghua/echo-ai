@@ -232,6 +232,16 @@ describe("AgentFooter roster states", () => {
       "/workspace/organizations",
     );
   });
+  it("omits duplicate organization item from rail account menu since left rail owns it", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<AgentFooter variant="rail" />, {
+      initialRoute: "/workspace/realtime/new",
+      locale: "zh-CN",
+    });
+    await user.click(screen.getByTestId("desktop-account-menu"));
+    expect(screen.getByRole("menuitem", { name: "设置" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "组织" })).toBeNull();
+  });
   it.each([undefined, 0])(
     "keeps the account entry usable with credits %s",
     async (credits) => {
