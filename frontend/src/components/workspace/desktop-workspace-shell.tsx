@@ -12,10 +12,10 @@ import {
 } from "react";
 import { Link, Outlet, useLocation, useSearchParams } from "react-router-dom";
 import {
-  CableIcon,
   DatabaseIcon,
   GlobeIcon,
   MessageSquareIcon,
+  MonitorSmartphoneIcon,
   PuzzleIcon,
   SparklesIcon,
   WorkflowIcon,
@@ -232,7 +232,7 @@ function DesktopFrame({ actor }: { actor: string }) {
   );
   const devices: AppEntry = {
     id: "devices", to: "/workspace/devices", label: copy.devices,
-    icon: CableIcon, group: "core", active: pathname.startsWith("/workspace/devices"),
+    icon: MonitorSmartphoneIcon, group: "core", active: pathname.startsWith("/workspace/devices"),
   };
   const pinned = pins.flatMap((id) => entries.find((e) => e.id === id) ?? []);
   const savePins = (next: string[]) => {

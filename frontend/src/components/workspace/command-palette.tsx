@@ -9,6 +9,7 @@ import {
   GlobeIcon,
   KeyboardIcon,
   MessageSquarePlusIcon,
+  MonitorSmartphoneIcon,
   PlugIcon,
   RadarIcon,
   SettingsIcon,
@@ -113,7 +114,7 @@ export function CommandPalette() {
         id: "devices",
         to: "/workspace/devices",
         label: "设备互联",
-        icon: CableIcon,
+        icon: MonitorSmartphoneIcon,
         keywords:
           "devices phone mobile mirror transfer 手机 同屏 文件 电脑 虚拟",
       },
