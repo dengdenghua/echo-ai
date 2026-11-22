@@ -227,7 +227,7 @@ describe("AgentFooter roster states", () => {
       { locale: "zh-CN" },
     );
     await user.click(screen.getByRole("button", { name: /当前角色/ }));
-    await user.click(screen.getByRole("menuitem", { name: "组织管理" }));
+    await user.click(screen.getByRole("menuitem", { name: "组织" }));
     expect(screen.getByTestId("route")).toHaveTextContent(
       "/workspace/organizations",
     );

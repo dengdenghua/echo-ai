@@ -1,7 +1,7 @@
 import type { Locale } from "@/core/i18n/locale";
 
 const en = {
-  title: "Organizations",
+  title: "Organization",
   intro: "Manage people, agents, departments and internal channel access.",
   create: "Create organization",
   name: "Name",
@@ -110,7 +110,7 @@ export type OrgCopy = typeof en;
 export const ORG_COPY: Record<Locale, OrgCopy> = {
   "en-US": en,
   "zh-CN": {
-    title: "组织管理",
+    title: "组织",
     intro: "管理人员、Agent、部门和内部频道权限。",
     create: "创建组织",
     name: "名称",
@@ -209,7 +209,7 @@ export const ORG_COPY: Record<Locale, OrgCopy> = {
       "通过链接快速加入已有团队，或集中管理和撤销各团队对外邀请链接。",
   },
   "ja-JP": {
-    title: "組織管理",
+    title: "組織",
     intro: "メンバー、エージェント、部署、内部チャンネルの権限を管理します。",
     create: "組織を作成",
     name: "名前",
@@ -313,7 +313,7 @@ export const ORG_COPY: Record<Locale, OrgCopy> = {
       "招待リンクからの参加と各チームの招待 URL 管理を一元化します。",
   },
   "ko-KR": {
-    title: "조직 관리",
+    title: "조직",
     intro: "사람, 에이전트, 부서 및 내부 채널 권한을 관리합니다.",
     create: "조직 만들기",
     name: "이름",

@@ -83,7 +83,7 @@ describe("ChatsDrawer", () => {
     });
 
     expect(screen.getByRole("button", { name: "积分中心" })).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "组织管理" }));
+    await user.click(screen.getByRole("button", { name: "组织" }));
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 

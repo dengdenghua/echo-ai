@@ -2,6 +2,8 @@ import { AgentAvatar } from "./agent-avatar";
 export { AgentAvatar } from "./agent-avatar";
 import {
   AlertCircleIcon,
+  BookUserIcon,
+  BotIcon,
   CoinsIcon,
   LoaderCircleIcon,
   LockIcon,
@@ -10,7 +12,6 @@ import {
   SettingsIcon,
   StarIcon,
   UserCircleIcon,
-  UsersIcon,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -463,13 +464,13 @@ export function AgentFooter({
             onSelect={() => void _navigate("/workspace/organizations")}
             className="flex min-h-9 items-center gap-2 rounded-lg px-2 py-1.5 text-xs focus:bg-foreground/[0.035]"
           >
-            <UsersIcon className="size-4 shrink-0 opacity-70" />
+            <BookUserIcon className="size-4 shrink-0 opacity-70" />
             <span>{ORG_COPY[locale].title}</span>
           </DropdownMenuItem>
           {compact && hasPersonaAgents ? (
             <DropdownMenuSub>
               <DropdownMenuSubTrigger className="min-h-9 gap-2 rounded-lg px-2 text-xs">
-                <UsersIcon className="size-4 opacity-70" />
+                <BotIcon className="size-4 shrink-0 opacity-70" />
                 {t.sidebar.switchAgentMenuTitle}
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent className="max-h-[70svh] w-[288px] overflow-y-auto">
