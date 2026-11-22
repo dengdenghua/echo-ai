@@ -30,6 +30,7 @@ export interface Translations {
     notAvailableInDemoMode: string;
     loading: string;
     error: string;
+    skipToMainContent: string;
     copy: string;
     copied: string;
     tableContents: string;

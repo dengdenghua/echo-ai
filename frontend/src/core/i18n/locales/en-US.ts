@@ -42,6 +42,7 @@ export const enUS: Translations = {
     notAvailableInDemoMode: "Not available in demo mode",
     loading: "Loading...",
     error: "Error",
+    skipToMainContent: "Skip to main content",
     copy: "Copy",
     copied: "Copied",
     tableContents: "Table contents",

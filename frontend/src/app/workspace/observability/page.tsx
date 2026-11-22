@@ -23,6 +23,7 @@ import { RunReviewPanel } from "@/components/workspace/run-review-panel";
 import { OperatorEventsGate } from "@/components/workspace/operator-events-gate";
 import { useI18n } from "@/core/i18n/hooks";
 import { useGlobalControlPlaneAccess } from "@/core/auth/use-control-plane-access";
+import { useVisibilityPolling } from "@/hooks/use-visibility-polling";
 import {
   GLOBAL_CONTROL_PLANE_ACCESS_CODE,
   GlobalControlPlaneAccessError,
@@ -109,11 +110,14 @@ function useHeartbeat<T>(
     pollingStoppedRef.current = false;
     setForbidden(false);
     void fetchOnce();
-    const t = window.setInterval(() => {
+  }, [fetchOnce]);
+
+  useVisibilityPolling(
+    () => {
       if (!pollingStoppedRef.current) void fetchOnce();
-    }, intervalMs);
-    return () => window.clearInterval(t);
-  }, [fetchOnce, intervalMs]);
+    },
+    { intervalMs, enabled: Boolean(url), immediate: false },
+  );
 
   const refresh = useCallback(() => {
     pollingStoppedRef.current = false;

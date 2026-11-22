@@ -42,6 +42,7 @@ export const zhCN: Translations = {
     notAvailableInDemoMode: "演示模式下不可用",
     loading: "加载中...",
     error: "错误",
+    skipToMainContent: "跳到主内容",
     copy: "复制",
     copied: "已复制",
     tableContents: "表格内容",

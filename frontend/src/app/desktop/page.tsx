@@ -32,6 +32,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { toast } from "sonner";
+import { useVisibilityPolling } from "@/hooks/use-visibility-polling";
 
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { EchoAppTile } from "@/components/ui/echo-app-tile";
@@ -276,14 +277,12 @@ export default function DesktopShellPage() {
     };
   }, [organizerEnabled, t.desktop.errors.listItems]);
 
-  useEffect(() => {
-    if (!showWidget) return;
-    let alive = true;
-    const poll = async () => {
+  useVisibilityPolling(
+    async ({ isActive }) => {
       if (!window.echo?.desktop?.getSystemInfo) return;
       try {
         const result = await window.echo.desktop.getSystemInfo();
-        if (alive && result.ok) {
+        if (isActive() && result.ok) {
           setSystemInfo({
             cpu: result.cpu!,
             memory: result.memory!,
@@ -291,14 +290,9 @@ export default function DesktopShellPage() {
           });
         }
       } catch {}
-    };
-    void poll();
-    const id = setInterval(() => void poll(), 3000);
-    return () => {
-      alive = false;
-      clearInterval(id);
-    };
-  }, [showWidget]);
+    },
+    { intervalMs: 3000, enabled: showWidget },
+  );
 
   useEffect(() => {
     if (!desktopDrawerOpen) return;

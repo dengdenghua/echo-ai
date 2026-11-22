@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useId, useRef, useState } from "react";
 import { untypedApi, type HttpMethod } from "@/core/api/request";
+import { useVisibilityPolling } from "@/hooks/use-visibility-polling";
 
 type Mode = "denied" | "view" | "control";
 type HostStatus = {
@@ -61,11 +62,7 @@ export function RemoteDesktopHost({
       if (version === revision.current) setError(errorMessage(failure));
     }
   }, []);
-  useEffect(() => {
-    void refresh();
-    const timer = window.setInterval(() => void refresh(), 5000);
-    return () => window.clearInterval(timer);
-  }, [refresh]);
+  useVisibilityPolling(refresh, { intervalMs: 5000 });
   const update = async (path: string, method: HttpMethod, body?: unknown) => {
     revision.current++;
     changing.current = true;

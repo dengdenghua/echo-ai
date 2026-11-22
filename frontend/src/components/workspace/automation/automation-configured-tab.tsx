@@ -338,7 +338,7 @@ export function AutomationConfiguredTab() {
                 <span className="shrink-0 text-xs text-muted-foreground">
                   {scheduleText(item, t)}
                 </span>
-                <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100">
                   <Button
                     variant="ghost"
                     size="icon"

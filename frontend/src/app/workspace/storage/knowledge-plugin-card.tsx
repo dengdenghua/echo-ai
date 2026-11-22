@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { DatabaseIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useVisibilityPolling } from "@/hooks/use-visibility-polling";
 import { untypedApi } from "@/core/api/request";
 import {
   hubChangeLifecycle,
@@ -37,11 +38,7 @@ export function KnowledgePluginCard({
       setError(serviceErrorMessage(err));
     }
   }, []);
-  useEffect(() => {
-    void refresh();
-    const timer = window.setInterval(() => void refresh(), 10000);
-    return () => window.clearInterval(timer);
-  }, [refresh]);
+  useVisibilityPolling(refresh, { intervalMs: 10000 });
 
   const change = async (action: HubLifecycleAction | "start" | "upgrade") => {
     setBusy(true);

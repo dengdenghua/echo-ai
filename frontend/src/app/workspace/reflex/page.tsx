@@ -32,6 +32,7 @@ import { Link } from "react-router-dom";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useVisibilityPolling } from "@/hooks/use-visibility-polling";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   WorkspaceBody,
@@ -160,13 +161,7 @@ export function ReflexMonitorContent() {
     }
   }, []);
 
-  useEffect(() => {
-    void fetchAll();
-    const tid = window.setInterval(() => {
-      void fetchAll();
-    }, POLL_INTERVAL_MS);
-    return () => window.clearInterval(tid);
-  }, [fetchAll]);
+  useVisibilityPolling(fetchAll, { intervalMs: POLL_INTERVAL_MS });
 
   const reload = useCallback(
     async (resetStats: boolean) => {

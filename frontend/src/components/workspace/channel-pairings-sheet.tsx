@@ -224,7 +224,7 @@ function IdList({ ids, emptyHint }: { ids: string[]; emptyHint: string }) {
             className={cn(
               "size-6 rounded-md flex items-center justify-center",
               "text-muted-foreground hover:bg-muted hover:text-foreground",
-              "opacity-0 group-hover:opacity-100 transition-opacity",
+              "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity",
             )}
             title={t.channelPairings.copyId}
           >

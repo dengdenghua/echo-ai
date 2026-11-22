@@ -42,6 +42,7 @@ export const koKR: Translations = {
     notAvailableInDemoMode: "데모 모드에서는 사용할 수 없습니다",
     loading: "로딩 중...",
     error: "오류",
+    skipToMainContent: "본문으로 건너뛰기",
     copy: "복사",
     copied: "복사됨",
     tableContents: "표 내용",

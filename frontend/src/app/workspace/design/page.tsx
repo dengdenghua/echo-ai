@@ -69,6 +69,7 @@ import {
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Dialog,
   DialogContent,
@@ -2389,11 +2390,8 @@ function formatModelSize(bytes: number): string {
   return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
 }
 
-function ComfyUIView({
-  onUse,
-}: {
-  onUse: (id: string, title: string) => void;
-}) {
+function ComfyUIView({ onUse }: { onUse: (id: string, title: string) => void }) {
+  const { confirm, confirmDialog } = useConfirmDialog();
   const [checking, setChecking] = useState(false);
   const [online, setOnline] = useState<boolean | null>(null);
   const [comfyProcess, setComfyProcess] = useState({
@@ -2429,26 +2427,15 @@ function ComfyUIView({
   const workflowCreateMenuRef = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState<"market" | "mine">("market");
   const [query, setQuery] = useState("");
-  const [selectedWorkflowId, setSelectedWorkflowId] = useState<string | null>(
-    null,
-  );
+  const [selectedWorkflowId, setSelectedWorkflowId] = useState<string | null>(null);
   const [selectedWorkflowDetail, setSelectedWorkflowDetail] = useState<{
-    workflow: Record<
-      string,
-      { class_type?: string; inputs?: Record<string, unknown> }
-    >;
+    workflow: Record<string, { class_type?: string; inputs?: Record<string, unknown> }>;
   } | null>(null);
   const [selectedWorkflowDiagnostics, setSelectedWorkflowDiagnostics] =
     useState<{
       compatible: boolean;
       fullyChecked: boolean;
-      counts: {
-        nodes: number;
-        nodeTypes: number;
-        modelReferences: number;
-        errors: number;
-        warnings: number;
-      };
+      counts: { nodes: number; nodeTypes: number; modelReferences: number; errors: number; warnings: number };
       issues: Array<{
         kind: string;
         severity: "error" | "warning";
@@ -2897,7 +2884,8 @@ function ComfyUIView({
           : action === "uninstall"
             ? "扩展会移入可恢复区，不会永久删除。确认卸载？"
             : "当前扩展会先备份，再恢复到所选历史版本。确认回滚？";
-    if (!window.confirm(warning)) return;
+    const actionLabel = { install: "确认安装扩展", update: "确认更新扩展", uninstall: "确认卸载扩展", rollback: "确认回滚扩展" }[action];
+    if (!(await confirm({ title: actionLabel, description: warning, destructive: action === "uninstall" || action === "rollback" }))) return;
     setNodeLoading(true);
     try {
       const base = `${getBackendBaseURL()}/api/design/comfyui/custom-nodes`;
@@ -2957,7 +2945,8 @@ function ComfyUIView({
         : action === "remove"
           ? "模型会移入可恢复区，不会永久删除。确认移除？"
           : "确认恢复该模型？若目标位置已有同名模型，恢复会被拒绝。";
-    if (!window.confirm(warning)) return;
+    const actionLabel = { download: "确认下载模型", remove: "确认移除模型", restore: "确认恢复模型" }[action];
+    if (!(await confirm({ title: actionLabel, description: warning, destructive: action === "remove" }))) return;
     setModelLoading(true);
     try {
       const body =
@@ -3947,7 +3936,7 @@ function ComfyUIView({
                       {workflow.tags[0] || "WORKFLOW"}
                     </span>
                     <WorkflowIcon className="absolute bottom-3 right-3 size-8 text-white/65 transition-transform group-hover:scale-110" />
-                    <span className="absolute inset-0 flex items-center justify-center gap-1.5 bg-black/40 opacity-0 backdrop-blur-[1px] transition-opacity group-hover:opacity-100">
+                    <span className="absolute inset-0 flex items-center justify-center gap-1.5 bg-black/40 opacity-0 backdrop-blur-[1px] transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100">
                       <span
                         className={cn(
                           "rounded-lg px-3 py-1.5 text-micro font-medium",
@@ -4031,6 +4020,7 @@ function ComfyUIView({
           </div>
         ) : null}
       </div>
+      {confirmDialog}
     </div>
   );
 }

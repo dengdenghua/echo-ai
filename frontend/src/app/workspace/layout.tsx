@@ -106,6 +106,7 @@ function DesktopSidebarBridge() {
 
 export default function WorkspaceLayout() {
   const { pathname } = useLocation();
+  const { t } = useI18n();
   const conversationReturn = useConversationReturnRoute();
   const conversationNavigation = isMainConversationRoute(pathname);
   const framed = useDesktopShell();
@@ -187,6 +188,12 @@ export default function WorkspaceLayout() {
         </SidebarProvider>
       ) : (
         <>
+          <a
+            href="#workspace-main-content"
+            className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:shadow-md focus:ring-2 focus:ring-ring"
+          >
+            {t.common.skipToMainContent}
+          </a>
           {/* Before the sidebar and pages so it subscribes to run-status
               events ahead of their first publish. */}
           <AttentionNotifierHost />
@@ -217,7 +224,11 @@ export default function WorkspaceLayout() {
             <WorkspaceSidebar />
             <SidebarInset className="relative z-[1] flex min-w-0 flex-col overflow-hidden">
               <StubResponseBannerHost />
-              <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+              <div
+                id="workspace-main-content"
+                tabIndex={-1}
+                className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden outline-none"
+              >
                 <WorkspaceRouteOutlet />
               </div>
             </SidebarInset>

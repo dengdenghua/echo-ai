@@ -24,6 +24,7 @@ import { swallow } from "@/core/utils/log";
 import { authHeaders, jsonAuthHeaders } from "@/core/auth/api";
 import { getBackendBaseURL } from "@/core/config";
 import { useI18n } from "@/core/i18n/hooks";
+import { useVisibilityPolling } from "@/hooks/use-visibility-polling";
 import { cn } from "@/lib/utils";
 import { PublishedRolesPanel } from "./published-roles-panel";
 
@@ -166,11 +167,7 @@ export function A2AAgentsPanel({ className }: { className?: string }) {
     }
   }, []);
 
-  useEffect(() => {
-    void fetchAgents();
-    const timer = setInterval(() => void fetchAgents(), 30000);
-    return () => clearInterval(timer);
-  }, [fetchAgents]);
+  useVisibilityPolling(fetchAgents, { intervalMs: 30000 });
 
   const selected = useMemo(
     () => agents.find((a) => a.agent_id === selectedAgent) ?? null,
@@ -396,11 +393,11 @@ function AgentDetailView({
     void fetchTasks();
   }, [fetchTasks]);
 
-  useEffect(() => {
-    if (!sending) return;
-    const timer = setInterval(() => void fetchTasks(), 2000);
-    return () => clearInterval(timer);
-  }, [sending, fetchTasks]);
+  useVisibilityPolling(fetchTasks, {
+    intervalMs: 2000,
+    enabled: sending,
+    immediate: false,
+  });
 
   const handleHealthCheck = async () => {
     setChecking(true);

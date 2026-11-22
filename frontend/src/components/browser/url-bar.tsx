@@ -2265,7 +2265,7 @@ function HistoryDropdown({
                 {isBookmark && (
                   <button
                     onClick={() => onRemoveBookmark(item.url)}
-                    className="grid size-5 shrink-0 place-items-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100"
+                    className="grid size-5 shrink-0 place-items-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
                     title={ub.removeBookmarkTitle}
                   >
                     <Trash2Icon className="size-3" />

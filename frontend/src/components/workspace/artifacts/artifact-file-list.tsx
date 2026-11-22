@@ -1,5 +1,13 @@
 import { DownloadIcon, EyeIcon, LoaderIcon, PackageIcon } from "lucide-react";
-import { Suspense, useCallback, lazy, useMemo, useRef, useState } from "react";
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  lazy,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { Button } from "@/components/ui/button";
 import { AuthenticatedImage } from "@/components/ui/authenticated-image";
@@ -205,6 +213,25 @@ function InlineMarkdownPreview({ content }: { content: string }) {
 /** Inline image artifact card body: authenticated load, contained zoom. */
 function InlineImagePreview({ url, alt }: { url: string; alt: string }) {
   const [zoomed, setZoomed] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!zoomed) return;
+    const previouslyFocused = document.activeElement;
+    dialogRef.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setZoomed(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      if (
+        previouslyFocused instanceof HTMLElement &&
+        previouslyFocused.isConnected
+      ) {
+        previouslyFocused.focus();
+      }
+    };
+  }, [zoomed]);
   return (
     <div className="flex size-full flex-col items-center justify-center gap-2 overflow-auto p-2">
       <button
@@ -221,10 +248,12 @@ function InlineImagePreview({ url, alt }: { url: string; alt: string }) {
       </button>
       {zoomed && (
         <div
+          ref={dialogRef}
+          tabIndex={-1}
           role="dialog"
           aria-modal="true"
           aria-label={alt}
-          className="fixed inset-0 z-[80] flex cursor-zoom-out items-center justify-center bg-background/90 p-6 backdrop-blur-sm"
+          className="fixed inset-0 z-[80] flex cursor-zoom-out items-center justify-center bg-background/90 p-6 backdrop-blur-sm outline-none"
           onClick={() => setZoomed(false)}
         >
           <AuthenticatedImage

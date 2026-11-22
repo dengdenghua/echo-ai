@@ -471,7 +471,7 @@ function LearningList({
                 className={cn(
                   "flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-xs",
                   "text-muted-foreground hover:bg-destructive/10 hover:text-destructive",
-                  "opacity-0 transition-opacity group-hover:opacity-100",
+                  "opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100",
                   "disabled:cursor-not-allowed",
                 )}
                 title={t.evolutionPanel.forgetLineTitle}

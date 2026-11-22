@@ -899,7 +899,7 @@ function BrowserShell() {
                       }}
                       onDoubleClick={() => setSplit({ ...split, ratio: 0.5 })}
                     >
-                      <div className="absolute top-2 flex flex-col gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+                      <div className="absolute top-2 flex flex-col gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100">
                         <button
                           type="button"
                           title="左右交换"
@@ -1281,7 +1281,7 @@ function BrowserSidePanel({
                     event.stopPropagation();
                     closeTab(tab.id);
                   }}
-                  className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground opacity-0 transition-opacity hover:bg-foreground/10 hover:text-foreground group-hover:opacity-100 data-[active=true]:opacity-100"
+                  className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground opacity-0 transition-opacity hover:bg-foreground/10 hover:text-foreground group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 data-[active=true]:opacity-100"
                   data-active={active}
                   title={t.browser.closeTab}
                 >

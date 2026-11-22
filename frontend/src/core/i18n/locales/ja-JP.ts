@@ -42,6 +42,7 @@ export const jaJP: Translations = {
     notAvailableInDemoMode: "デモモードでは利用できません",
     loading: "読み込み中...",
     error: "エラー",
+    skipToMainContent: "メインコンテンツへスキップ",
     copy: "コピー",
     copied: "コピーしました",
     tableContents: "表の内容",

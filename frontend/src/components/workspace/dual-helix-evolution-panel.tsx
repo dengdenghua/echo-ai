@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   coderUpstreamUpdateQueryKey,
   getCoderUpstreamUpdate,
@@ -341,6 +342,7 @@ export function DualHelixEvolutionPanel({
   const queryClient = useQueryClient();
   const { locale } = useI18n();
   const zh = locale.toLowerCase().startsWith("zh");
+  const { confirm, confirmDialog } = useConfirmDialog();
   const gap = useQuery({
     queryKey: [...helixQueryKey, "gap"],
     queryFn: getCodexGapReport,
@@ -446,14 +448,21 @@ export function DualHelixEvolutionPanel({
             rows={candidates.data?.candidates ?? []}
             pending={candidateRollout.isPending || candidateRollback.isPending}
             onCanary={(candidateId) => candidateRollout.mutate(candidateId)}
-            onRollback={(candidateId) => {
-              if (window.confirm("确认回滚这个候选并停止继续放量？")) {
+            onRollback={async (candidateId) => {
+              if (
+                await confirm({
+                  title: "确认回滚候选",
+                  description: "确认回滚这个候选并停止继续放量？",
+                  confirmLabel: "回滚",
+                })
+              ) {
                 candidateRollback.mutate(candidateId);
               }
             }}
             showEmpty={!hasInitialLoadError}
           />
         )}
+        {confirmDialog}
         {hasInitialLoadError ? (
           <div
             role="alert"
