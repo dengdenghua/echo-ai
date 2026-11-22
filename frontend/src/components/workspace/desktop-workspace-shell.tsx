@@ -12,6 +12,7 @@ import {
 } from "react";
 import { Link, Outlet, useLocation, useSearchParams } from "react-router-dom";
 import {
+  BookUserIcon,
   DatabaseIcon,
   GlobeIcon,
   MessageSquareIcon,
@@ -234,6 +235,16 @@ function DesktopFrame({ actor }: { actor: string }) {
     id: "devices", to: "/workspace/devices", label: copy.devices,
     icon: MonitorSmartphoneIcon, group: "core", active: pathname.startsWith("/workspace/devices"),
   };
+  const organizations: AppEntry = {
+    id: "organizations",
+    to: "/workspace/organizations",
+    label: copy.organizations,
+    icon: BookUserIcon,
+    group: "core",
+    active:
+      pathname.startsWith("/workspace/organizations") ||
+      pathname.startsWith("/workspace/team"),
+  };
   const pinned = pins.flatMap((id) => entries.find((e) => e.id === id) ?? []);
   const savePins = (next: string[]) => {
     setPins(next);
@@ -337,7 +348,10 @@ function DesktopFrame({ actor }: { actor: string }) {
             </header>
             <div className="desktop-body">
               <nav className="desktop-app-rail" aria-label={copy.apps}>
-                <div className="desktop-rail-pins">{pinned.map(railLink)}</div>
+                <div className="desktop-rail-pins">
+                  {pinned.map(railLink)}
+                  {railLink(organizations)}
+                </div>
                 <DialogPrimitive.Root
                   open={more}
                   onOpenChange={(open) => {

@@ -1,6 +1,7 @@
 import { WORKBENCH_BUILTIN_APPS } from "@/core/workbench/apps";
 import {
   ActivityIcon,
+  BookUserIcon,
   BoxesIcon,
   BrainCircuitIcon,
   CableIcon,
@@ -37,6 +38,7 @@ import {
 } from "@/components/ui/dialog";
 import { emitOpenSettings } from "@/core/events";
 import { useI18n } from "@/core/i18n/hooks";
+import { ORG_COPY } from "@/core/organizations/copy";
 import { creationCopy } from "@/core/i18n/locales/asset-creation";
 import { BROWSER_WORKSPACE_ROUTE } from "@/core/workspace/sidebar-routing";
 import { useGlobalShortcuts } from "@/hooks/use-global-shortcuts";
@@ -110,6 +112,14 @@ export function CommandPalette() {
   );
   const PAGE_ITEMS = useMemo(
     () => [
+      {
+        id: "organizations",
+        to: "/workspace/organizations",
+        label: ORG_COPY[locale].title,
+        icon: BookUserIcon,
+        keywords:
+          "organization org contacts directory department member team invite 组织 通讯录 架构 成员 部门 团队 邀请",
+      },
       {
         id: "devices",
         to: "/workspace/devices",
