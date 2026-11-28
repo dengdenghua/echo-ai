@@ -4,7 +4,8 @@ Pure structural split of ``_config_endpoints.py`` — no logic changes.
 ``_register_models`` attaches the provider-catalog, custom-model listing,
 compat-diagnostics, compat-profile and merged ``/api/llm-models`` endpoints
 to the injected router, reading ``custom_models_state`` through the injected
-``_ConfigCtx``.
+``_ConfigCtx``. ``_register_opencode`` adds OpenCode's reasoning variants and
+engine prewarm.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from runtime.sensing.gateway._config_helpers import (
 )
 from runtime.sensing.gateway._config_models import (
     CustomModelsList,
+    OpenCodePrewarmResponse,
     ProvidersResponse,
 )
 
@@ -32,12 +34,14 @@ if TYPE_CHECKING:
     from ._config_endpoints import _ConfigCtx
 
 
-def _register_models(router: Any, ctx: _ConfigCtx) -> None:
-    custom_models_state = ctx.custom_models
+def _register_opencode(router: Any, stack: Any) -> None:
+    """The OpenCode engine's model questions, answered by the process the
+    conversations of that identity share (``server_directory``)."""
 
     @router.get("/api/opencode/reasoning-variants")
     async def api_opencode_reasoning_variants(request: Request, model: str) -> dict[str, Any]:
         from runtime.execution import opencode_backend as backend
+        from runtime.execution.opencode_roles import prewarm_shared_turn
         from runtime.safety.auth.scope import scope_from_request
 
         scope = scope_from_request(request)
@@ -46,16 +50,54 @@ def _register_models(router: Any, ctx: _ConfigCtx) -> None:
             command = backend.executable()
             if not command:
                 raise backend.OpenCodeError("OpenCode 尚未安装")
+            # The conversations' own engine root: asking warms the process the
+            # next reply uses instead of keeping a second one alive.
             async with backend.managed_server(
                 command,
-                backend.state_directory(scope, "model-capabilities"),
+                backend.server_directory(scope),
                 backend.model_key(scope, resolved),
                 resolved,
+                shared_turn=prewarm_shared_turn(stack, scope, resolved),
             ) as client:
                 variants = await backend.reasoning_variants(client, resolved)
             return {"reasoning_efforts": ["off" if v == "none" else v for v in variants]}
         except backend.OpenCodeError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from None
+
+    @router.post("/api/opencode/prewarm", response_model=OpenCodePrewarmResponse)
+    async def api_opencode_prewarm(
+        request: Request, model: str | None = None
+    ) -> OpenCodePrewarmResponse:
+        """Start the engine a conversation's next OpenCode reply will use.
+
+        Best effort, so the first reply after idle skips ``opencode serve``'s
+        cold start, Echo-routed models included. Any engine or model problem
+        answers ``warm: false`` and is left for the turn itself to report.
+        """
+        from runtime.execution import opencode_backend as backend
+        from runtime.execution.opencode_roles import prewarm_shared_turn
+        from runtime.safety.auth.scope import scope_from_request
+
+        scope = scope_from_request(request)
+        try:
+            resolved = backend.resolve_zen_model(model, backend.zen_catalog())
+            command = backend.executable()
+            if not command or not backend.inspect_readiness(scope)["available"]:
+                return OpenCodePrewarmResponse(warm=False)
+            warm = await backend.prewarm_text_server(
+                command,
+                backend.server_directory(scope),
+                backend.model_key(scope, resolved),
+                resolved,
+                shared_turn=prewarm_shared_turn(stack, scope, resolved),
+            )
+        except (backend.OpenCodeError, OSError):
+            return OpenCodePrewarmResponse(warm=False)
+        return OpenCodePrewarmResponse(warm=warm)
+
+
+def _register_models(router: Any, ctx: _ConfigCtx) -> None:
+    custom_models_state = ctx.custom_models
 
     @router.get("/api/providers", response_model=ProvidersResponse)
     def api_list_providers() -> dict[str, Any]:
@@ -193,10 +235,10 @@ def _register_models(router: Any, ctx: _ConfigCtx) -> None:
                 # at least appears (the user can edit the entry to
                 # add a real model id).
                 variants = [entry_id]
-            context_window = _entry_context_window(e, variants)
-            enable_1m_context = _entry_1m_enabled(e, variants)
 
             for variant in variants:
+                context_window = _entry_context_window(e, [variant])
+                enable_1m_context = _entry_1m_enabled(e, [variant])
                 # Show the concrete variant name only — no entry-id
                 # prefix, since the variant id is already unique. The
                 # entry id is still surfaced via ``entry_id`` for
@@ -254,22 +296,4 @@ def _register_models(router: Any, ctx: _ConfigCtx) -> None:
                             ),
                         }
                     )
-        # Echo Mix — built-in mixture-of-agents virtual model. Selecting
-        # it routes /v1/chat/completions through proposers + aggregator
-        # (see openai_gateway/mix.py). Listed first as the echo-native
-        # flagship; degrades to a single model if no proposer pool is set.
-        from runtime.sensing.gateway.openai_gateway.mix import MIX_MODEL_ID
-
-        mix_presets = [
-            {
-                "id": MIX_MODEL_ID,
-                "name": MIX_MODEL_ID,
-                "display_name": "mix",
-                "provider": "echo",
-                "supports_thinking": True,
-                "supports_vision": False,
-                "supports_tool_use": True,
-                "reasoning_efforts": None,
-            },
-        ]
-        return {"models": mix_presets + custom}
+        return {"models": custom}

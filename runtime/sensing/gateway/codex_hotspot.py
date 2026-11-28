@@ -41,6 +41,52 @@ def _has_file_reference(item: dict[str, object]) -> bool:
     return any(isinstance(part, dict) and part.get("file_id") for part in content)
 
 
+def _opencode_role(root: Path, store: HotspotStore, member: str):
+    from runtime.execution.opencode_hotspot import OpenCodeRemoteConfig, stream_opencode
+
+    # Read per turn: the owner who opened the role answers with their Zen key.
+    cfg = OpenCodeRemoteConfig(
+        root / "members" / member, owner_scope=lambda: store.owner_scope(member)
+    )
+    return cfg, stream_opencode
+
+
+def _record_owner(store: HotspotStore, member: str, owner: object, *, revoke=True) -> None:
+    try:
+        store.set_owner(member, owner)
+    except ValueError:
+        if revoke:
+            store.revoke(member)
+        raise HTTPException(400, "邀请参数无效") from None
+
+
+def _mount_owner_admin(app: FastAPI, store: HotspotStore) -> None:
+    @app.put("/admin/members/{member}/owner")
+    async def set_owner(member: str, request: Request):
+        # A role opened before roles recorded their owner gets one here.
+        _record_owner(store, member, await bounded_body(request), revoke=False)
+        return {"ok": True}
+
+
+def _model_list_payload(result: object) -> dict[str, object]:
+    """Shape the Codex model list into the OpenAI ``/v1/models`` envelope.
+
+    The app-server payload is untyped JSON, so only a dict carrying a list under
+    ``data`` can be shaped, and only dict entries with a ``model`` key count.
+    Anything else yields an empty list instead of a TypeError deep in the route.
+    """
+    data = result.get("data") if isinstance(result, dict) else None
+    rows = data if isinstance(data, list) else []
+    return {
+        "object": "list",
+        "data": [
+            {"id": m["model"], "object": "model", "owned_by": "openai"}
+            for m in rows
+            if isinstance(m, dict) and m.get("model")
+        ],
+    }
+
+
 def create_hotspot(
     root: Path = ROOT,
     source_home: Path | None = None,
@@ -82,10 +128,7 @@ def create_hotspot(
             runner = task_runner
             cfg: RoleBridgeConfig = CodexRemoteConfig(root / "members" / member, auth.home, auth)
             if engine == "opencode":
-                from runtime.execution.opencode_hotspot import OpenCodeRemoteConfig, stream_opencode
-
-                cfg = OpenCodeRemoteConfig(root / "members" / member)
-                runner = stream_opencode
+                cfg, runner = _opencode_role(root, store, member)
 
             class AuditedExecutor(WorkBuddyExecutor):
                 async def _run(self, prompt, key, task, updater):
@@ -212,6 +255,7 @@ def create_hotspot(
         except (TypeError, ValueError):
             raise HTTPException(400, "邀请参数无效") from None
         store.set_task_engine(member["id"], engine)
+        _record_owner(store, member["id"], body.get("owner"))
         ensure_role(member["id"])
         return {
             "task_engine": engine,
@@ -219,6 +263,8 @@ def create_hotspot(
             "task_url": f"http://127.0.0.1:{port}/members/{member['id']}",
             "base_url": f"http://127.0.0.1:{port}/v1",
         }
+
+    _mount_owner_admin(app, store)
 
     @app.delete("/admin/members/{member}")
     def revoke(member: str):
@@ -239,14 +285,7 @@ def create_hotspot(
                 )
             ) as client:
                 result = await client.list_models()
-            return {
-                "object": "list",
-                "data": [
-                    {"id": m["model"], "object": "model", "owned_by": "openai"}
-                    for m in result.get("data", [])
-                    if m.get("model")
-                ],
-            }
+            return _model_list_payload(result)
         except Exception:
             raise HTTPException(502, "无法读取本机 Codex 模型列表") from None
 
@@ -399,7 +438,7 @@ def create_hotspot(
         while True:
             await asyncio.sleep(0.25)
             for member, task in list(active):
-                if not store.active(member):
+                if task is not None and not store.active(member):
                     task.cancel()
             for member, (_, executor) in list(roles.items()):
                 if not store.active(member):
@@ -417,7 +456,8 @@ def create_hotspot(
         with contextlib.suppress(asyncio.CancelledError):
             await app.state.watch
         for _, task in list(active):
-            task.cancel()
+            if task is not None:
+                task.cancel()
         for subapp, executor in roles.values():
             for task in list(executor.running.values()):
                 task.cancel()

@@ -8,7 +8,7 @@
 
 import {
   ChevronDownIcon,
-  CodeIcon,
+  LayersIcon,
   LoaderIcon,
   LockIcon,
   PaletteIcon,
@@ -24,9 +24,9 @@ import {
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 
-import { authHeaders } from "@/core/auth/api";
-import { getBackendBaseURL } from "@/core/config";
+import { apiGet } from "@/core/api/request";
 import { useI18n } from "@/core/i18n/hooks";
+import { composerActionsCopy } from "@/core/i18n/locales/composer-actions";
 import { swallow } from "@/core/utils/log";
 import { cn } from "@/lib/utils";
 
@@ -83,7 +83,7 @@ type PanelRect = {
 
 type ModeOption = {
   name: AgentModeName;
-  icon: typeof CodeIcon;
+  icon: typeof LayersIcon;
   tone: string;
   activeTone: string;
   ring: string;
@@ -106,17 +106,16 @@ function canonicalUserMode(mode: AgentModeName): AgentModeName {
 }
 
 async function fetchDetection(workspacePath: string): Promise<DetectResponse> {
-  const url = `${getBackendBaseURL()}/api/agent-modes/detect?workspace_path=${encodeURIComponent(workspacePath)}`;
-  const res = await fetch(url, { headers: authHeaders() });
-  if (!res.ok) throw new Error(`Detection failed: ${res.status}`);
-  return res.json();
+  return apiGet("/api/agent-modes/detect", {
+    query: { workspace_path: workspacePath },
+    errorMessage: (f) => `Detection failed: ${f.status}`,
+  }) as Promise<DetectResponse>;
 }
 
 async function fetchModes(): Promise<ModeInfo[]> {
-  const url = `${getBackendBaseURL()}/api/agent-modes`;
-  const res = await fetch(url, { headers: authHeaders() });
-  if (!res.ok) throw new Error(`Modes fetch failed: ${res.status}`);
-  const data = (await res.json()) as { modes: ModeInfo[] };
+  const data = await apiGet("/api/agent-modes", {
+    errorMessage: (f) => `Modes fetch failed: ${f.status}`,
+  });
   return data.modes;
 }
 
@@ -198,7 +197,7 @@ export function ModeSelector({
   onManualOverrideChange,
   className,
 }: ModeSelectorProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [detection, setDetection] = useState<DetectResponse | null>(null);
   const [detecting, setDetecting] = useState(false);
   const [switching, setSwitching] = useState(false);
@@ -226,7 +225,7 @@ export function ModeSelector({
     (option) => option.name === visibleMode,
   ) ?? {
     name: "develop",
-    icon: CodeIcon,
+    icon: LayersIcon,
     tone: "bg-muted text-foreground hover:bg-muted/80",
     activeTone: "bg-core/10 text-foreground ring-1 ring-core/30",
     ring: "ring-core/30",
@@ -383,12 +382,13 @@ export function ModeSelector({
         setManualOverride(previousManualOverride);
         onManualOverrideChange?.(previousManualOverride);
         onModeChange(previousMode);
-        toast.error("切换模式失败，已还原");
+        toast.error(composerActionsCopy(locale).modeSwitchFailed);
       } finally {
         setSwitching(false);
       }
     },
     [
+      locale,
       mode,
       onManualOverrideChange,
       onModeChange,
@@ -516,16 +516,12 @@ export function ModeSelector({
         <ActiveIcon className={cn("size-3.5", busy && "animate-spin")} />
         <span className="max-w-[72px] truncate">{activeLabel}</span>
         {!chromeless && detection && isManualOverride && (
-          <span className="text-ui opacity-50">
+          <span className="text-ui text-muted-foreground">
             {t.modes.manualOverrideShort}
           </span>
         )}
-        {codeModeUnlocked ? (
-          <span
-            className="size-1.5 rounded-full bg-core transition-all duration-base"
-            aria-hidden="true"
-          />
-        ) : (
+        {/* Only the exception is marked: a read-only workspace shows a lock. */}
+        {codeModeUnlocked ? null : (
           <span
             className="inline-flex shrink-0 text-warning"
             title={readOnlyHint}
@@ -591,7 +587,7 @@ export function ModeSelector({
                             {labelOverrides?.[option.name]?.trim() ||
                               option.label}
                           </span>
-                          <span className="truncate text-ui opacity-70">
+                          <span className="truncate text-ui text-muted-foreground">
                             {option.desc}
                           </span>
                         </div>
@@ -773,7 +769,7 @@ function getModeOptions(t: ReturnType<typeof useI18n>["t"]): ModeOption[] {
   return [
     {
       name: "develop",
-      icon: CodeIcon,
+      icon: LayersIcon,
       tone: "bg-muted text-foreground hover:bg-muted/80",
       activeTone: "bg-core/10 text-foreground ring-1 ring-core/30",
       ring: "ring-core/30",

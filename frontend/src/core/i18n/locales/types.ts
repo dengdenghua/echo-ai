@@ -30,8 +30,10 @@ export interface Translations {
     notAvailableInDemoMode: string;
     loading: string;
     error: string;
+    skipToMainContent: string;
     copy: string;
     copied: string;
+    tableContents: string;
     version: string;
     lastUpdated: string;
     code: string;
@@ -1702,6 +1704,8 @@ export interface Translations {
     humanSave: string;
     humanCancel: string;
     humanSaved: string;
+    humanSaving: string;
+    humanSaveUnconfirmed: string;
     humanUndo: string;
     humanRestored: string;
     humanConflict: string;
@@ -1776,6 +1780,7 @@ export interface Translations {
     navIntelligence: string;
     navAssistant: string;
     navPaperTrading: string;
+    navSecurities: string;
     navPaperTradingDesc: string;
     navCommunity: string;
     navMcp: string;
@@ -3506,12 +3511,7 @@ export interface Translations {
       deleteFailed: string;
       systemDefault: string;
       setAsDefault: string;
-      noOfficialModels: string;
-      gatewayHosted: string;
       accountNotLinked: string;
-      gatewayNotEnabled: string;
-      officialModels: string;
-      officialModelsHint: string;
       modelCount: (count: number) => string;
       modelList: {
         label: string;
@@ -3565,19 +3565,6 @@ export interface Translations {
         tencent: string;
         volcengine: string;
       };
-    };
-    echoMix: {
-      title: string;
-      description: string;
-      proposersLabel: string;
-      noCandidates: string;
-      aggregatorLabel: string;
-      aggregatorDefault: string;
-      nLabel: string;
-      saveButton: string;
-      saveSuccess: string;
-      saveFailed: (status: number) => string;
-      saveFailedFallback: string;
     };
     dialog: {
       dragToResize: string;
@@ -6013,24 +6000,12 @@ export interface Translations {
   // Model Picker
   modelPicker: {
     selectModel: string;
-    tabOfficial: string;
     tabCustom: string;
     addModel: string;
     noCustomModels: string;
     openCodeZenEmpty: string;
     openCodeGoEmpty: string;
-    officialEmpty: string;
     connectOpenCode: string;
-    officialDisabled: string;
-    loginRequired: string;
-    enabling: string;
-    clickToEnable: string;
-    recommended: string;
-    bindAccountFirst: string;
-    bindAccountDesc: string;
-    modelEnabled: (name: string) => string;
-    enableFailed: string;
-    enableFailedWithMessage: (msg: string) => string;
     autoModelLabel: string;
     autoModelDescription: string;
     /** Compact badge for the picker row (e.g. "智能" / "Smart"). */
@@ -6049,6 +6024,8 @@ export interface Translations {
     localAccountDescription: string;
     localPrivacyDescription: string;
     privacyUnavailable: string;
+    autoLoginTitle: string;
+    autoLoginDescription: string;
     creditsBalance: string;
     octAccount: string;
     available: string;
@@ -6925,11 +6902,13 @@ export interface Translations {
     runReviewMetricTraj: (count: number) => string;
     runReviewMetricRecipes: (count: number) => string;
     // Regeneration panel
+    refresh: string;
     loading: string;
     errorPrefix: string;
     crossTenantAdminRequired: string;
     trajectoryTotal: string;
     failureCount: string;
+    strategyLabels: Record<string, string>;
     regenProducers: {
       skillForge: string;
       skillForgeHint: string;
@@ -8088,7 +8067,6 @@ export interface Translations {
     header: {
       workspaceTooltip: string;
       brand: string;
-      accountModels: string;
       desktopAssistant: string;
       desktopCount: (count: number) => string;
       market: string;

@@ -26,7 +26,7 @@ tier: "core"
 
 ## 规模
 
-- Python 模块：**1765** 个（runtime/）
-- TSX 组件：**793** 个（frontend/src）
-- 后端测试：**1292** 个
+- Python 模块：**1946** 个（runtime/）
+- TSX 组件：**1098** 个（frontend/src）
+- 后端测试：**1390** 个
 

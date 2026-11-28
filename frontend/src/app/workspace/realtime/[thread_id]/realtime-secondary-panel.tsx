@@ -1,10 +1,10 @@
-import { memo, type ComponentProps } from "react";
+import { lazy, memo, Suspense, useMemo, type ComponentProps } from "react";
 import { XIcon } from "lucide-react";
 
-import {
+import type {
   AgentWorkbenchPanel,
-  type AgentWorkbenchTabId,
-  type WorkbenchRosterSeat,
+  AgentWorkbenchTabId,
+  WorkbenchRosterSeat,
 } from "@/components/workspace/agent-workbench-panel";
 import type {
   AgentWorkbenchEventView,
@@ -13,10 +13,6 @@ import type {
   AgentWorkbenchProcessEventKind,
   AgentWorkbenchProcessEventSnapshot,
 } from "@/components/workspace/agent-workbench-events";
-import { AutomationSubscriptionPanel } from "@/components/workspace/automation/automation-subscription-panel";
-import { DeepResearchHistoryPanel } from "@/components/workspace/deep-research-history-panel";
-import { DeepResearchPanel } from "@/components/workspace/deep-research-panel";
-import { TeachRepeatPanel } from "@/components/workspace/teach-repeat-panel";
 import type { Agent } from "@/core/agents";
 import type { ResearchJob } from "@/core/research/api";
 
@@ -26,7 +22,14 @@ import type {
   RealtimeTranslations,
   StateSetter,
 } from "./realtime-page-types";
-import type { ConversationUserInput } from "./realtime-turn-utils";
+import {
+  type ConversationUserInput,
+  messagesSinceLastHuman,
+} from "./realtime-turn-utils";
+import { turnNeedsModel } from "./use-agent-run-state";
+import { groupMessages } from "@/core/messages/utils";
+import { partitionMessageGroupsIntoTurns } from "@/components/workspace/messages/message-list-turns";
+import { deriveSubagentsFromMessages } from "@/components/workspace/messages/inline-subagent-cards";
 
 /*
  * Surfaces of the single right-hand panel. The page picks one of them in
@@ -35,77 +38,122 @@ import type { ConversationUserInput } from "./realtime-turn-utils";
  * their inputs change while a turn streams.
  */
 
-export const RealtimeTeachRepeatSurface = memo(function RealtimeTeachRepeatSurface({
-  t,
-  threadId,
-  setShowTeachRepeatPanel,
-}: {
-  t: RealtimeTranslations;
-  threadId: string;
-  setShowTeachRepeatPanel: StateSetter<boolean>;
-}) {
+const LazyAgentWorkbenchPanel = lazy(() =>
+  import("@/components/workspace/agent-workbench-panel").then((m) => ({
+    default: m.AgentWorkbenchPanel,
+  })),
+);
+const LazyAutomationSubscriptionPanel = lazy(() =>
+  import("@/components/workspace/automation/automation-subscription-panel").then(
+    (m) => ({ default: m.AutomationSubscriptionPanel }),
+  ),
+);
+const LazyDeepResearchHistoryPanel = lazy(() =>
+  import("@/components/workspace/deep-research-history-panel").then((m) => ({
+    default: m.DeepResearchHistoryPanel,
+  })),
+);
+const LazyDeepResearchPanel = lazy(() =>
+  import("@/components/workspace/deep-research-panel").then((m) => ({
+    default: m.DeepResearchPanel,
+  })),
+);
+const LazyTeachRepeatPanel = lazy(() =>
+  import("@/components/workspace/teach-repeat-panel").then((m) => ({
+    default: m.TeachRepeatPanel,
+  })),
+);
+
+function SecondaryPanelLoadingFallback() {
   return (
-    <div className="flex size-full min-h-0 flex-col overflow-hidden">
-      <div className="flex h-11 shrink-0 items-center justify-between border-b border-border-default px-3">
-        <span className="text-sm font-semibold">
-          {t.teachRepeat.title}
-        </span>
-        <button
-          type="button"
-          onClick={() => setShowTeachRepeatPanel(false)}
-          className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-          aria-label={t.common.close}
-        >
-          <XIcon className="size-3.5" />
-        </button>
+    <div
+      className="flex size-full min-h-0 items-center justify-center p-4 text-xs text-muted-foreground"
+      aria-busy="true"
+    />
+  );
+}
+
+export const RealtimeTeachRepeatSurface = memo(
+  function RealtimeTeachRepeatSurface({
+    t,
+    threadId,
+    setShowTeachRepeatPanel,
+  }: {
+    t: RealtimeTranslations;
+    threadId: string;
+    setShowTeachRepeatPanel: StateSetter<boolean>;
+  }) {
+    return (
+      <div className="flex size-full min-h-0 flex-col overflow-hidden">
+        <div className="flex h-11 shrink-0 items-center justify-between border-b border-border-default px-3">
+          <span className="text-sm font-semibold">{t.teachRepeat.title}</span>
+          <button
+            type="button"
+            onClick={() => setShowTeachRepeatPanel(false)}
+            className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+            aria-label={t.common.close}
+          >
+            <XIcon className="size-3.5" />
+          </button>
+        </div>
+        <Suspense fallback={<SecondaryPanelLoadingFallback />}>
+          <LazyTeachRepeatPanel
+            threadId={threadId}
+            className="min-h-0 flex-1 overflow-auto"
+          />
+        </Suspense>
       </div>
-      <TeachRepeatPanel
-        threadId={threadId}
-        className="min-h-0 flex-1 overflow-auto"
-      />
-    </div>
-  );
-});
+    );
+  },
+);
 
-export const RealtimeAutomationSurface = memo(function RealtimeAutomationSurface({
-  setShowAutomationPanel,
-}: {
-  setShowAutomationPanel: StateSetter<boolean>;
-}) {
-  return (
-    <AutomationSubscriptionPanel
-      className="size-full"
-      onClose={() => setShowAutomationPanel(false)}
-    />
-  );
-});
+export const RealtimeAutomationSurface = memo(
+  function RealtimeAutomationSurface({
+    setShowAutomationPanel,
+  }: {
+    setShowAutomationPanel: StateSetter<boolean>;
+  }) {
+    return (
+      <Suspense fallback={<SecondaryPanelLoadingFallback />}>
+        <LazyAutomationSubscriptionPanel
+          className="size-full"
+          onClose={() => setShowAutomationPanel(false)}
+        />
+      </Suspense>
+    );
+  },
+);
 
-export const RealtimeResearchHistorySurface = memo(function RealtimeResearchHistorySurface({
-  activeJobId,
-  setResearchJob,
-  setResearchError,
-  setShowResearch,
-  setShowResearchHistory,
-}: {
-  activeJobId: string | undefined;
-  setResearchJob: (job: ResearchJob | null) => void;
-  setResearchError: (error: string | null) => void;
-  setShowResearch: (visible: boolean) => void;
-  setShowResearchHistory: StateSetter<boolean>;
-}) {
-  return (
-    <DeepResearchHistoryPanel
-      activeJobId={activeJobId}
-      onSelect={(job) => {
-        setResearchJob(job);
-        setResearchError(null);
-        setShowResearch(true);
-        setShowResearchHistory(false);
-      }}
-      onClose={() => setShowResearchHistory(false)}
-    />
-  );
-});
+export const RealtimeResearchHistorySurface = memo(
+  function RealtimeResearchHistorySurface({
+    activeJobId,
+    setResearchJob,
+    setResearchError,
+    setShowResearch,
+    setShowResearchHistory,
+  }: {
+    activeJobId: string | undefined;
+    setResearchJob: (job: ResearchJob | null) => void;
+    setResearchError: (error: string | null) => void;
+    setShowResearch: (visible: boolean) => void;
+    setShowResearchHistory: StateSetter<boolean>;
+  }) {
+    return (
+      <Suspense fallback={<SecondaryPanelLoadingFallback />}>
+        <LazyDeepResearchHistoryPanel
+          activeJobId={activeJobId}
+          onSelect={(job) => {
+            setResearchJob(job);
+            setResearchError(null);
+            setShowResearch(true);
+            setShowResearchHistory(false);
+          }}
+          onClose={() => setShowResearchHistory(false)}
+        />
+      </Suspense>
+    );
+  },
+);
 
 export const RealtimeResearchSurface = memo(function RealtimeResearchSurface({
   researchJob,
@@ -119,43 +167,45 @@ export const RealtimeResearchSurface = memo(function RealtimeResearchSurface({
   setShowResearch: (visible: boolean) => void;
 }) {
   return (
-    <DeepResearchPanel
-      job={researchJob}
-      loading={researchLoading}
-      error={researchError}
-      onClose={() => setShowResearch(false)}
-    />
+    <Suspense fallback={<SecondaryPanelLoadingFallback />}>
+      <LazyDeepResearchPanel
+        job={researchJob}
+        loading={researchLoading}
+        error={researchError}
+        onClose={() => setShowResearch(false)}
+      />
+    </Suspense>
   );
 });
 
-export const RealtimeResearchErrorSurface = memo(function RealtimeResearchErrorSurface({
-  t,
-  researchError,
-  setShowResearch,
-}: {
-  t: RealtimeTranslations;
-  researchError: string;
-  setShowResearch: (visible: boolean) => void;
-}) {
-  return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <div className="flex items-center justify-between border-b border-border-default px-3 py-2">
-        <span className="text-sm font-medium">Agent</span>
-        <button
-          type="button"
-          onClick={() => setShowResearch(false)}
-          className="rounded-lg p-1 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
-          aria-label={t.common.close}
-        >
-          <XIcon className="size-3.5" />
-        </button>
+export const RealtimeResearchErrorSurface = memo(
+  function RealtimeResearchErrorSurface({
+    t,
+    researchError,
+    setShowResearch,
+  }: {
+    t: RealtimeTranslations;
+    researchError: string;
+    setShowResearch: (visible: boolean) => void;
+  }) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div className="flex items-center justify-between border-b border-border-default px-3 py-2">
+          <span className="text-sm font-medium">Agent</span>
+          <button
+            type="button"
+            onClick={() => setShowResearch(false)}
+            className="rounded-lg p-1 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+            aria-label={t.common.close}
+          >
+            <XIcon className="size-3.5" />
+          </button>
+        </div>
+        <div className="p-3 text-xs text-destructive">{researchError}</div>
       </div>
-      <div className="p-3 text-xs text-destructive">
-        {researchError}
-      </div>
-    </div>
-  );
-});
+    );
+  },
+);
 
 type WorkbenchPanelProps = ComponentProps<typeof AgentWorkbenchPanel>;
 
@@ -197,7 +247,7 @@ export interface RealtimeWorkbenchSurfaceProps {
   isGroupConversation: boolean;
   collaborationTeamName: string;
   headerThreadTitle: string | undefined;
-  handleRetryTask: (prompt: string) => void;
+  onProjectCommand: (prompt: string) => void;
   canManageHumanInvites: boolean;
   handleOpenHumanInvite: () => Promise<void>;
   closeAgentWorkbenchPanel: () => void;
@@ -244,18 +294,49 @@ export function RealtimeWorkbenchSurface({
   isGroupConversation,
   collaborationTeamName,
   headerThreadTitle,
-  handleRetryTask,
+  onProjectCommand,
   canManageHumanInvites,
   handleOpenHumanInvite,
   closeAgentWorkbenchPanel,
   selectAgentWorkbenchTab,
   openWorkbenchArtifact,
 }: RealtimeWorkbenchSurfaceProps) {
+  // 主电脑 waits for a model instead of failing (see useAgentRunState).
+  const runNeedsSetup = useMemo(
+    () =>
+      turnNeedsModel(
+        messagesSinceLastHuman(thread.messages),
+        thread.error,
+        thread.isLoading,
+      ),
+    [thread.error, thread.isLoading, thread.messages],
+  );
+  const focusedReceipt = useMemo(() => {
+    if (!focusedWorkbenchAgentSnapshot || focusedWorkbenchTurnIndex === null)
+      return focusedWorkbenchAgentSnapshot;
+    const groups = groupMessages(thread.messages, (group) => group);
+    const turn =
+      partitionMessageGroupsIntoTurns(groups)[focusedWorkbenchTurnIndex];
+    const messages =
+      turn?.groupIndexes.flatMap((index) => groups[index]?.messages ?? []) ??
+      [];
+    const current = deriveSubagentsFromMessages(messages).find(
+      (agent) => agent.id === focusedWorkbenchAgentSnapshot.id,
+    );
+    return current
+      ? { ...focusedWorkbenchAgentSnapshot, ...current }
+      : focusedWorkbenchAgentSnapshot;
+  }, [
+    thread.messages,
+    focusedWorkbenchTurnIndex,
+    focusedWorkbenchAgentSnapshot,
+  ]);
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <div className="flex min-h-0 flex-1">
-        <AgentWorkbenchPanel
-          hideMainOverview
+        <Suspense fallback={<SecondaryPanelLoadingFallback />}>
+          <LazyAgentWorkbenchPanel
+            hideMainOverview
           activeTab={agentWorkbenchTab}
           personaId={effectiveAgentId}
           events={workbenchDisplayEvents}
@@ -264,18 +345,15 @@ export function RealtimeWorkbenchSurface({
             focusedWorkbenchTurnIndex === null
               ? lastTurnUserInput
               : {
-                  text:
-                    focusedWorkbenchAgentSnapshot?.task ?? "",
+                  text: focusedWorkbenchAgentSnapshot?.task ?? "",
                   uploadedFiles: [],
                   attachments: [],
                 }
           }
-          groundingSources={
-            thread.values.latest_grounding ?? []
-          }
+          groundingSources={thread.values.latest_grounding ?? []}
           focusedAgentId={focusedWorkbenchAgentId}
           focusedAgentView={focusedWorkbenchAgentView}
-          focusedAgentSnapshot={focusedWorkbenchAgentSnapshot}
+          focusedAgentSnapshot={focusedReceipt}
           focusedAgentNonce={focusedWorkbenchAgentNonce}
           focusedEventId={focusedWorkbenchEventId}
           focusedEventKind={focusedWorkbenchEventKind}
@@ -286,24 +364,25 @@ export function RealtimeWorkbenchSurface({
           hasAnswer={
             focusedWorkbenchTurnIndex === null
               ? hasCompletedAgentOutput
-              : true
+              : focusedReceipt?.status === "done"
           }
           isLoading={
             focusedWorkbenchTurnIndex === null
               ? thread.isLoading
-              : false
+              : thread.isLoading && focusedReceipt?.status === "running"
           }
           runSettled={
             focusedWorkbenchTurnIndex === null
               ? agentRunSettled
-              : true
+              : focusedReceipt?.status === "done" ||
+                focusedReceipt?.status === "error"
           }
           runFailed={
             focusedWorkbenchTurnIndex === null
               ? agentRunFailed
-              : focusedWorkbenchAgentSnapshot?.status ===
-                "error"
+              : focusedWorkbenchAgentSnapshot?.status === "error"
           }
+          runNeedsSetup={focusedWorkbenchTurnIndex === null && runNeedsSetup}
           runInterrupted={agentRunInterrupted}
           runBlocked={agentRunBlocked}
           paused={hasPausedOrPendingBackgroundTask}
@@ -312,8 +391,7 @@ export function RealtimeWorkbenchSurface({
           browserPreviewBlocks={previewBlocks}
           resultPreviewUrl={resultPreviewUrl}
           mainAgentName={
-            perspectiveDisplayAgent?.display_name ||
-            mainPerspectiveAgentId
+            perspectiveDisplayAgent?.display_name || mainPerspectiveAgentId
           }
           contextTokens={contextTokens}
           maxContextTokens={maxContextTokens}
@@ -323,20 +401,17 @@ export function RealtimeWorkbenchSurface({
           showMachineScopeRail={false}
           showMachineRosterRail={false}
           showDeliveryRecovery={isGroupConversation}
-          groupTitle={
-            isGroupConversation ? collaborationTeamName : null
-          }
+          groupTitle={isGroupConversation ? collaborationTeamName : null}
           currentThreadTitle={headerThreadTitle || null}
-          onProjectCommand={handleRetryTask}
+          onProjectCommand={onProjectCommand}
           onInvitePeople={
-            canManageHumanInvites
-              ? handleOpenHumanInvite
-              : undefined
+            canManageHumanInvites ? handleOpenHumanInvite : undefined
           }
           onClose={closeAgentWorkbenchPanel}
-          onSelectTab={selectAgentWorkbenchTab}
-          onOpenArtifact={openWorkbenchArtifact}
-        />
+            onSelectTab={selectAgentWorkbenchTab}
+            onOpenArtifact={openWorkbenchArtifact}
+          />
+        </Suspense>
       </div>
     </div>
   );

@@ -43,9 +43,13 @@ export function OpenCodeConnections({
   return (
     <div className="space-y-3">
       <p className="text-xs leading-5 text-muted-foreground">
-        Zen 免费模型无需 Key；付费模型与 Go
-        在这里管理连接。使用哪个模型，在对话输入框选择。
+        Zen 有免费模型，需要填入 OpenCode API Key；Go
+        需要有效套餐。使用哪个模型，在对话输入框选择。
       </p>
+      <a className="inline-flex text-xs text-muted-foreground underline underline-offset-4"
+        href="https://opencode.ai/auth" target="_blank" rel="noopener noreferrer">
+        查看 Zen 余额与 Go 剩余用量 ↗
+      </a>
       {query.isPending ? (
         <p role="status" className="text-xs">
           正在读取连接…
@@ -81,7 +85,7 @@ export function OpenCodeConnections({
                 {cap.connected
                   ? "已连接"
                   : cap.id === "opencode-zen"
-                    ? "免费模式可免 Key 连接"
+                    ? "免费模型，需要 API Key"
                     : "需要有效 Go 套餐"}
               </div>
             </div>

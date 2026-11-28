@@ -12,7 +12,7 @@
    "name": "academic-paper-expert",
    "version": "1.0.0",
    "author": "echo-ai",
-   "description": "|",
+   "description": "学术论文写作专家。精通社科/理工科论文结构、APA/GB-T7714引用规范、学术表达范式。 提供论文结构设计、文献综述、摘要撰写、学术语言润色等全流程指导。 当用户提到「写论文」「学术写作」「文献综述」「论文润色」「摘要」时触发。",
    "tags": [
     "echo"
    ],
@@ -210,7 +210,7 @@
    "name": "business-copy-expert",
    "version": "2.0.0",
    "author": "echo-ai",
-   "description": "|",
+   "description": "商业与营销文案写作专家，覆盖品牌故事、产品卖点、活动推广与转化文案的结构化起草与润色。",
    "tags": [
     "echo"
    ],
@@ -343,7 +343,7 @@
    "name": "content-writing",
    "version": "0.1.0",
    "author": "echo-ai",
-   "description": "|",
+   "description": "通用内容创作技能，支持长文、专栏、公众号与资讯稿件的选题拆解、大纲设计与成稿润色。",
    "tags": [
     "echo"
    ],
@@ -1050,7 +1050,7 @@
    "name": "cro-optimization",
    "version": "0.1.0",
    "author": "echo-ai",
-   "description": "|",
+   "description": "转化率优化（CRO）诊断与方案技能，分析落地页、漏斗流失点、表单与 CTA，输出可验证的 A/B 实验建议。",
    "tags": [
     "echo"
    ],
@@ -1149,7 +1149,7 @@
    "name": "deep-research",
    "version": "0.1.0",
    "author": "echo-ai",
-   "description": ">",
+   "description": "Utilizes a suite of tools to facilitate exhaustive, evidence-based deep research and long-form report engineering. Enforces a minimum 10-iteration search cycle, recursive reflection, and the production of structured reports exceeding 10,000 words with mandatory IPython visualizations and specific paragraph logic.",
    "tags": [
     "echo"
    ],
@@ -1160,7 +1160,7 @@
    "name": "deep-research-swarm",
    "version": "0.1.0",
    "author": "echo-ai",
-   "description": ">",
+   "description": "多智能体并行深度研究工作流，拆解子议题并发检索与交叉核验，汇总带引用的结构化长篇研究报告。",
    "tags": [
     "echo"
    ],
@@ -1271,7 +1271,7 @@
    "name": "fullstack-dev",
    "version": "1.0.0",
    "author": "echo-ai",
-   "description": "|",
+   "description": "全栈 Web 应用开发技能，覆盖前端页面、后端接口、数据建模、鉴权与联调验证的端到端交付。",
    "tags": [
     "echo",
     "full-stack"
@@ -1569,7 +1569,7 @@
    "name": "paper-writing",
    "version": "0.1.0",
    "author": "echo-ai",
-   "description": ">",
+   "description": "End-to-end academic paper creation — outline design, structured content writing, review, and assembly. Covers survey papers, empirical research, technical papers, case studies, literature reviews, and any formal academic writing requiring methodology sections, contribution positioning, and rigorous citation. Outputs are delivered in Markdown (`.md`) format. Do NOT use for: industry reports, consulting deliverables, policy briefs (use report-writing).",
    "tags": [
     "echo"
    ],
@@ -1613,7 +1613,7 @@
    "name": "poetry-prose-expert",
    "version": "1.0.0",
    "author": "echo-ai",
-   "description": "|",
+   "description": "诗词散文与文学写作专家，支持古体诗词格律、现代诗与散文随笔的意象构思、语言雕琢与风格仿写。",
    "tags": [
     "echo"
    ],
@@ -1691,7 +1691,7 @@
    "name": "report-writing",
    "version": "0.1.0",
    "author": "echo-ai",
-   "description": ">",
+   "description": "结构化报告撰写技能，支持调研报告、行业分析、项目总结与管理汇报的框架搭建、论据组织与成稿输出。",
    "tags": [
     "echo"
    ],
@@ -1735,7 +1735,7 @@
    "name": "science-writing-expert",
    "version": "1.0.0",
    "author": "echo-ai",
-   "description": "|",
+   "description": "科普写作专家，将复杂科技与学术概念转化为准确、易懂、结构清晰的大众科普文章与解读稿。",
    "tags": [
     "echo"
    ],
@@ -1889,7 +1889,7 @@
    "name": "tech-blog-expert",
    "version": "2.0.0",
    "author": "echo-ai",
-   "description": "|",
+   "description": "技术博客与工程文章写作专家，覆盖架构解析、实践复盘、源码导读与教程类技术文章的组织与打磨。",
    "tags": [
     "echo"
    ],
@@ -1944,7 +1944,7 @@
    "name": "vibecoding-general-swarm",
    "version": "0.1.0",
    "author": "echo-ai",
-   "description": ">",
+   "description": "多智能体协同编程工作流，按架构、实现、测试与评审分工并行推进通用软件工程开发任务。",
    "tags": [
     "echo"
    ],
@@ -1955,7 +1955,7 @@
    "name": "vibecoding-webapp-swarm",
    "version": "0.1.0",
    "author": "echo-ai",
-   "description": ">",
+   "description": "多智能体 Web 应用协同开发工作流，并行完成前端交互、后端接口、样式打磨与端到端页面验证。",
    "tags": [
     "echo"
    ],
@@ -2021,7 +2021,7 @@
    "name": "work-report-expert",
    "version": "1.0.0",
    "author": "echo-ai",
-   "description": "|",
+   "description": "年终总结与汇报写作专家。精通工作总结、述职报告、项目汇报、竞聘演讲、周报月报等职场写作。 基于金字塔原理和STAR法则，帮助职场人写出结构清晰、数据有力、亮点突出的汇报材料。 当用户提到「年终总结」「述职报告」「工作汇报」「竞聘演讲」「周报」「月报」时触发。",
    "tags": [
     "echo"
    ],

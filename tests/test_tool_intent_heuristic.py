@@ -194,3 +194,80 @@ def test_empty_and_none_do_not_match() -> None:
 
 def test_whitespace_only_does_not_match() -> None:
     assert not looks_like_tool_intent("   \n\t  ")
+
+
+@pytest.mark.parametrize(
+    "goal",
+    [
+        "今天星期几",
+        "今天是几月几日？",
+        "明天是周几呀",
+        "请问今天几号",
+        "今年是哪一年",
+        "what's today's date",
+        "What day is it today?",
+        "今日は何曜日ですか",
+        "오늘 무슨 요일이에요",
+    ],
+)
+def test_calendar_questions_need_no_tools(goal: str) -> None:
+    # Every engine has today's date in its context.
+    assert looks_like_plain_chat(goal)
+    assert not looks_like_tool_intent(goal)
+
+
+@pytest.mark.parametrize(
+    "goal",
+    [
+        "现在几点",
+        "what time is it",
+        "今天星期几 帮我建个日历提醒",
+        "今天几号发工资",
+        "明天北京天气",
+    ],
+)
+def test_clock_and_calendar_tasks_are_not_calendar_questions(goal: str) -> None:
+    # No engine is given the time of day, and a task about a date is a task.
+    from runtime.sensing.gateway.realtime_turn_routing import _CALENDAR_QA_RE
+
+    assert not _CALENDAR_QA_RE.match(goal)
+
+
+@pytest.mark.parametrize(
+    "goal",
+    [
+        "你好吗",
+        "你好呀",
+        "您好啊",
+        "在吗",
+        "早",
+        "早安",
+        "晚安",
+        "好久不见",
+        "辛苦了",
+        "最近怎么样",
+        "你是谁",
+        "hi there",
+        "How are you?",
+        "good morning",
+        "嗨嗨",
+    ],
+)
+def test_greetings_need_no_tools(goal: str) -> None:
+    assert looks_like_plain_chat(goal)
+    assert not looks_like_tool_intent(goal)
+
+
+@pytest.mark.parametrize(
+    "goal",
+    [
+        "你好，帮我写个脚本",
+        "在吗？把 README 前 20 行发我",
+        "早上好，查一下今天的新闻",
+        "hi, open the browser",
+    ],
+)
+def test_a_greeting_followed_by_a_task_is_still_a_task(goal: str) -> None:
+    from runtime.sensing.gateway.realtime_turn_routing import _GREETING_RE
+
+    assert not _GREETING_RE.match(goal)

@@ -23,6 +23,9 @@ from pathlib import Path
 from typing import Any
 
 from runtime.platform.capabilities._capability_ids import _slug
+from runtime.platform.capabilities._connector_icons import (
+    _resolve_connector_icon_path,
+)
 from runtime.platform.capabilities._icon_metadata import (
     _CONNECTOR_BRAND_ALIASES as _CONNECTOR_BRAND_ALIASES,
 )
@@ -30,6 +33,10 @@ from runtime.platform.capabilities._icon_metadata import (
     _ICON_PRIORITY as _ICON_PRIORITY,
 )
 from runtime.platform.io import JsonMutation, mutate_json_file, read_json_file, read_snapshot
+from runtime.platform.plugins.codex_exclusions import (
+    is_superseded_codex_plugin,
+    normalize_capability_base_id,
+)
 from runtime.platform.process.paths import app_paths
 
 # ── 默认路径 ────────────────────────────────────────────────
@@ -111,7 +118,18 @@ class CapabilityRegistry:
     # ── 统一列表 ────────────────────────────────────────────
     def list(self) -> list[dict[str, Any]]:
         with read_snapshot():  # one read of each grant file and manifest per walk
-            return [*self._list_connectors(), *self._list_codex_plugins()]
+            connectors = self._list_connectors()
+            connector_bases = {
+                normalize_capability_base_id(item.get("provider_id") or item.get("id"))
+                for item in connectors
+            }
+            codex = [
+                item
+                for item in self._list_codex_plugins()
+                if normalize_capability_base_id(item.get("provider_id") or item.get("id"))
+                not in connector_bases
+            ]
+            return [*connectors, *codex]
 
     def get(self, cid: str) -> dict[str, Any] | None:
         for item in self.list():
@@ -376,64 +394,12 @@ class CapabilityRegistry:
         return sources
 
     def _connector_icon_path(self, item: dict[str, Any]) -> Path | None:
-        connector_id = _slug(str(item.get("id") or ""))
-
-        # The WorkBuddy connector fork already ships the vendors' original
-        # artwork. Keep that exact connector asset ahead of cross-source brand
-        # matching and the generated storefront placeholder icons.
-        for suffix in (".svg", ".png", ".webp", ".jpg", ".jpeg"):
-            original = self._workbuddy_icon_root / f"{connector_id}{suffix}"
-            if original.is_file():
-                return original
-
-        candidates: list[str] = []
-        alias = _CONNECTOR_BRAND_ALIASES.get(connector_id)
-        if alias:
-            candidates.append(alias)
-        for value in (
-            item.get("provider_id"),
-            connector_id,
-            item.get("source"),
-            item.get("name"),
-        ):
-            slug = _slug(str(value or ""))
-            if slug and slug not in candidates:
-                candidates.append(slug)
-        for suffix in ("-connector", "-mcp", "-api", "-token", "-ai"):
-            if connector_id.endswith(suffix):
-                stripped = connector_id[: -len(suffix)]
-                if stripped and stripped not in candidates:
-                    candidates.append(stripped)
-
-        for candidate in candidates:
-            assets = self._native_icon_root / candidate / "assets"
-            if not assets.is_dir():
-                continue
-            # Compact vector marks are ideal in dense marketplace rows and
-            # avoid loading megabyte-sized app icons for a 32px thumbnail.
-            for pattern in ("*-small.svg", "*icon*.svg"):
-                match = next(iter(sorted(assets.glob(pattern))), None)
-                if match is not None and match.is_file():
-                    return match
-            for filename in _ICON_PRIORITY:
-                path = assets / filename
-                if path.is_file():
-                    return path
-            for pattern in ("*icon*.png", "*.svg", "*.png"):
-                match = next(iter(sorted(assets.glob(pattern))), None)
-                if (
-                    match is not None
-                    and match.is_file()
-                    and "dark" not in match.name
-                    and "screenshot" not in match.name
-                ):
-                    return match
-
-        for filename in (f"wb_{connector_id}.svg", f"wb_{connector_id}.png"):
-            fallback = self._storefront_icon_root / filename
-            if fallback.is_file():
-                return fallback
-        return None
+        return _resolve_connector_icon_path(
+            item,
+            workbuddy_icon_root=self._workbuddy_icon_root,
+            native_icon_root=self._native_icon_root,
+            storefront_icon_root=self._storefront_icon_root,
+        )
 
     def icon_path(self, cid: str) -> Path | None:
         """Return a trusted local brand asset for a capability."""
@@ -459,7 +425,7 @@ class CapabilityRegistry:
         seen: set[str] = set()
         for manifest, root in scanned:
             pid = str(manifest.get("name") or root.name)
-            if pid in seen:
+            if pid in seen or is_superseded_codex_plugin(pid):
                 continue
             seen.add(pid)
             skills_dir = self._plugin_skills_dir(root, manifest)
@@ -537,7 +503,7 @@ class CapabilityRegistry:
                 row["enabled"] = bool(st.get("enabled")) and bool(projection["permission_active"])
             out.append(row)
         for pid, cloud_item in cloud_by_plugin.items():
-            if pid in seen:
+            if pid in seen or is_superseded_codex_plugin(pid):
                 continue
             st = state.get(pid) or {}
             capabilities = cloud_item.get("capabilities") or []
@@ -623,6 +589,8 @@ class CapabilityRegistry:
             except (OSError, json.JSONDecodeError):  # noqa: BLE001
                 continue
             if not isinstance(manifest, dict) or not manifest.get("name"):
+                continue
+            if is_superseded_codex_plugin(manifest.get("name")):
                 continue
             out.append((manifest, manifest_path.parent.parent))  # 插件根目录
         return out

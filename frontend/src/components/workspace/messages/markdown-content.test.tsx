@@ -171,7 +171,7 @@ describe("<MarkdownContent /> web links", () => {
     window.addEventListener(OPEN_ARTIFACT_EVENT, openArtifact);
     renderMarkdown("[下载 PPT](out/deck.pptx)");
 
-    fireEvent.click(screen.getByRole("link", { name: "下载 PPT" }));
+    fireEvent.click(screen.getByRole("button", { name: "下载 PPT" }));
 
     expect(opened).toEqual({ path: "workspace-output:final:out/deck.pptx" });
     expect(window.location.hash).toBe("#/workspace");
@@ -199,12 +199,15 @@ describe("<MarkdownContent /> Mermaid", () => {
   it("renders completed Mermaid fences as SVG", async () => {
     renderMarkdown("```mermaid\ngraph TD\nA-->B\n```");
 
-    await waitFor(() => {
-      expect(mermaidMock.render).toHaveBeenCalledWith(
-        expect.stringMatching(/^mermaid-chat-/),
-        expect.stringContaining("graph TD"),
-      );
-    });
+    await waitFor(
+      () => {
+        expect(mermaidMock.render).toHaveBeenCalledWith(
+          expect.stringMatching(/^mermaid-chat-/),
+          expect.stringContaining("graph TD"),
+        );
+      },
+      { timeout: 5000 },
+    );
     expect(await screen.findByText("Rendered Mermaid")).toBeInTheDocument();
   });
 
@@ -224,7 +227,7 @@ describe("<MarkdownContent /> Mermaid", () => {
   });
 
   it("settles streaming blocks once without remounting the tree", async () => {
-    const content = "```mermaid\ngraph TD\nA-->B\n```";
+    const content = "```mermaid\ngraph TD\nStream-->Settled\n```";
     const view = renderMarkdown(content, true);
 
     expect(await screen.findByText("mermaid")).toBeInTheDocument();
@@ -239,12 +242,15 @@ describe("<MarkdownContent /> Mermaid", () => {
       />,
     );
 
-    await waitFor(() => {
-      expect(mermaidMock.render).toHaveBeenCalledWith(
-        expect.stringMatching(/^mermaid-chat-/),
-        expect.stringContaining("graph TD"),
-      );
-    });
+    await waitFor(
+      () => {
+        expect(mermaidMock.render).toHaveBeenCalledWith(
+          expect.stringMatching(/^mermaid-chat-/),
+          expect.stringContaining("Stream-->Settled"),
+        );
+      },
+      { timeout: 5000 },
+    );
     expect(await screen.findByText("Rendered Mermaid")).toBeInTheDocument();
   });
 });

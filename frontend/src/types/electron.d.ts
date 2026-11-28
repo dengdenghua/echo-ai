@@ -6,6 +6,7 @@
  * Implementation note.
  */
 
+import type { SecurityMarketData } from "@/app/workspace/securities/market-data";
 import type { DevicePreset } from "@/components/workspace/embedded-browser/browser-context";
 
 /** One back / forward history entry of a browser tab. */
@@ -113,11 +114,44 @@ export interface ExtensionSidePanelState {
   path: string;
 }
 
+export interface VoyagerAppRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface VoyagerAppStatus {
+  state: "absent" | "installed" | "running";
+  version?: string;
+  view?: "login" | "main" | "unknown";
+}
+
+export type VoyagerMarketTab = "intraday" | "candles";
+export type VoyagerMarketPage = "watchlist" | "stock" | "hkEquities";
+
 export interface EchoElectronAPI {
+  voyagerApp?: {
+    status(): Promise<VoyagerAppStatus>;
+    navigateMarketTab(tab: VoyagerMarketTab): Promise<VoyagerAppStatus & { tab: VoyagerMarketTab }>;
+    navigateMarketPage(page: VoyagerMarketPage): Promise<VoyagerAppStatus & { page: VoyagerMarketPage; changed: boolean }>;
+    install(): Promise<VoyagerAppStatus>;
+    open(rect: VoyagerAppRect): Promise<VoyagerAppStatus>;
+    resize(rect: VoyagerAppRect): Promise<VoyagerAppStatus>;
+    stop(): Promise<VoyagerAppStatus>;
+  };
+  hithinkMarket: {
+    status(): Promise<{ available: boolean; authorized: boolean }>;
+    authorize(): Promise<void>;
+    daily(symbol: string): Promise<SecurityMarketData>;
+    disconnect(): Promise<void>;
+  };
   isElectron: true;
   platform: NodeJS.Platform;
   /** The native title bar overlaps web content only in the main shell window. */
   windowControlsOverlay?: boolean;
+  /** The verified development launcher provides the same-origin Vite API proxy. */
+  useDevApiProxy?: boolean;
   /** Synchronous backend URL injected by Electron preload for packaged builds. */
   backendBaseURL?: string;
 
@@ -350,6 +384,11 @@ export interface EchoElectronAPI {
     closeSidePanel: (id: string) => Promise<void>;
   };
 
+  clipboard?: {
+    /** Copy application text without granting web pages clipboard read access. */
+    writeText: (text: string) => Promise<{ ok: boolean; error?: string }>;
+  };
+
   app: {
     getVersion: () => Promise<string>;
     openExternal: (url: string) => Promise<void>;
@@ -373,6 +412,7 @@ export interface EchoElectronAPI {
       error?: string;
     }>;
     openItem: (path: string) => Promise<{ ok: boolean; error?: string }>;
+    revealItem?: (path: string) => Promise<{ ok: boolean; error?: string }>;
     /** Moves one direct Desktop item to the operating system trash. */
     trashItem: (path: string) => Promise<{ ok: boolean; error?: string }>;
     installContextMenu: () => Promise<{ ok: boolean; error?: string }>;
@@ -439,6 +479,12 @@ export interface EchoElectronAPI {
   };
 
   backend: {
+    /** Owned process evidence; HTTP readiness is probed separately. */
+    getStatus?: () => Promise<{
+      state: "starting" | "running" | "failed";
+      reason?: "spawn-error" | "process-exit";
+      exitCode?: number | null;
+    }>;
     /** Return the actual desktop backend URL selected by the Electron main process. */
     getBaseURL: () => Promise<string>;
     /* Implementation note. */

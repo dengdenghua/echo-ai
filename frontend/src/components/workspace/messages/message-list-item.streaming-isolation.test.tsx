@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Message } from "@/core/api/types";
 
@@ -10,7 +10,10 @@ import { MessageListItem } from "./message-list-item";
 
 const renderTracker = vi.hoisted(() => ({
   markdown: vi.fn(),
+  success: vi.fn(),
+  error: vi.fn(),
 }));
+vi.mock("sonner", () => ({ toast: { success: renderTracker.success, error: renderTracker.error } }));
 
 vi.mock("./markdown-content", () => ({
   MarkdownContent: ({ content }: { content: string }) => {
@@ -21,6 +24,7 @@ vi.mock("./markdown-content", () => ({
 
 vi.mock("@/core/i18n/hooks", () => ({
   useI18n: () => ({
+    locale: "en-US",
     t: {
       common: {
         more: "More",
@@ -40,12 +44,31 @@ vi.mock("@/core/i18n/hooks", () => ({
       message: {
         attachmentFallback: "attachment",
       },
-      clipboard: { copyToClipboard: "Copy", failedToCopyToClipboard: "Copy failed" },
+      clipboard: { copyToClipboard: "Copy", copiedToClipboard: "Copied", failedToCopyToClipboard: "Copy failed" },
     },
   }),
 }));
 
 describe("MessageListItem streaming isolation", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("copies the complete answer through the native clipboard bridge", async () => {
+    const writeText = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal("echo", { clipboard: { writeText } });
+    const queryClient = new QueryClient();
+    const text = "中文回答\n\n**保留格式**\n```ts\nconst x = 1;\n```";
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <MessageListItem message={{ id: "copy-answer", type: "ai", content: text, additional_kwargs: {} } as Message} isLoading={false} isLastMessage={false} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(text));
+    await waitFor(() => expect(renderTracker.success).toHaveBeenCalledWith("Copied"));
+    expect(renderTracker.error).not.toHaveBeenCalled();
+  });
   it("does not re-render a historical message when streaming or values contexts change", () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -113,5 +136,40 @@ describe("MessageListItem streaming isolation", () => {
     );
 
     expect(renderTracker.markdown).toHaveBeenCalledTimes(initialRenderCount);
+  });
+
+  it("keeps the latest settled AI action bar calmly visible while older turns stay hover-revealed", () => {
+    const queryClient = new QueryClient();
+    const settledReply: Message = {
+      id: "latest-1",
+      type: "ai",
+      content: "ready",
+      additional_kwargs: {},
+    };
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <MessageListItem
+            message={settledReply}
+            isLoading={false}
+            isLastMessage={true}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(screen.getByTestId("message-actions")).toHaveClass("opacity-75");
+
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <MessageListItem
+            message={settledReply}
+            isLoading={false}
+            isLastMessage={false}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(screen.getByTestId("message-actions")).toHaveClass("opacity-0");
   });
 });

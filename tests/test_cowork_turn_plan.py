@@ -323,3 +323,27 @@ def test_realtime_intent_normalizes_legacy_project_mode_to_chat(tmp_path) -> Non
     assert intent.user_context["cowork_is_multi"] is False
     assert intent.user_context["cowork_responders"] == []
     assert "waiting for an @mention" in intent.user_context["cowork_plan"]["reason"]
+
+
+def test_durable_group_chat_routes_natural_display_name_mentions() -> None:
+    state = GroupState(
+        room_id="room-1",
+        roster=[
+            Member("arch-1", "agent", "participant", 0, ContextGrant(), False),
+            Member("coder-1", "agent", "participant", 0, ContextGrant(), False),
+        ],
+        mode="chat",
+    )
+
+    plan = plan_turn(
+        state,
+        "@架构师 请先给出设计方案",
+        persistent_group=True,
+        display_names={"arch-1": "架构师"},
+    )
+    assert plan.responders == ["arch-1"]
+    assert plan.addressed == ["arch-1"]
+    assert plan.is_multi is False
+
+    plan_en = plan_turn(state, "@coder-1 check tests", persistent_group=True)
+    assert plan_en.responders == ["coder-1"]

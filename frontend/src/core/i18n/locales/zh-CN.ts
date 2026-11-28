@@ -42,8 +42,10 @@ export const zhCN: Translations = {
     notAvailableInDemoMode: "演示模式下不可用",
     loading: "加载中...",
     error: "错误",
+    skipToMainContent: "跳到主内容",
     copy: "复制",
     copied: "已复制",
+    tableContents: "表格内容",
     version: "版本",
     lastUpdated: "最后更新",
     code: "代码",
@@ -92,7 +94,7 @@ export const zhCN: Translations = {
     brandLine: "每一次交互，都留下回响。",
     createYourOwnSkill: "创建你自己的智能体技能",
     createYourOwnSkillDescription:
-      "创建自定义智能体技能是 ECHO AI 的核心功能之一,Echo\n会根据你的描述自动生成代码,你可以随时修改和优化\n这个技能,让它更好地为你服务。",
+      "创建自定义智能体技能是 ECHO AI 的核心功能之一，Echo\n会根据你的描述自动生成代码，你可以随时修改和优化\n这个技能，让它更好地为你服务。",
 
     scenes: {
       daily: "日常办公",
@@ -114,7 +116,7 @@ export const zhCN: Translations = {
 
   // Input Box
   inputBox: {
-    placeholder: "@ 引用对话文件，/ 调用技能与指令，直接说需求...",
+    placeholder: "说说需求，@ 引用文件，/ 调用技能",
     mode: "模式",
     flashMode: "对话",
     flashModeDescription: "快速响应",
@@ -1100,8 +1102,8 @@ export const zhCN: Translations = {
       legacyOnDemandAttachments:
         "历史角色会话不再直接执行；已打开新任务，请重新添加附件后发送。",
       placeholderCode: "描述要修改、排查、重构或验证的代码任务...",
-      placeholderNew: "描述任务，@ 引用文件，/ 调用技能...",
-      placeholderEcho: "今天帮你做些什么？ @ 引用对话文件，/ 调用技能与指令",
+      placeholderNew: "说说需求，@ 引用文件，/ 调用技能",
+      placeholderEcho: "今天帮你做些什么？@ 引用文件，/ 调用技能",
     },
     recorder: {
       defaultName: "对话回放学习",
@@ -1810,7 +1812,7 @@ export const zhCN: Translations = {
     surfaceFallback: "插件",
     discoveredTitle: "已发现未加载",
     discoveredHint:
-      "扫描本地插件目录中尚未加载的插件,可手动加载/启动/停止/卸载。",
+      "扫描本地插件目录中尚未加载的插件，可手动加载/启动/停止/卸载。",
     noDiscovered: "未发现新插件",
     refreshDiscovered: "重新扫描",
     actionLoad: "加载",
@@ -1866,6 +1868,8 @@ export const zhCN: Translations = {
     humanSave: "保存页面",
     humanCancel: "放弃修改",
     humanSaved: "页面修改已保存",
+    humanSaving: "正在保存…",
+    humanSaveUnconfirmed: "保存尚未确认，修改仍保留。请核对文件后再试。",
     humanUndo: "撤销上次保存",
     humanRestored: "已恢复到保存前版本",
     humanConflict: "智能体已更新页面，你的修改尚未保存",
@@ -1942,9 +1946,10 @@ export const zhCN: Translations = {
     navIntelligence: "自动化",
     navAssistant: "助手",
     navPaperTrading: "模拟炒股",
+    navSecurities: "证券工作台",
     navPaperTradingDesc:
-      "平台配资盘 · 原版网页(iframe 内嵌,复刻版已移至插件中心)",
-    navCommunity: "发现社区",
+      "平台配资盘 · 原版网页(iframe 内嵌，复刻版已移至插件中心)",
+    navCommunity: "广场",
     navMcp: "MCP",
     navEvolution: "自进化",
     navMail: "邮箱",
@@ -2041,7 +2046,7 @@ export const zhCN: Translations = {
     modulePinned: "常驻",
     moduleGroupWorkspace: "工作台核心",
     moduleGroupKnowledge: "知识与存储",
-    moduleGroupCommunity: "社区与发现",
+    moduleGroupCommunity: "广场",
     moduleGroupGrowth: "成长与运营",
     sectionTaskHistory: "历史任务",
     noTaskHistory: "暂无历史任务",
@@ -2491,7 +2496,7 @@ export const zhCN: Translations = {
     resumedDescNoThread: "无 thread_id 记录 · 手动去对应线程发消息即可接续。",
     clearedPrefix: "已清除 · 任务",
     pauseRequestedPrefix: "已请求暂停 · 任务",
-    pauseRequestedDesc: "下轮迭代后生效,状态会自动切到'已暂停'。",
+    pauseRequestedDesc: "下轮迭代后生效，状态会自动切到'已暂停'。",
     agentLabel: "智能体：",
     threadLabel: "会话：",
     tokensLabel: "累计处理量",
@@ -2508,7 +2513,7 @@ export const zhCN: Translations = {
   },
   armsDialog: {
     titlePrefix: "Arms ·",
-    description: "编辑此智能体可用的 arm(能力组)· 保存后后端热重载,无需重启",
+    description: "编辑此智能体可用的 arm(能力组)· 保存后后端热重载，无需重启",
     wrenchTitle: "Arms · 编辑能力",
   },
   agentConfig: {
@@ -2777,31 +2782,31 @@ export const zhCN: Translations = {
     description: "自定义智能体允许你通过 Prompt 来定制专属 AI 助手",
     newAgent: "新建智能体",
     emptyTitle: "还没有自定义智能体",
-    emptyDescription: "创建你自己的智能体,定制专属的 AI 助手",
+    emptyDescription: "创建你自己的智能体，定制专属的 AI 助手",
     chat: "对话",
     delete: "删除",
-    deleteConfirm: "确定要删除这个智能体吗?此操作不可撤销。",
+    deleteConfirm: "确定要删除这个智能体吗？此操作不可撤销。",
     deleteSuccess: "智能体已删除",
     newChat: "新对话",
     createPageTitle: "创建自定义智能体",
-    createPageSubtitle: "通过简单的步骤,创建专属于你的 AI 助手",
+    createPageSubtitle: "通过简单的步骤，创建专属于你的 AI 助手",
     nameStepTitle: "给你的智能体起个名字",
-    nameStepHint: "智能体名称应该简洁明了,方便你识别和使用(例如 code-reviewer)",
+    nameStepHint: "智能体名称应该简洁明了，方便你识别和使用(例如 code-reviewer)",
     nameStepPlaceholder: "例如 code-reviewer",
     nameStepContinue: "继续",
-    nameStepInvalidError: "名称无效,只能包含字母、数字、连字符和下划线",
+    nameStepInvalidError: "名称无效，只能包含字母、数字、连字符和下划线",
     nameStepAlreadyExistsError: "智能体名称已存在",
-    nameStepNetworkError: "网络错误,请检查连接后重试",
-    nameStepCheckError: "检查名称时出错,请重试",
+    nameStepNetworkError: "网络错误，请检查连接后重试",
+    nameStepCheckError: "检查名称时出错，请重试",
     nameStepBootstrapMessage:
-      "你好!我是你的智能体 {name},请帮我定义我的 **SOUL**?",
+      "你好！我是你的智能体 {name},请帮我定义我的 **SOUL**?",
     save: "保存智能体",
     saving: "正在保存智能体...",
-    saveRequested: "已收到保存请求,Echo 将自动创建必要的文件和配置",
-    saveHint: "你可以继续与智能体对话来完善它的功能,或者现在就开始使用",
+    saveRequested: "已收到保存请求，Echo 将自动创建必要的文件和配置",
+    saveHint: "你可以继续与智能体对话来完善它的功能，或者现在就开始使用",
     saveCommandMessage:
-      "如果你想修改智能体的配置,可以直接编辑工作目录中的文件。系统提示词存储在 SOUL.md 中,你可以使用 setup_agent 命令来更新配置",
-    agentCreatedPendingRefresh: "智能体已创建,ECHO AI 正在刷新以应用更改",
+      "如果你想修改智能体的配置，可以直接编辑工作目录中的文件。系统提示词存储在 SOUL.md 中，你可以使用 setup_agent 命令来更新配置",
+    agentCreatedPendingRefresh: "智能体已创建，ECHO AI 正在刷新以应用更改",
     more: "更多操作",
     agentCreated: "智能体创建成功!",
     startChatting: "开始对话",
@@ -3008,7 +3013,7 @@ export const zhCN: Translations = {
     loading: "加载中…",
     notAvailableTitle: "企业版资产库未接通。",
     notAvailableHintPrefix: "后端配置",
-    notAvailableHintSuffix: "后,这里会列出企业版托管的角色资产。",
+    notAvailableHintSuffix: "后，这里会列出企业版托管的角色资产。",
     empty: "企业版暂无匹配的角色资产。",
     header: (count) => `来自企业版资产库 · 共 ${count} 个(消费而非 fork)`,
     install: "导入本地",
@@ -3197,7 +3202,7 @@ export const zhCN: Translations = {
 
   uploads: {
     uploading: "上传中...",
-    uploadingFiles: "正在上传文件,请稍候...",
+    uploadingFiles: "正在上传文件，请稍候...",
     uploadProgress: (percent) => `上传中 ${percent}%`,
     uploadFailed: "上传失败",
     retryUpload: "重试上传",
@@ -3555,7 +3560,7 @@ export const zhCN: Translations = {
       gepaDryRunBadge: "预演",
       gepaAutoApplyBadge: "自动应用",
       gepaDryRunHint:
-        "💡 GEPA 处于 dry-run · 设置环境变量 ECHO_GEPA_AUTO_APPLY=1 后才会真改 recipe weights。",
+        "GEPA 处于 dry-run · 设置环境变量 ECHO_GEPA_AUTO_APPLY=1 后才会真改 recipe weights。",
       notGenerated: "未生成",
       camouflageTitle: "提示词进化（模型驱动）",
       camouflageDescription:
@@ -3673,8 +3678,8 @@ export const zhCN: Translations = {
       light: "浅色",
       dark: "深色",
       systemDescription: "自动跟随系统设置",
-      lightDescription: "明亮的界面,适合日间使用",
-      darkDescription: "深色界面,减轻眼睛疲劳",
+      lightDescription: "明亮的界面，适合日间使用",
+      darkDescription: "深色界面，减轻眼睛疲劳",
       paletteTitle: "配色风格",
       paletteDescription: "中性底色，细腻点缀。找到适合你的经典配色。",
       paletteEcho: "ECHO 石墨",
@@ -3698,8 +3703,8 @@ export const zhCN: Translations = {
       paletteGroupSoft: "柔彩",
       paletteGroupDeep: "经典",
       paletteCustom: "自定义",
-      paletteCustomDescription: "自选主色,实时预览并自动保存",
-      paletteCustomHint: "用取色器选任意主色,前景色与高亮会自动适配",
+      paletteCustomDescription: "自选主色，实时预览并自动保存",
+      paletteCustomHint: "用取色器选任意主色，前景色与高亮会自动适配",
       languageTitle: "语言",
       languageDescription: "选择界面显示语言",
       languageEnglish: "English",
@@ -3944,7 +3949,7 @@ export const zhCN: Translations = {
       millionContextLabel: "1M 上下文",
       backendUrlHint:
         "当前前端实际请求的网关地址。修改请使用环境变量 `VITE_BACKEND_BASE_URL`。",
-      connectionHelp: "连接有问题?尝试以下操作:",
+      connectionHelp: "连接有问题？尝试以下操作:",
       connectionHelpReconnect: "重新连接 - 尝试重新建立与网关的连接",
       setDefaultHint: "在自定义模型列表点击「设为默认」即可切换系统默认模型。",
       connectionHelpDiagnose: "诊断 - 运行诊断工具检查连接问题",
@@ -3955,12 +3960,7 @@ export const zhCN: Translations = {
       deleteFailed: "删除模型失败",
       systemDefault: "系统默认",
       setAsDefault: "设为默认",
-      noOfficialModels: "未发现官方模型",
-      gatewayHosted: "由官方模型网关托管",
       accountNotLinked: "账号未关联",
-      gatewayNotEnabled: "官方模型网关未启用",
-      officialModels: "官方模型",
-      officialModelsHint: "官方模型由系统托管，无需配置 API 密钥",
       modelCount: (count: number) => `${count} 个模型`,
       modelList: {
         label: "模型列表",
@@ -3998,7 +3998,7 @@ export const zhCN: Translations = {
       localModels: {
         title: "本地模型",
         subtitle:
-          "一键扫描本机 Ollama / LM Studio / vLLM / llama.cpp 等服务,导入后即可在 Auto 模式中作为「本地」档路由,免去手动填写 base_url。",
+          "一键扫描本机 Ollama / LM Studio / vLLM / llama.cpp 等服务，导入后即可在 Auto 模式中作为「本地」档路由，免去手动填写 base_url。",
         scanButton: "扫描本地服务",
         scanButtonScanning: "扫描中…",
         empty: "未发现本地服务",
@@ -4022,20 +4022,6 @@ export const zhCN: Translations = {
         tencent: "腾讯云 · 混元",
         volcengine: "火山 · 豆包 (Ark)",
       },
-    },
-    echoMix: {
-      title: "Echo Mix · 多模型协同",
-      description:
-        "选 2+ 个模型作为 proposer(各自独立起草、无工具),再选一个 aggregator 综合出最终答案。聊天里选 “Echo Mix” 即走此配置;proposer 留空则用默认模型 × 数量。",
-      proposersLabel: "Proposers(参与起草的模型)",
-      noCandidates: "暂无可选模型",
-      aggregatorLabel: "聚合器",
-      aggregatorDefault: "默认",
-      nLabel: "无池时数量",
-      saveButton: "保存",
-      saveSuccess: "Echo Mix 配置已保存",
-      saveFailed: (status: number) => `保存失败 (${status})`,
-      saveFailedFallback: "保存失败",
     },
     dialog: {
       dragToResize: "拖动调整大小",
@@ -4174,7 +4160,7 @@ export const zhCN: Translations = {
     reject: "拒绝",
     approveExecute: "批准并执行",
     startQuest: "开始 Quest",
-    questDesc: "描述一个复杂任务,让 Echo 自主规划、执行和验证",
+    questDesc: "描述一个复杂任务，让 Echo 自主规划、执行和验证",
     requirementPlaceholder: "描述你想要完成的任务...",
     executionPlan: "执行计划",
     verificationPassed: "验证通过",
@@ -4535,7 +4521,7 @@ export const zhCN: Translations = {
     deviceTablet: "平板视图 · 768×1024",
     deviceMobile: "手机视图 · 390×844",
     viewportHint: (label, w, h) =>
-      `${label} · 视口 ${w}×${h} · 响应式 CSS 已生效;按 UA 切换的站点请用 Playwright 模式`,
+      `${label} · 视口 ${w}×${h} · 响应式 CSS 已生效；按 UA 切换的站点请用 Playwright 模式`,
     startBrowsingHint: "输入网址开始浏览",
     loadingPage: "正在加载页面...",
     embeddedBlocked: "此网站不支持嵌入显示",
@@ -4551,7 +4537,7 @@ export const zhCN: Translations = {
       translateToChinese: "翻译为中文",
       recorderTitle: "外部 AI 调研 · 记录员",
       recorderDesc: "平台从浏览器桌面打开，这里只负责调度、记录和简报",
-      researchGoalPlaceholder: "调研目标,留空则使用下方输入框",
+      researchGoalPlaceholder: "调研目标，留空则使用下方输入框",
       start: "开始",
       recordCurrentPage: "记录当前页",
       clearLog: "清空日志",
@@ -4568,18 +4554,18 @@ export const zhCN: Translations = {
       confirmSensitiveAction: "页面语义动作看起来像敏感操作",
       stopAgentMessage: "[用户已手动停止智能体 · 不再继续自动操作]",
       maxLoopReached: (count) =>
-        `[已达到最大智能体循环 ${count} 次,自动停止防止失控]`,
+        `[已达到最大智能体循环 ${count} 次，自动停止防止失控]`,
       webviewNotReadyError:
-        "[执行失败:webview 没准备好(可能在浏览器里跑而不是 Electron)]",
+        "[执行失败：webview 没准备好(可能在浏览器里跑而不是 Electron)]",
       confirmedRiskyOperation: "[用户已确认高风险操作]",
       recorderProtocol: `[外部 AI 调研 · 记录员模式]
-目标: 尽量少消耗本地模型 token。你是浏览器调度员和记录员,不是主研究模型。
+目标: 尽量少消耗本地模型 token。你是浏览器调度员和记录员，不是主研究模型。
 策略:
-1. 优先打开/操控外部 AI 平台完成重推理,例如 Gemini、NotebookLM、豆包、Perplexity。
+1. 优先打开/操控外部 AI 平台完成重推理，例如 Gemini、NotebookLM、豆包、Perplexity。
 2. 本地只做短步骤规划、页面操作、等待结果、摘录关键结论、保存证据日志。
-3. 不要把整页长文本回灌给本地模型;只抽取标题、URL、3-8 条关键结论、明显引用和待核查点。
-4. 每个平台输出后,记录: 平台、使用的 prompt、结果摘要、URL、时间、证据/截图线索。
-5. 遇到登录、上传文件、发送敏感数据、发帖/提交表单/付费操作,必须停下请用户确认。
+3. 不要把整页长文本回灌给本地模型；只抽取标题、URL、3-8 条关键结论、明显引用和待核查点。
+4. 每个平台输出后，记录: 平台、使用的 prompt、结果摘要、URL、时间、证据/截图线索。
+5. 遇到登录、上传文件、发送敏感数据、发帖/提交表单/付费操作，必须停下请用户确认。
 6. 最终报告只基于各平台结果做合并、去重、冲突标注和下一步建议。`,
       researchMissionLabel: "[本次调研任务]",
       researchPlatformDivisionLabel: "[外部平台分工]",
@@ -4591,7 +4577,7 @@ export const zhCN: Translations = {
       researchRequirementDoNotFeedBack:
         "- 不要把外部平台完整长回答反复喂回本地模型。",
       researchRequirementLogPerPlatform:
-        "- 每个平台完成后,用一条简短研究日志汇报: 平台 / URL / 5 条以内要点 / 待核查。",
+        "- 每个平台完成后，用一条简短研究日志汇报: 平台 / URL / 5 条以内要点 / 待核查。",
       researchRequirementPauseForSensitive:
         "- 需要登录、上传文件、提交敏感信息时暂停并请用户确认。",
       researchPlatformHintGemini: "综合搜索、长问题、多轮分析",
@@ -4607,7 +4593,7 @@ export const zhCN: Translations = {
       needElectronError: "Need Electron · 当前在浏览器(非 Electron)里运行",
       tabNotReadyError: "当前 tab 没准备好",
       summarizePagePrompt: "请用中文简明总结这个页面的核心内容,3-5 个要点。",
-      extractKeyPointsPrompt: "从这个页面提取所有事实性要点,以有序列表给出。",
+      extractKeyPointsPrompt: "从这个页面提取所有事实性要点，以有序列表给出。",
       translateToChinesePrompt: "把这个页面的主要内容完整翻译成中文。",
       currentPageLabel: "[当前页面]",
       urlLabel: "URL：",
@@ -4729,7 +4715,7 @@ export const zhCN: Translations = {
       ],
       crashTitle: "页面崩溃了",
       crashDesc:
-        "通常是网页进程内存不足或脚本错误,跟你电脑无关。重载即可继续。",
+        "通常是网页进程内存不足或脚本错误，跟你电脑无关。重载即可继续。",
       crashReload: "重载页面",
       ctxEditIcon: "编辑图标",
       ctxDelete: "删除",
@@ -4847,7 +4833,7 @@ export const zhCN: Translations = {
       searchOrUrl: "搜索或输入网址",
       siteInfo: "站点信息",
       siteInfoDesc:
-        "登录态、Cookie 和本地数据会保留在 ECHO AI 浏览器中，并在标签页之间共享。",
+        "登录态、Cookie 和本地数据会保留在 AI 浏览器中，并在标签页之间共享。",
       clearData: "清除数据",
       openExternally: "外部打开",
       confirmClearSiteData:
@@ -5671,7 +5657,7 @@ export const zhCN: Translations = {
       description:
         "手机装 echo-mobile,扫码或粘贴口令即可连进群(需在同一 Wi-Fi)",
       connectCodeLabel: "连接口令(手机设置里粘贴)",
-      manualFillPrefix: "或手动填:地址",
+      manualFillPrefix: "或手动填：地址",
       manualFillCode: "· 口令",
     },
   },
@@ -6592,25 +6578,13 @@ export const zhCN: Translations = {
   // Model Picker
   modelPicker: {
     selectModel: "选择模型",
-    tabOfficial: "官方模型",
     tabCustom: "自定义",
     addModel: "添加模型",
     noCustomModels: "没有自定义模型",
-    openCodeZenEmpty: "还没有连接 OpenCode Zen。未选模型时，OpenCode 会用 Zen 的免费模型；连接后可在这里选更多模型。",
+    openCodeZenEmpty: "还没有连接 OpenCode Zen。先在设置里连接 OpenCode Zen（免费，需要 API Key），连接后可在这里选择模型。",
     openCodeGoEmpty: "还没有连接 OpenCode Go 套餐。连接后，这里会列出套餐里的模型。",
-    officialEmpty: "没有可用的官方模型。",
     connectOpenCode: "连接 OpenCode",
-    officialDisabled: "未启用官方模型。请在配置中开启官方模型服务。",
-    loginRequired: "登录后可用",
-    enabling: "启用中…",
-    clickToEnable: "未启用 · 点击启用",
-    recommended: "推荐",
-    bindAccountFirst: "请先登录账号",
-    bindAccountDesc: "在登录页用手机号登录后即可一键启用官方模型。",
-    modelEnabled: (name: string) => `${name} 已启用`,
-    enableFailed: "启用失败",
-    enableFailedWithMessage: (msg: string) => `启用失败：${msg}`,
-    autoModelLabel: "Auto",
+    autoModelLabel: "自动",
     autoModelDescription: "让系统根据任务类型自动选择最合适的模型",
     autoModelBadge: "智能",
     freeBadge: "免费",
@@ -6628,6 +6602,9 @@ export const zhCN: Translations = {
     localPrivacyDescription:
       "当前部署不提供云端隐私偏好设置。模型和插件的数据使用方式取决于你连接的服务，可在对应设置中查看。",
     privacyUnavailable: "隐私设置尚未读取成功，请重试后再修改。",
+    autoLoginTitle: "启动时自动登录本机账户",
+    autoLoginDescription:
+      "桌面端启动后直接用本机账户进入，不必每次点击。",
     creditsBalance: "积分余额",
     octAccount: "官方账号",
     available: "可用",
@@ -6638,7 +6615,7 @@ export const zhCN: Translations = {
     expiredOrFrozen: "已过期 / 冻结",
     expired: "已过期",
     creditsDescription:
-      "积分由系统托管。在聊天框模型选择器里使用官方模型时按倍率扣减。",
+      "积分由系统托管。",
     creditsRefreshed: "积分已刷新",
     refreshFailed: "刷新失败",
     primaryAccount: "主账号",
@@ -7210,7 +7187,7 @@ export const zhCN: Translations = {
     cardSavedHint: "卡片改动已保存并热重载",
     cardField_action: "设备动作",
     cardField_replyOnFailure: "动作失败时改口",
-    cardField_replyOnFailurePlaceholder: "比如:网关没响应,可能没关上",
+    cardField_replyOnFailurePlaceholder: "比如：网关没响应，可能没关上",
     cardField_hubPreset: "选择网关模板…",
     cardField_headers: "请求头(可选)",
     cardField_body: "请求体 JSON(可选)",
@@ -7450,7 +7427,7 @@ export const zhCN: Translations = {
     noConcurrentTasksHint:
       "启动需要并行协作的对话后，这里会实时显示子智能体的技能调用。",
     nestedSseNote:
-      "注:嵌套的 sub_tool_start 事件在聊天 SSE 里(单轮对话内),这里展示的是全局日志的 Step 事件流。",
+      "注：子任务内部的工具调用详情会在对应对话实时流中展示，此处展示全局运行步骤事件。",
     journalEventStream: "日志事件流",
     // Tab names
     tabRuns: "运行复盘",
@@ -7520,11 +7497,20 @@ export const zhCN: Translations = {
     runReviewMetricTraj: (count) => `${count} 条轨迹`,
     runReviewMetricRecipes: (count) => `${count} 个配方`,
     // Regeneration panel
+    refresh: "刷新",
     loading: "加载中…",
     errorPrefix: "错误:",
     crossTenantAdminRequired: "需要跨租户管理员权限。",
     trajectoryTotal: "轨迹总数",
     failureCount: "失败数",
+    strategyLabels: {
+      intel_scan: "情报扫描",
+      react_loop: "推理循环",
+      native_tool_loop: "原生工具循环",
+      swarm: "多智能体协作",
+      computer_use: "桌面操作",
+      default: "默认策略",
+    },
     regenProducers: {
       skillForge: "技能锻造",
       skillForgeHint: "从成功轨迹里提取的可复用技能",
@@ -7543,7 +7529,7 @@ export const zhCN: Translations = {
     latestCompose: "最近一次上下文组装",
     noComposeRecords: "暂无上下文组装记录",
     noComposeRecordsHint:
-      "当 planner 调一次 ContextComposer.compose() 后就会有数据。",
+      "发起一次带上下文组装的对话或任务后，这里会显示各预算分区的实时占用。",
     total: "总计",
     historyPrefix: "历史 · 最近",
     hemolymphTable: {
@@ -7856,13 +7842,13 @@ export const zhCN: Translations = {
     permissionDesc: "文件改动和命令执行需要多少确认。",
     guardianTitle: "高危动作独立评审",
     guardianDesc:
-      "对规则引擎判为高危的动作,由独立评审模型按「用户授权证据 × 动作风险」做二次裁决,与上方权限档位独立工作——即使「完全访问」,授权不足的高危动作也会被拦下。默认关闭。",
+      "对规则引擎判为高危的动作，由独立评审模型按「用户授权证据 × 动作风险」做二次裁决，与上方权限档位独立工作——即使「完全访问」，授权不足的高危动作也会被拦下。默认关闭。",
     guardianToggleLabel: "启用独立评审",
     guardianToggleDesc:
-      "仅对 high/critical 动作触发;评审失败自动降级为规则引擎结论,不阻塞任务;每轮最多评审 3 次。",
+      "仅对 high/critical 动作触发；评审失败自动降级为规则引擎结论，不阻塞任务；每轮最多评审 3 次。",
     guardianModelLabel: "评审模型",
     guardianModelHint:
-      "留空则使用当前对话模型(推荐);可指定独立评审模型,如 gpt-5.6-luna。",
+      "留空则使用当前对话模型(推荐);可指定独立评审模型，如 gpt-5.6-luna。",
     toastGuardianOn: "高危动作独立评审已开启",
     toastGuardianOff: "高危动作独立评审已关闭",
     toastEnvSwitched: (label: string) => `执行环境已切换为「${label}」`,
@@ -7944,9 +7930,9 @@ export const zhCN: Translations = {
 
   // Login page
   loginPage: {
-    appSubtitle: "登录使用智能体 + 官方大模型",
+    appSubtitle: "登录使用智能体",
     checkingProviders: "检查登录方式…",
-    noProvidersTitle: "⚠️ 服务端没开启任何登录方式",
+    noProvidersTitle: "服务端没开启任何登录方式",
     noProvidersHint: "请启用账号登录或本地账号登录",
     tabPhone: "📱 手机号",
     tabLocal: "💻 本地",
@@ -7967,7 +7953,7 @@ export const zhCN: Translations = {
     verifying: "验证中…",
     loginButton: "登录",
     spinnerWait: "请稍候",
-    localBanner: "⚠️ 无密码 · 输入用户名即可登录 · 仅限本机/内网使用",
+    localBanner: "无密码 · 输入用户名即可登录 · 仅限本机/内网使用",
     usernameLabel: "用户名",
     displayNameLabel: "显示名（可选）",
     loggingIn: "登录中…",
@@ -8030,7 +8016,7 @@ export const zhCN: Translations = {
         "无需注册或登录账号",
         "可使用自定义模型配置",
         "数据仅保存在本地浏览器",
-        "不显示积分体系和官方模型",
+        "不显示积分体系",
       ],
     },
     errors: {
@@ -8251,7 +8237,7 @@ export const zhCN: Translations = {
     copyId: "复制 id",
     pairingDetails: "配对详情",
     autoRegisterDesc:
-      "该渠道首次收到消息时自动登记配对。id 直接来自平台,尚未对接",
+      "该渠道首次收到消息时自动登记配对。id 直接来自平台，尚未对接",
     metadataDesc: "元数据(昵称 / 头像)。",
   },
 
@@ -8274,7 +8260,7 @@ export const zhCN: Translations = {
     qrCodeFailed: "获取 QR 码失败",
     scanConfirmed: "扫码确认成功",
     pollFailed: "轮询失败",
-    wechatScanInstruction: "点击下方按钮获取二维码,用微信扫码确认后即可接入。",
+    wechatScanInstruction: "点击下方按钮获取二维码，用微信扫码确认后即可接入。",
     requesting: "请求中...",
     getQrCode: "获取二维码",
     qrPending: "等待扫码",
@@ -8303,7 +8289,7 @@ export const zhCN: Translations = {
     telegramWebhookSecretPlaceholder: "自定义字符串",
     telegramWebhookSecretHint:
       "调 setWebhook 时传入的 secret_token · 用于 header 校验。",
-    discordBotTokenPlaceholder: "(Bot 凭证,主动发消息用)",
+    discordBotTokenPlaceholder: "(Bot 凭证，主动发消息用)",
     discordBotTokenHint: "Discord Developer Portal · 应用 · Bot 页复制。",
     discordPublicKeyPlaceholder: "(64 字符 hex)",
     discordPublicKeyHint:
@@ -8533,7 +8519,7 @@ export const zhCN: Translations = {
     loading: "加载 arms...",
     loadFailed: (msg) => `加载失败: ${msg}`,
     description:
-      "勾选这个智能体能使用的 arm · 每个 arm 附带一组技能(白名单) · 原子层技能对所有智能体默认放行,不受此处控制。",
+      "勾选这个智能体能使用的 arm · 每个 arm 附带一组技能(白名单) · 原子层技能对所有智能体默认放行，不受此处控制。",
     armsTab: "ARM 能力臂",
     skillsTab: "技能白名单",
     permissionsTab: "权限",
@@ -8966,7 +8952,6 @@ export const zhCN: Translations = {
     header: {
       workspaceTooltip: "打开工作台",
       brand: "ECHO AI",
-      accountModels: "官方模型",
       desktopAssistant: "桌面助手",
       desktopCount: (count) => `桌面 ${count || "--"}`,
       market: "市场",

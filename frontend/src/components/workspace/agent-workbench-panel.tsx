@@ -1,15 +1,12 @@
 import {
-  ArrowLeftIcon,
-  ChevronRightIcon,
-  DownloadIcon,
+  FileDiffIcon,
   FolderKanbanIcon,
   GlobeIcon,
   PackageIcon,
-  PanelsTopLeftIcon,
-  SparklesIcon,
   TerminalIcon,
 } from "lucide-react";
 import {
+  lazy,
   memo,
   Suspense,
   useCallback,
@@ -17,32 +14,23 @@ import {
   useMemo,
   useRef,
   useState,
-  lazy,
 } from "react";
 
 import { useI18n } from "@/core/i18n/hooks";
+import { workbenchUxCopy } from "@/core/i18n/locales/workbench-ux";
 import { useQuery } from "@tanstack/react-query";
 import { coordinationRequest, type CoordinationSnapshot } from "@/core/cowork/coordination";
+import { useCoordinationStream } from "./collab/use-coordination-stream";
 import { mergeCoordinatedAgents } from "./agent-workbench-panel/coordinated-agents";
-import {
-  artifactDisplayPath,
-  normalizeWorkspaceArtifactRef,
-  urlOfArtifact,
-} from "@/core/artifacts/utils";
-import { useArtifactContent } from "@/core/artifacts/hooks";
 import type { OutlineRound } from "@/core/threads/progress-outline";
 import type { GroundingSource } from "@/core/realtime/items";
-import { TerminalPanel } from "@/components/workspace/terminal-panel";
 import { ToolEffectDetailPanel } from "@/components/workspace/tool-effect-detail-panel";
-import { useArtifacts } from "@/components/workspace/artifacts/context";
-import {
-  HtmlPreview,
-  OfficePreview,
-} from "@/components/workspace/artifacts/artifact-file-detail";
-import { officeArtifactKind } from "@/components/workspace/artifacts/office-edit";
-import { ArtifactLink } from "@/components/workspace/citations/artifact-link";
-import { checkCodeFile, getFileIcon, getFileName } from "@/core/utils/files";
-import { useStreamdownPlugins } from "@/core/streamdown";
+
+const LazyTerminalPanel = lazy(() =>
+  import("@/components/workspace/terminal-panel").then((m) => ({
+    default: m.TerminalPanel,
+  })),
+);
 import type {
   AgentWorkbenchEventView,
   AgentWorkbenchFocusAgentSnapshot,
@@ -54,10 +42,9 @@ import { cn } from "@/lib/utils";
 import { CoworkSearchMenu } from "./cowork-collab-bar";
 import { CollaborationDeliveryRecovery } from "./collaboration-delivery-recovery";
 import type { ExtractedCodeBlocks } from "@/lib/extract-code-blocks";
-import type { StreamdownProps } from "streamdown";
-import type { AgentWorkbenchTabId, DiffEntry } from "./agent-workbench-utils";
+import type { AgentWorkbenchTabId } from "./agent-workbench-utils";
 import { useAgentWorkbenchI18n } from "./use-agent-workbench-i18n";
-import { AgentDiffPage } from "./agent-workbench-pages";
+import { AgentDiffPage, WorkbenchEmptyPage } from "./agent-workbench-pages";
 import { useAgentWorkbenchSnapshot } from "./agent-workbench-snapshot";
 import { deriveAgentPhases, type AgentPhase } from "./agent-phases";
 import { type AgentRunState, workbenchRunState } from "./agent-run-status";
@@ -68,8 +55,8 @@ import {
   type WorkbenchTab,
 } from "./agent-workbench-panel/workbench-tab-header";
 import { BrowserTabPage } from "./agent-workbench-panel/browser-tab-page";
-import { PersonaWorkbenchHome } from "./agent-workbench-panel/persona-workbench-home";
 import { AgentKanbanView } from "./agent-workbench-panel/agent-kanban-view";
+import type { MemberReadingPositions } from "./agent-workbench-panel/use-member-reading-position";
 import {
   ProjectOsTab,
   ProjectOsTabError,
@@ -78,6 +65,9 @@ import {
 } from "./agent-workbench-panel/project-os-tab";
 import type { WorkbenchRosterSeat } from "./agent-workbench-panel/helpers";
 import { useWorkbenchSelection } from "./agent-workbench-panel/use-workbench-selection";
+import { ArtifactInlinePreviewEmbedded } from "./agent-workbench-panel/artifact-inline-preview";
+import { conversationLandingTab } from "./agent-workbench-panel/conversation-landing-tab";
+import { useOptionalArtifacts } from "./artifacts/context";
 import { WorkbenchSnapshotCache } from "@/core/cache/workbench-snapshot-cache";
 import { workspacePresetForAgent } from "@/core/workspace/workspace-presets";
 
@@ -85,6 +75,7 @@ import { workspacePresetForAgent } from "@/core/workspace/workspace-presets";
 export { hasAgentWorkbenchContent, __testing } from "./agent-workbench-utils";
 export type { AgentWorkbenchTabId } from "./agent-workbench-utils";
 export { workspaceFocusTabFromEvents } from "./agent-workbench-utils";
+export { PreviewPane } from "./agent-workbench-panel/artifact-inline-preview";
 export type { WorkbenchRosterSeat } from "./agent-workbench-panel/helpers";
 
 function AgentWorkbenchPanelImpl({
@@ -112,6 +103,7 @@ function AgentWorkbenchPanelImpl({
   onProjectCommand,
   runSettled,
   runFailed,
+  runNeedsSetup = false,
   runInterrupted,
   runBlocked,
   paused,
@@ -185,6 +177,9 @@ function AgentWorkbenchPanelImpl({
   onProjectCommand?: (command: string) => void;
   runSettled?: boolean;
   runFailed?: boolean;
+  /** The last turn could not start because no model is connected yet: a
+   * neutral setup state for 主电脑, never the failure colour. */
+  runNeedsSetup?: boolean;
   runInterrupted?: boolean;
   runBlocked?: boolean;
   threadId?: string | null;
@@ -220,10 +215,12 @@ function AgentWorkbenchPanelImpl({
   /** Group-only reliable delivery monitor. Solo chats do not poll this API. */
   showDeliveryRecovery?: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const uxCopy = workbenchUxCopy(locale);
   const { deriveAgentTiles, workbenchStatus } = useAgentWorkbenchI18n();
 
   // IndexedDB 缓存实例（跨刷新持久化）
+  const readingPositions = useRef<MemberReadingPositions>(new Map());
   const snapshotCacheRef = useRef<WorkbenchSnapshotCache | null>(null);
   const [cachedSnapshot, setCachedSnapshot] = useState<ReturnType<
     typeof useAgentWorkbenchSnapshot
@@ -327,7 +324,25 @@ function AgentWorkbenchPanelImpl({
     refetchInterval: 5000,
     refetchIntervalInBackground: false,
   });
-  const agentTiles = useMemo(() => mergeCoordinatedAgents(eventAgentTiles, coordination.data?.tasks ?? []), [eventAgentTiles, coordination.data?.tasks]);
+  const coordinationTasks = useMemo(
+    () => coordination.data?.tasks ?? [],
+    [coordination.data?.tasks],
+  );
+  const activeCoordIds = useMemo(
+    () =>
+      coordinationTasks
+        .filter((t) => t.status === "working" || t.status === "pending")
+        .map((t) => t.id),
+    [coordinationTasks],
+  );
+  const { byTask: coordLiveByTask } = useCoordinationStream(
+    threadId ?? undefined,
+    activeCoordIds,
+  );
+  const agentTiles = useMemo(
+    () => mergeCoordinatedAgents(eventAgentTiles, coordinationTasks, coordLiveByTask),
+    [eventAgentTiles, coordinationTasks, coordLiveByTask],
+  );
   const typedGroundingSources = useMemo<GroundingSource[]>(
     () =>
       evidence
@@ -432,18 +447,25 @@ function AgentWorkbenchPanelImpl({
     onSelectTab,
   });
 
-  // Optional surfaces start unchecked; opening or focusing one reveals its tab.
-  const [closedTabs, setClosedTabs] = useState<Set<AgentWorkbenchTabId>>(
-    () =>
-      new Set<AgentWorkbenchTabId>([
-        "workspace",
-        "browser",
-        "artifacts",
-        "project",
-        "diff",
-        "terminal",
-      ]),
+  // Chat conversation workbenches surface core operational tabs immediately;
+  // legacy standalone overviews reveal optional tabs on demand.
+  const [closedTabs, setClosedTabs] = useState<Set<AgentWorkbenchTabId>>(() =>
+    hideMainOverview
+      ? new Set<AgentWorkbenchTabId>()
+      : new Set<AgentWorkbenchTabId>([
+          "browser",
+          "artifacts",
+          "project",
+          "diff",
+          "terminal",
+        ]),
   );
+  // Tabs the user closed; the no-target landing tab skips them.
+  const [dismissedTabs, setDismissedTabs] = useState<
+    ReadonlySet<AgentWorkbenchTabId>
+  >(() => new Set());
+  const artifactCount = useOptionalArtifacts()?.artifacts.length ?? 0;
+  const hasArtifacts = artifactCount > 0;
   // Browser tab source: while the run streams, the inline srcDoc blocks are
   // the freshest view; once the run settles a deployed URL wins. The override
   // lets the user flip between the two when both exist.
@@ -492,23 +514,26 @@ function AgentWorkbenchPanelImpl({
   const mainRunStatus = workbenchStatus(mainBlocks, mainPhases, {
     settled: runSettled && !(emptyShell && !hasAnswer),
     failed: runFailed,
+    needsSetup: runNeedsSetup,
     interrupted: runInterrupted,
     blocked: runBlocked,
     responded: coworkResponseOnly,
   });
-  const mainRunState: AgentRunState = runFailed
-    ? "error"
-    : runInterrupted || runBlocked
-      ? "waiting"
-      : isLoading
-        ? "running"
-        : runSettled && !(emptyShell && !hasAnswer)
-          ? "done"
-          : workbenchRunState({
-              blocks: mainBlocks,
-              phases: mainPhases,
-              paused,
-            });
+  const mainRunState: AgentRunState = runNeedsSetup
+    ? "setup"
+    : runFailed
+      ? "error"
+      : runInterrupted || runBlocked
+        ? "waiting"
+        : isLoading
+          ? "running"
+          : runSettled && !(emptyShell && !hasAnswer)
+            ? "done"
+            : workbenchRunState({
+                blocks: mainBlocks,
+                phases: mainPhases,
+                paused,
+              });
   const machineRail = showMachineScopeRail ? (
     <MachineScopeRail
       agents={agentTiles}
@@ -531,18 +556,24 @@ function AgentWorkbenchPanelImpl({
     hasBoundProject ||
     (requestedActiveTab === "project" &&
       (projectOsQuery.isLoading || projectOsQuery.isError));
-  const mergeProjectHome = projectTabVisible && workspacePresetForAgent(personaId).workbench === "office";
+  const mergeProjectHome = projectTabVisible;
   const isDevelopmentWorkbench = workspacePresetForAgent(personaId).workbench === "development";
+  const workspaceFallbackTab: "project" | "diff" | "artifacts" = projectTabVisible
+    ? "project"
+    : isDevelopmentWorkbench
+      ? "diff"
+      : hasArtifacts && Boolean(threadId)
+        ? "artifacts"
+        : "diff";
   const normalizedActiveTab:
     | "agent"
     | "diff"
     | "terminal"
     | "browser"
     | "artifacts"
-    | "workspace"
     | "project" =
-    requestedActiveTab === "workspace" && mergeProjectHome
-      ? "project"
+    requestedActiveTab === "workspace"
+      ? workspaceFallbackTab
       : requestedActiveTab === "subagents" ||
     requestedActiveTab === "plan" ||
     requestedActiveTab === "design"
@@ -551,47 +582,22 @@ function AgentWorkbenchPanelImpl({
         ? "agent"
         : requestedActiveTab;
   const effectiveActiveTab =
-    isDevelopmentWorkbench && normalizedActiveTab === "workspace"
-      ? "diff"
-      : hideMainOverview &&
+    hideMainOverview &&
     normalizedActiveTab === "agent" &&
     !selectedAgent &&
     !selectedRosterSeat &&
     !selectedEffectKey
-      ? (mergeProjectHome ? "project" : isDevelopmentWorkbench ? "diff" : "workspace")
+      ? conversationLandingTab({
+          mergeProjectHome,
+          isDevelopmentWorkbench,
+          hasArtifacts: hasArtifacts && Boolean(threadId),
+          hasDiff: visibleDiffEntries.length > 0,
+          dismissed: dismissedTabs,
+        })
       : normalizedActiveTab;
   const workbenchTabs: WorkbenchTab[] = useMemo(
     () => [
-      ...(mergeProjectHome ? [{
-        id: "project" as const,
-        label: t.agentWorkbenchPages.projectTab,
-        Icon: FolderKanbanIcon,
-      }] : isDevelopmentWorkbench ? [] : [{
-        id: "workspace" as const,
-        label: workspacePresetForAgent(personaId).workbenchLabel,
-        Icon: PanelsTopLeftIcon,
-      }]),
-      {
-        id: "diff",
-        label: t.agentWorkbenchPages.diffTab,
-        Icon: ChevronRightIcon,
-      },
-      {
-        id: "terminal",
-        label: t.agentWorkbenchPages.terminalTab,
-        Icon: TerminalIcon,
-      },
-      {
-        id: "browser",
-        label: t.agentWorkbenchPages.browserTab,
-        Icon: GlobeIcon,
-      },
-      {
-        id: "artifacts",
-        label: t.conversation.artifactsTitle,
-        Icon: PackageIcon,
-      },
-      ...(projectTabVisible && !mergeProjectHome
+      ...(projectTabVisible
         ? [
             {
               id: "project" as const,
@@ -600,8 +606,36 @@ function AgentWorkbenchPanelImpl({
             },
           ]
         : []),
+      {
+        id: "artifacts",
+        label: t.conversation.artifactsTitle,
+        Icon: PackageIcon,
+        badge: artifactCount,
+      },
+      {
+        id: "browser",
+        label: t.agentWorkbenchPages.browserTab,
+        Icon: GlobeIcon,
+      },
+      {
+        id: "diff",
+        label: t.agentWorkbenchPages.diffTab,
+        Icon: FileDiffIcon,
+        badge: visibleDiffEntries.length,
+      },
+      {
+        id: "terminal",
+        label: t.agentWorkbenchPages.terminalTab,
+        Icon: TerminalIcon,
+      },
     ],
-    [t.agentWorkbenchPages, t.conversation, projectTabVisible, personaId, mergeProjectHome, isDevelopmentWorkbench],
+    [
+      artifactCount,
+      projectTabVisible,
+      t.agentWorkbenchPages,
+      t.conversation,
+      visibleDiffEntries.length,
+    ],
   );
 
   // Auto-open a tab if it becomes the effective active tab
@@ -622,6 +656,7 @@ function AgentWorkbenchPanelImpl({
         next.add(tabId);
         return next;
       });
+      setDismissedTabs((prev) => new Set(prev).add(tabId));
       if (effectiveActiveTab === tabId) {
         onSelectTab?.("agent");
       }
@@ -636,9 +671,63 @@ function AgentWorkbenchPanelImpl({
         next.delete(tabId);
         return next;
       });
+      setDismissedTabs((prev) => {
+        const next = new Set(prev);
+        next.delete(tabId);
+        return next;
+      });
       onSelectTab?.(tabId);
     },
     [onSelectTab],
+  );
+
+  const handleRestoreAllTabs = useCallback(() => {
+    setClosedTabs(new Set());
+    setDismissedTabs(new Set());
+  }, []);
+
+  const hideMainButton = Boolean(
+    hideMainOverview && !selectedAgent && !selectedRosterSeat,
+  );
+  const diffEmptyActions = (
+    <>
+      <button
+        type="button"
+        onClick={() => handleOpenTab("terminal")}
+        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border-default bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted/70"
+      >
+        <TerminalIcon className="size-3.5 text-muted-foreground" aria-hidden="true" />
+        {uxCopy.openTerminal}
+      </button>
+      <button
+        type="button"
+        onClick={() => handleOpenTab("artifacts")}
+        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border-default bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted/70"
+      >
+        <PackageIcon className="size-3.5 text-muted-foreground" aria-hidden="true" />
+        {uxCopy.openArtifacts}
+      </button>
+    </>
+  );
+  const artifactsEmptyActions = (
+    <>
+      <button
+        type="button"
+        onClick={() => handleOpenTab("browser")}
+        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border-default bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted/70"
+      >
+        <GlobeIcon className="size-3.5 text-muted-foreground" aria-hidden="true" />
+        {uxCopy.openPreview}
+      </button>
+      <button
+        type="button"
+        onClick={() => handleOpenTab("terminal")}
+        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border-default bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted/70"
+      >
+        <TerminalIcon className="size-3.5 text-muted-foreground" aria-hidden="true" />
+        {uxCopy.openTerminal}
+      </button>
+    </>
   );
 
   const visibleTabs = useMemo(
@@ -682,7 +771,6 @@ function AgentWorkbenchPanelImpl({
       browserPreviewBlocks={browserPreviewBlocks}
     />
   );
-  const personaWorkbenchPage = <PersonaWorkbenchHome personaId={personaId} />;
   // The main conversation owns the global execution narrative. A selected
   // sub-agent may still open its own computer: a complete, isolated streaming
   // conversation rather than a duplicate mixed activity trace.
@@ -693,6 +781,8 @@ function AgentWorkbenchPanelImpl({
   if (
     emptyShell &&
     effectiveActiveTab !== "project" &&
+    // Produced files are content even when no tool events were replayed.
+    !(effectiveActiveTab === "artifacts" && hasArtifacts && threadId) &&
     !selectedEffectKey &&
     !focusedProcessEvent
   ) {
@@ -709,18 +799,19 @@ function AgentWorkbenchPanelImpl({
             ? t.agentWorkbenchPanel.startingRobotProcess
             : mainRunStatus.label,
         }}
+        hideMainButton={hideMainButton}
         visibleTabs={visibleTabs}
         workbenchTabs={workbenchTabs}
         closedTabs={closedTabs}
         effectiveActiveTab={effectiveActiveTab}
         onTabClick={handleOpenTab}
         onTabClose={handleCloseTab}
+        onRestoreAllTabs={handleRestoreAllTabs}
         onClose={onClose}
         visibleDiffEntries={visibleDiffEntries}
         threadId={threadId}
         inferredWorkDir={inferredWorkDir}
         browserTabPage={browserTabPage}
-        personaWorkbenchPage={personaWorkbenchPage}
         isLoading={isLoading}
         className={className}
         machineRail={machineRail}
@@ -730,6 +821,7 @@ function AgentWorkbenchPanelImpl({
 
   const agentKanbanPage = (
     <AgentKanbanView
+      readingPositions={readingPositions.current}
       effectiveActivityView={effectiveActivityView}
       selectedRosterSeat={selectedRosterSeat}
       selectedAgent={selectedAgent}
@@ -779,29 +871,45 @@ function AgentWorkbenchPanelImpl({
         onBack={() => setSelectedEffectKey(null)}
       />
     ) : effectiveActiveTab === "diff" ? (
-      <AgentDiffPage entries={visibleDiffEntries} />
+      <AgentDiffPage entries={visibleDiffEntries} emptyActions={diffEmptyActions} />
     ) : effectiveActiveTab === "terminal" ? (
-      <TerminalPanel
-        sessionId={`agent-workbench-${threadId ?? "local"}`}
-        cwd={inferredWorkDir}
-        className="min-h-0 flex-1"
-      />
+      <Suspense
+        fallback={
+          <div
+            className="flex min-h-0 flex-1 items-center justify-center text-xs text-muted-foreground"
+            aria-busy="true"
+          />
+        }
+      >
+        <LazyTerminalPanel
+          sessionId={`agent-workbench-${threadId ?? "local"}`}
+          cwd={inferredWorkDir}
+          className="min-h-0 flex-1"
+        />
+      </Suspense>
     ) : effectiveActiveTab === "browser" ? (
       browserTabPage
-    ) : effectiveActiveTab === "workspace" ? (
-      personaWorkbenchPage
-    ) : effectiveActiveTab === "artifacts" && threadId ? (
-      // Reuses the outer ArtifactsProvider (page-level) so the artifact list
-      // synced from the backend stays visible. Wrapping in a fresh provider
-      // here reset artifacts to [] and showed "暂无预览内容" for generated
-      // outputs even though the files existed on disk.
-      <ArtifactInlinePreviewEmbedded
-        threadId={threadId}
-        currentTurnEntries={visibleDiffEntries}
-        runBlocked={runBlocked}
-        runSettled={runSettled}
-        isLoading={isLoading}
-      />
+    ) : effectiveActiveTab === "artifacts" ? (
+      threadId ? (
+        // Reuses the outer ArtifactsProvider (page-level) so the artifact list
+        // synced from the backend stays visible. Wrapping in a fresh provider
+        // here reset artifacts to [] and showed "暂无预览内容" for generated
+        // outputs even though the files existed on disk.
+        <ArtifactInlinePreviewEmbedded
+          threadId={threadId}
+          currentTurnEntries={visibleDiffEntries}
+          runBlocked={runBlocked}
+          runSettled={runSettled}
+          isLoading={isLoading}
+        />
+      ) : (
+        <WorkbenchEmptyPage
+          icon={PackageIcon}
+          title={t.conversation.artifactsTitle}
+          description={t.conversation.noChangesArtifacts}
+          actions={artifactsEmptyActions}
+        />
+      )
     ) : effectiveActiveTab === "project" ? (
       boundProject ? (
         <ProjectOsTab
@@ -833,12 +941,13 @@ function AgentWorkbenchPanelImpl({
   return (
     <div
       className={cn(
-        "flex size-full min-h-0 flex-col bg-[color:color-mix(in_oklch,var(--muted)_46%,var(--background))]",
+        "flex size-full min-h-0 flex-col bg-[color:color-mix(in_oklab,var(--muted)_46%,var(--background))]",
         className,
       )}
     >
       <WorkbenchTabHeader
-        actions={threadId && effectiveActiveTab !== "project" && effectiveActiveTab !== "workspace" ? <CoworkSearchMenu threadId={threadId} /> : null}
+        actions={threadId && effectiveActiveTab !== "project" ? <CoworkSearchMenu threadId={threadId} /> : null}
+        hideMainButton={hideMainButton}
         mainButton={{
           active:
             effectiveActiveTab === "agent" &&
@@ -856,15 +965,14 @@ function AgentWorkbenchPanelImpl({
         effectiveActiveTab={effectiveActiveTab}
         onTabClick={handleOpenTab}
         onTabClose={handleCloseTab}
+        onRestoreAllTabs={handleRestoreAllTabs}
         onClose={onClose}
         workspaceLabel={selectedAgent ? (selectedAgent.codename ?? selectedAgent.name) : workspaceLabel}
-        showWorkspaceLabel
+        showWorkspaceLabel={!selectedAgent}
         mainRunStatusLabel={selectedAgent ? (selectedAgent.status === "running" ? t.agentWorkbenchPanel.agentStatusRunning : selectedAgent.status === "error" ? t.agentWorkbenchPanel.agentStatusError : selectedAgent.status) : mainRunStatus.label}
       />
 
-      {threadId &&
-      effectiveActiveTab !== "project" &&
-      effectiveActiveTab !== "workspace" ? (
+      {threadId && effectiveActiveTab !== "project" ? (
         <>
           {showDeliveryRecovery ? (
             <CollaborationDeliveryRecovery threadId={threadId} />
@@ -878,303 +986,7 @@ function AgentWorkbenchPanelImpl({
       >
         {effectiveEmbeddedPage}
       </section>
-      {effectiveActiveTab === "project" || effectiveActiveTab === "workspace"
-        ? null
-        : machineRail}
-    </div>
-  );
-}
-
-const LazyStreamdown = lazy(
-  () => import("@/components/ai-elements/streamdown-host"),
-);
-
-/**
- * Two-state artifact panel for the workbench's "产物" tab.
- *
- * State 1 – List view (default):
- *   A single flat list of all artifacts. Current-turn files appear first
- *   with a ✨ "本轮" badge; history files follow without grouping headers.
- *
- * State 2 – Preview view:
- *   Full-bleed preview of the selected file with a back button in the
- *   header to return to the list. This mirrors the drawer's ArtifactPanel
- *   / ArtifactFileDetail two-state pattern so the two surfaces feel
- *   consistent.
- */
-function ArtifactInlinePreviewEmbedded({
-  threadId,
-  currentTurnEntries = [],
-  runBlocked,
-  runSettled,
-  isLoading,
-}: {
-  threadId: string;
-  currentTurnEntries?: DiffEntry[];
-  runBlocked?: boolean;
-  runSettled?: boolean;
-  isLoading?: boolean;
-}) {
-  const {
-    artifacts,
-    selectedArtifact: externalSelected,
-    select,
-  } = useArtifacts();
-  const { t } = useI18n();
-  const streamdownPlugins = useStreamdownPlugins();
-
-  const currentTurnRefs = useMemo(() => {
-    const seen = new Set<string>();
-    const refs: string[] = [];
-    for (const entry of currentTurnEntries) {
-      const ref = normalizeWorkspaceArtifactRef(entry.path, threadId);
-      if (seen.has(ref)) continue;
-      seen.add(ref);
-      refs.push(ref);
-    }
-    return refs;
-  }, [currentTurnEntries, threadId]);
-
-  const currentTurnSet = useMemo(
-    () => new Set(currentTurnRefs),
-    [currentTurnRefs],
-  );
-
-  // Single flat list: current-turn first (in their natural order), then history.
-  const allFiles = useMemo(() => {
-    const cur: string[] = [];
-    const hist: string[] = [];
-    for (const f of artifacts ?? []) {
-      if (currentTurnSet.has(f)) cur.push(f);
-      else hist.push(f);
-    }
-    return [...cur, ...hist];
-  }, [artifacts, currentTurnSet]);
-
-  // Preview state: which file is being viewed full-screen. `null` = list view.
-  const [previewing, setPreviewing] = useState<string | null>(null);
-
-  // When an external selection arrives (e.g. clicking a filename in chat),
-  // jump straight to the preview view for that file.
-  useEffect(() => {
-    if (externalSelected && allFiles.includes(externalSelected)) {
-      setPreviewing(externalSelected);
-      // Also sync the shared context so the drawer stays in sync.
-      select(externalSelected);
-    }
-  }, [externalSelected, allFiles, select]);
-
-  const handleSelect = useCallback(
-    (path: string) => {
-      setPreviewing(path);
-      select(path);
-    },
-    [select],
-  );
-
-  const handleBack = useCallback(() => {
-    setPreviewing(null);
-  }, []);
-
-  if (allFiles.length === 0) {
-    const detail = runBlocked
-      ? t.streaming.blockedOnUser
-      : isLoading
-        ? t.agentWorkbenchPanel.agentStatusRunning
-        : runSettled
-          ? t.livePreview.emptyHint
-          : t.agentWorkbenchPanel.agentStatusPending;
-    return (
-      <div className="flex flex-1 items-center justify-center p-6">
-        <div className="flex max-w-xs flex-col items-center text-center">
-          <div className="mb-3 flex size-10 items-center justify-center rounded-xl border border-border-subtle bg-muted/45">
-            <PackageIcon className="size-4 text-muted-foreground" />
-          </div>
-          <p className="text-sm font-medium text-foreground">
-            {t.conversation.noPreviewArtifacts}
-          </p>
-          <p className="mt-1 text-xs leading-5 text-muted-foreground">
-            {detail}
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  // ── Preview view ──
-  if (previewing) {
-    return (
-      <PreviewPane
-        filepath={previewing}
-        threadId={threadId}
-        streamdownPlugins={streamdownPlugins}
-        onBack={handleBack}
-      />
-    );
-  }
-
-  // ── List view ──
-  return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <div className="flex-1 overflow-y-auto">
-        {allFiles.map((f) => (
-          <FileListRow
-            key={f}
-            filepath={f}
-            isCurrentTurn={currentTurnSet.has(f)}
-            onSelect={handleSelect}
-          />
-        ))}
-      </div>
-    </div>
-  );
-}
-
-/* ─────────────────────── List row ─────────────────────── */
-
-function FileListRow({
-  filepath,
-  isCurrentTurn = false,
-  onSelect,
-}: {
-  filepath: string;
-  isCurrentTurn?: boolean;
-  onSelect: (path: string) => void;
-}) {
-  const displayPath = artifactDisplayPath(filepath);
-  const name = getFileName(displayPath);
-  return (
-    <button
-      type="button"
-      onClick={() => onSelect(filepath)}
-      className="flex w-full items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-muted/50"
-    >
-      <span className="flex size-5 shrink-0 items-center justify-center text-muted-foreground">
-        {getFileIcon(displayPath, "size-3.5")}
-      </span>
-      <span className="min-w-0 flex-1 truncate text-xs text-foreground">
-        {name}
-      </span>
-      {isCurrentTurn && (
-        <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-accent/15 px-1.5 py-0.5 text-xs font-medium text-accent">
-          <SparklesIcon className="size-2.5" />
-          本轮
-        </span>
-      )}
-    </button>
-  );
-}
-
-/* ─────────────────────── Preview pane (full-screen) ─────────────────────── */
-
-export function PreviewPane({
-  filepath,
-  threadId,
-  streamdownPlugins,
-  onBack,
-}: {
-  filepath: string;
-  threadId: string;
-  streamdownPlugins: Pick<StreamdownProps, "remarkPlugins" | "rehypePlugins">;
-  onBack: () => void;
-}) {
-  const { t } = useI18n();
-  const displayPath = artifactDisplayPath(filepath);
-  const isWriteFile = filepath.startsWith("write-file:");
-  const { content, url, isLoading, refetch } = useArtifactContent({
-    filepath,
-    threadId,
-    enabled: !isWriteFile,
-  });
-  const effectiveContent = isWriteFile ? "" : (content ?? "");
-
-  const lang = checkCodeFile(displayPath).language;
-  const isHtml = lang === "html";
-  const isMarkdown = lang === "markdown";
-  const officeKind = officeArtifactKind(displayPath);
-
-  return (
-    <div className="flex min-h-0 size-full flex-col">
-      {/* Header with back button */}
-      <div className="flex shrink-0 items-center gap-2 border-b border-border-subtle bg-muted/30 px-2 py-1.5">
-        <button
-          type="button"
-          onClick={onBack}
-          className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          aria-label={t.common.back}
-        >
-          <ArrowLeftIcon className="size-3.5" />
-        </button>
-        <span className="flex size-5 shrink-0 items-center justify-center">
-          {getFileIcon(displayPath, "size-3")}
-        </span>
-        <span className="min-w-0 flex-1 truncate text-xs font-medium">
-          {getFileName(displayPath)}
-        </span>
-        {lang && (
-          <span className="shrink-0 text-xs text-muted-foreground uppercase">
-            {lang}
-          </span>
-        )}
-        <a
-          href={urlOfArtifact({ filepath, threadId, download: true })}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          aria-label={t.common.download}
-        >
-          <DownloadIcon className="size-3" />
-        </a>
-      </div>
-
-      {/* Content */}
-      <div className="relative min-h-0 flex-1 overflow-hidden">
-        {isLoading && (
-          <div className="absolute inset-0 z-10 flex items-center justify-center bg-background/60 text-xs text-muted-foreground">
-            {t.common.loading}…
-          </div>
-        )}
-        {officeKind ? (
-          <OfficePreview
-            displayPath={displayPath}
-            filepath={filepath}
-            isMock={false}
-            kind={officeKind}
-            threadId={threadId}
-          />
-        ) : isMarkdown ? (
-          <div className="size-full overflow-auto px-4 py-3">
-            <Suspense
-              fallback={
-                <div className="size-full whitespace-pre-wrap break-words py-2 text-sm text-muted-foreground">
-                  {effectiveContent}
-                </div>
-              }
-            >
-              <LazyStreamdown
-                className="size-full"
-                {...streamdownPlugins}
-                components={{ a: ArtifactLink }}
-              >
-                {effectiveContent}
-              </LazyStreamdown>
-            </Suspense>
-          </div>
-        ) : isHtml ? (
-          <HtmlPreview
-            artifactRef={filepath}
-            content={effectiveContent}
-            filepath={displayPath}
-            onSaved={() => void refetch()}
-            threadId={threadId}
-            url={url}
-          />
-        ) : (
-          <div className="flex size-full items-center justify-center p-4 text-xs text-muted-foreground">
-            此文件类型暂不支持预览
-          </div>
-        )}
-      </div>
+      {effectiveActiveTab === "project" ? null : machineRail}
     </div>
   );
 }

@@ -1,0 +1,8 @@
+{
+  "name": "echo-desktop-hithink-market",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "@hithink-tech/hithink-finance-cli": "0.2.6"
+  }
+}

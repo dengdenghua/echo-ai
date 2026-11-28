@@ -1,7 +1,9 @@
-import { useState } from "react";
-import { Loader2Icon } from "lucide-react";
+import { useRef, useState } from "react";
+import { ListFilterIcon, Loader2Icon } from "lucide-react";
 
 import { useI18n } from "@/core/i18n/hooks";
+import { sessionStatusCopy } from "@/core/i18n/locales/session-status";
+import { useSessionStatusMenuOpener } from "@/core/realtime/session-status-menu";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -9,36 +11,29 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 
-export interface ContextWindowSegment {
-  label: string;
-  tokens: number;
-  color: string;
-}
+import {
+  ContextMeter,
+  ContextUsageDetails,
+  contextUsage,
+  ringColorClass,
+  type ContextWindowSegment,
+} from "./context-usage-details";
+
+export type { ContextWindowSegment } from "./context-usage-details";
 
 interface ContextWindowBarProps {
   contextTokens?: number;
   maxContextTokens?: number;
   isCompressingContext?: boolean;
+  /** Used only where no header status menu is mounted; where one is, the
+   * popover links there and the menu compresses. */
   onCompressContext?: () => void | Promise<void>;
   segments?: ContextWindowSegment[];
 }
 
-function compactTokenCount(value: number): string {
-  if (value >= 1_000_000) {
-    return `${Number((value / 1_000_000).toFixed(1))}M`;
-  }
-  if (value >= 1_000) {
-    return `${Number((value / 1_000).toFixed(1))}K`;
-  }
-  return value.toLocaleString();
-}
-
-function ringColorClass(progress: number): string {
-  if (progress >= 0.95) return "text-destructive";
-  if (progress >= 0.8) return "text-warning";
-  if (progress >= 0.5) return "text-primary";
-  return "text-muted-foreground";
-}
+/** With the header status menu on the page the meter is a duplicate, so it
+ * only shows up once the window is filling. */
+const SHOW_BESIDE_MENU_PERCENT = 50;
 
 export function ContextWindowBar({
   contextTokens = 0,
@@ -47,24 +42,28 @@ export function ContextWindowBar({
   onCompressContext,
   segments = [],
 }: ContextWindowBarProps) {
-  const { t } = useI18n();
-  const [hoveredLabel, setHoveredLabel] = useState<string | null>(null);
-  const progress =
-    maxContextTokens > 0 && contextTokens > 0
-      ? Math.min(contextTokens / maxContextTokens, 1)
-      : 0;
-  const percentage = Math.round(progress * 100);
-  const remainingTokens = Math.max(0, maxContextTokens - contextTokens);
-  const summary = `${compactTokenCount(contextTokens)} / ${compactTokenCount(
+  const { t, locale } = useI18n();
+  const [open, setOpen] = useState(false);
+  const openStatusMenu = useSessionStatusMenuOpener();
+  // Handing over to the status menu: keep focus from snapping back to the
+  // meter, which would dismiss the menu as it opens.
+  const handingOff = useRef(false);
+  const { progress, percentage, summary } = contextUsage(
+    contextTokens,
     maxContextTokens,
-  )} (${percentage}%)`;
-  const circumference = 2 * Math.PI * 7;
-  const strokeLength = circumference * progress;
+  );
   const colorClass = ringColorClass(progress);
-  const freeLabel = t.contextWindow.freeSpace ?? "Free space";
+  if (
+    openStatusMenu &&
+    !open &&
+    !isCompressingContext &&
+    percentage < SHOW_BESIDE_MENU_PERCENT
+  ) {
+    return null;
+  }
 
   return (
-    <DropdownMenu>
+    <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
         <button
           type="button"
@@ -79,33 +78,7 @@ export function ContextWindowBar({
           aria-valuemax={100}
           aria-valuenow={percentage}
         >
-          <svg aria-hidden viewBox="0 0 18 18" className="size-4 -rotate-90">
-            <circle
-              cx="9"
-              cy="9"
-              r="7"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              className="opacity-20"
-            />
-            {progress > 0 ? (
-              <circle
-                cx="9"
-                cy="9"
-                r="7"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeDasharray={`${strokeLength} ${circumference}`}
-                className={cn(
-                  "transition-[stroke-dasharray] duration-slow",
-                  isCompressingContext && "animate-pulse",
-                )}
-              />
-            ) : null}
-          </svg>
+          <ContextMeter progress={progress} compressing={isCompressingContext} />
           <span className="sr-only">{summary}</span>
         </button>
       </DropdownMenuTrigger>
@@ -114,96 +87,21 @@ export function ContextWindowBar({
         side="top"
         sideOffset={8}
         className="w-[22rem] rounded-xl border-border-default p-3"
+        onCloseAutoFocus={(event) => {
+          if (!handingOff.current) return;
+          handingOff.current = false;
+          event.preventDefault();
+        }}
       >
-        <div className="flex items-center justify-between gap-3 text-xs">
-          <span className="font-medium text-foreground">
-            {t.contextWindow.title}
-          </span>
-          <span className="font-mono tabular-nums text-muted-foreground">
-            {summary}
-          </span>
-        </div>
-        <div className="mt-2 flex h-2 overflow-hidden rounded-full bg-muted/80 p-0.5 gap-0.5">
-          {segments.length > 0 ? (
-            segments.map((segment) => {
-              const segPct = maxContextTokens > 0 ? (segment.tokens / maxContextTokens) * 100 : 0;
-              if (segPct <= 0) return null;
-              const isHovered = hoveredLabel === segment.label;
-              return (
-                <div
-                  key={segment.label}
-                  className={cn(
-                    "h-full rounded-full transition-all duration-200",
-                    segment.color,
-                    hoveredLabel && !isHovered ? "opacity-35 scale-y-90" : "opacity-100",
-                    isHovered && "ring-1 ring-foreground/40 shadow-xs scale-y-110",
-                  )}
-                  style={{ width: `${Math.max(segPct, 0.6)}%` }}
-                  title={`${segment.label}: ${compactTokenCount(segment.tokens)} (${Math.round(segPct * 10) / 10}%)`}
-                />
-              );
-            })
-          ) : (
-            <div
-              className="h-full rounded-full bg-foreground/25 transition-[width]"
-              style={{ width: `${percentage}%` }}
-            />
-          )}
-        </div>
-        <div className="mt-3 space-y-1 text-xs">
-          {segments.map((segment) => {
-            const isHovered = hoveredLabel === segment.label;
-            return (
-              <div
-                key={segment.label}
-                onMouseEnter={() => setHoveredLabel(segment.label)}
-                onMouseLeave={() => setHoveredLabel(null)}
-                className={cn(
-                  "flex items-center justify-between gap-3 rounded-md px-1.5 py-0.5 transition-colors cursor-default",
-                  isHovered ? "bg-muted/70" : "hover:bg-muted/40",
-                )}
-              >
-                <span className="flex min-w-0 items-center gap-2">
-                  <span
-                    className={cn(
-                      "size-2 shrink-0 rounded-full transition-transform",
-                      segment.color,
-                      isHovered && "scale-125 ring-1 ring-foreground/30",
-                    )}
-                    aria-hidden="true"
-                  />
-                  <span className={cn("truncate transition-colors", isHovered && "text-foreground font-medium")}>
-                    {segment.label}
-                  </span>
-                </span>
-                <span className="shrink-0 font-mono tabular-nums text-muted-foreground">
-                  {compactTokenCount(segment.tokens)}
-                  {maxContextTokens > 0
-                    ? ` (${Math.round((segment.tokens / maxContextTokens) * 1000) / 10}%)`
-                    : ""}
-                </span>
-              </div>
-            );
-          })}
-          <div className="flex items-center justify-between gap-3 text-muted-foreground">
-            <span className="flex min-w-0 items-center gap-2">
-              <span
-                className="size-2 shrink-0 rounded-full bg-muted-foreground/30"
-                aria-hidden="true"
-              />
-              <span className="truncate">{freeLabel}</span>
-            </span>
-            <span className="font-mono tabular-nums">
-              {compactTokenCount(remainingTokens)}
-              {maxContextTokens > 0
-                ? ` (${Math.round((remainingTokens / maxContextTokens) * 1000) / 10}%)`
-                : ""}
-            </span>
-          </div>
-        </div>
-        {onCompressContext ? (
+        <ContextUsageDetails
+          contextTokens={contextTokens}
+          maxContextTokens={maxContextTokens}
+          segments={segments}
+        />
+        {onCompressContext && !openStatusMenu ? (
           <button
             type="button"
+            data-testid="context-window-compress-btn"
             onClick={() => void onCompressContext()}
             disabled={isCompressingContext || contextTokens <= 0}
             className="mt-3 flex h-8 w-full items-center justify-center gap-2 rounded-lg bg-muted text-xs text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground disabled:cursor-default disabled:opacity-50"
@@ -217,6 +115,20 @@ export function ContextWindowBar({
             {isCompressingContext
               ? t.contextCompressor.compressing
               : t.agentWorkbenchPages.contextCompress}
+          </button>
+        ) : null}
+        {openStatusMenu ? (
+          <button
+            type="button"
+            onClick={() => {
+              handingOff.current = true;
+              setOpen(false);
+              window.setTimeout(openStatusMenu, 0);
+            }}
+            className="mt-2 flex h-8 w-full items-center justify-center gap-2 rounded-lg border border-border/60 bg-background text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+          >
+            <ListFilterIcon className="size-3.5" aria-hidden="true" />
+            {sessionStatusCopy(locale).openInPanel}
           </button>
         ) : null}
       </DropdownMenuContent>

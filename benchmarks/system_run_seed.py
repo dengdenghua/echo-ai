@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from benchmarks.eval_harness import CaseResult, EvalCase, SuiteReport, Trajectory, Verdict
-from runtime.safety.evolution.behavioral_surpass_evidence import (
+from runtime.safety.evolution.certifications.behavioral_surpass_evidence import (
     behavioral_system_provenance_digest,
     validate_behavioral_system_provenance,
 )

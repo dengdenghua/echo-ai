@@ -3,8 +3,8 @@ import {
   apiGet,
   apiPatch,
   apiPost,
+  apiPut,
   failureDetail,
-  untypedApi,
   type ApiFailure,
 } from "@/core/api/request";
 
@@ -88,11 +88,10 @@ export async function searchMemory(
   query: string,
   limit = 20,
 ): Promise<MemorySearchResult[]> {
-  return untypedApi.get<MemorySearchResult[]>("/api/memory/search", {
-    reason: "the `limit` query param is not declared in the OpenAPI snapshot",
+  return (await apiGet("/api/memory/search", {
     query: { q: query, limit },
     errorMessage: failed("Failed to search memory"),
-  });
+  })) as MemorySearchResult[];
 }
 
 export async function reloadMemory(): Promise<MemoryData> {
@@ -167,11 +166,13 @@ export async function getMemoryConfig(): Promise<MemoryConfig> {
 export async function updateMemoryConfig(
   patch: MemoryConfigPatch,
 ): Promise<MemoryConfig> {
-  return untypedApi.put<MemoryConfig>("/api/memory/config", {
-    reason: "the snapshot declares no request body for PUT /api/memory/config",
-    body: patch,
-    errorMessage: failed("Failed to update memory config"),
-  });
+  return looseBody(
+    await apiPut("/api/memory/config", {
+      body: patch,
+      errorMessage: failed("Failed to update memory config"),
+    }),
+    isMemoryConfig,
+  );
 }
 
 export async function exportMemory(): Promise<MemoryData> {

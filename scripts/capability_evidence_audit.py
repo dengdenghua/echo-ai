@@ -23,7 +23,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 
-from runtime.safety.evolution.codex_gap import CAPABILITIES
+from runtime.safety.evolution.certifications.codex_gap import CAPABILITIES
 
 _SUMMARY = re.compile(r"(?:(\d+) failed)?,?\s*(\d+) passed", re.IGNORECASE)
 

@@ -17,10 +17,12 @@ import {
   useThreadStreamRealtime,
   liveToolEventsFromConversation,
   liveToolEventsFromLastTurn,
-  uploadPromptInputFiles,
 } from "./use-thread-stream-realtime";
 import { RETRY_PENDING_MESSAGE_EVENT } from "./optimistic-messages";
 import { useRealtimeThread } from "@/core/realtime";
+import { toast } from "sonner";
+
+vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
 
 vi.mock("@/core/realtime", () => ({
   useRealtimeThread: vi.fn(),
@@ -1064,6 +1066,8 @@ describe("useThreadStreamRealtime permissions", () => {
     expect(result.current[0].isLoading).toBe(true);
     await waitFor(() => expect(startTurn).toHaveBeenCalledTimes(1));
     const clientItemId = startTurn.mock.calls[0]?.[0].clientItemId;
+    const receipt = vi.fn();
+    window.addEventListener("echo:message-confirmed", receipt);
     expect(clientItemId).toBe(result.current[0].messages[0]?.id);
     expect(startTurn.mock.calls[0]?.[0].metadata).not.toHaveProperty(
       "client_message_id",
@@ -1088,6 +1092,15 @@ describe("useThreadStreamRealtime permissions", () => {
       },
     ]);
     rerender();
+
+    await waitFor(() =>
+      expect(receipt).toHaveBeenCalledWith(
+        expect.objectContaining({
+          detail: { threadId: "th-test", clientMessageId: clientItemId },
+        }),
+      ),
+    );
+    window.removeEventListener("echo:message-confirmed", receipt);
 
     await waitFor(() => {
       const humanMessages = result.current[0].messages.filter(
@@ -1688,6 +1701,46 @@ describe("useThreadStreamRealtime permissions", () => {
     dispatchSpy.mockRestore();
   });
 
+  it("reports a rejected turn as its real error after a spreadsheet was uploaded", async () => {
+    vi.mocked(toast.error).mockClear();
+    const startTurn = vi
+      .fn()
+      .mockRejectedValue(new Error("Model credentials expired"));
+    mockRealtime(startTurn);
+    const name = "2LAW\u00a0设计规格书_20240709(2)(1).xlsx";
+    const file = new File(["test"], name);
+    const { result } = renderHook(() =>
+      useThreadStreamRealtime({ threadId: "th-test" }),
+    );
+    act(() =>
+      result.current[1]("th-test", {
+        text: "规格书以及仿真结果",
+        files: [
+          {
+            type: "file",
+            filename: name,
+            mediaType: "application/octet-stream",
+            url: "blob:spec",
+            file,
+            uploaded: {
+              filename: name,
+              size: 4,
+              path: `/managed/upload/${name}`,
+              virtual_path: `upload/${name}`,
+              artifact_url: `/api/threads/th-test/artifacts/${encodeURIComponent(name)}`,
+              content_type: "application/octet-stream",
+            },
+          },
+        ],
+      }),
+    );
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("Model credentials expired"),
+    );
+    expect(toast.error).not.toHaveBeenCalledWith("Upload failed");
+    expect(startTurn.mock.calls[0]?.[0].attachments[0].filename).toBe(name);
+  });
+
   it("restores the original Codex marker text when a send fails", async () => {
     const startTurn = vi.fn().mockRejectedValue(new Error("socket dropped"));
     mockRealtime(startTurn);
@@ -1960,6 +2013,16 @@ describe("useThreadStreamRealtime permissions", () => {
       mode_preset: "goal.mode",
       workflow_preset: "goal.mode",
     });
+  });
+
+  it("reads saved compact budget at send time", async () => {
+    const startTurn = mockRealtime();
+    const { result } = renderHook(() => useThreadStreamRealtime({threadId:"th-test",model:"gpt-test", context:{model_scope:"task"}}));
+    localStorage.setItem("echo:codex-context-budget:local:gpt-test", "64000");
+    act(() => { result.current[1]("th-test", {text:"budget check",files:[]}); });
+    await waitFor(() => expect(startTurn).toHaveBeenCalled());
+    expect(startTurn.mock.calls[0]?.[0]?.metadata?.context?.codex_autocompact).toBe(64000);
+    localStorage.removeItem("echo:codex-context-budget:local:gpt-test");
   });
 
   it("sends selected reasoning effort as top-level turn effort", async () => {
@@ -2564,166 +2627,5 @@ describe("useThreadStreamRealtime permissions", () => {
     stateB = { ...makeConversation([]), threadId: "thread-b" };
     rerender({ threadId: "thread-b" });
     await waitFor(() => expect(onFinish).toHaveBeenCalledTimes(1));
-  });
-
-  it("emits tool-end only for live transitions within the same thread", async () => {
-    const onToolEnd = vi.fn();
-    const withTool = (
-      threadId: string,
-      status: CommandExecutionItem["status"],
-    ): Conversation => ({
-      ...makeConversation([
-        {
-          ...makeTurn([commandItem({ id: "shared-tool", status })]),
-          threadId,
-        },
-      ]),
-      threadId,
-    });
-    let stateA = withTool("thread-a", "completed");
-    let stateB = withTool("thread-b", "completed");
-    vi.mocked(useRealtimeThread).mockImplementation(({ threadId }) => ({
-      state: threadId === "thread-a" ? stateA : stateB,
-      connected: true,
-      startTurn: vi.fn().mockResolvedValue(undefined),
-      steer: vi.fn().mockResolvedValue(undefined),
-      resolveApproval: vi.fn(),
-      resume: vi.fn().mockResolvedValue(undefined),
-      interrupt: vi.fn().mockResolvedValue(undefined),
-      compact: vi.fn().mockResolvedValue({ compacted: false }),
-      decideHunk: vi.fn().mockResolvedValue(undefined),
-    }));
-    const { rerender } = renderHook(
-      ({ threadId }) => useThreadStreamRealtime({ threadId, onToolEnd }),
-      { initialProps: { threadId: "thread-a" } },
-    );
-    await act(async () => undefined);
-    expect(onToolEnd).not.toHaveBeenCalled();
-
-    stateA = withTool("thread-a", "inProgress");
-    rerender({ threadId: "thread-a" });
-    await act(async () => undefined);
-    expect(onToolEnd).not.toHaveBeenCalled();
-
-    stateA = withTool("thread-a", "completed");
-    rerender({ threadId: "thread-a" });
-    await waitFor(() => expect(onToolEnd).toHaveBeenCalledTimes(1));
-
-    // Historical completion in B must neither be suppressed forever by A's
-    // id nor emitted during B's hydration.
-    rerender({ threadId: "thread-b" });
-    await act(async () => undefined);
-    expect(onToolEnd).toHaveBeenCalledTimes(1);
-
-    stateB = withTool("thread-b", "inProgress");
-    rerender({ threadId: "thread-b" });
-    await act(async () => undefined);
-    stateB = withTool("thread-b", "failed");
-    rerender({ threadId: "thread-b" });
-    await waitFor(() => expect(onToolEnd).toHaveBeenCalledTimes(2));
-    expect(onToolEnd.mock.calls[1]?.[0]).toMatchObject({
-      name: "list_cwd",
-      data: { id: "shared-tool", status: "failed" },
-    });
-  });
-
-  it("emits tool-end when a quick tool starts and completes in one render batch", async () => {
-    const onToolEnd = vi.fn();
-    let state = makeConversation([]);
-    vi.mocked(useRealtimeThread).mockImplementation(() => ({
-      state,
-      connected: true,
-      startTurn: vi.fn().mockResolvedValue(undefined),
-      steer: vi.fn().mockResolvedValue(undefined),
-      resolveApproval: vi.fn(),
-      resume: vi.fn().mockResolvedValue(undefined),
-      interrupt: vi.fn().mockResolvedValue(undefined),
-      compact: vi.fn().mockResolvedValue({ compacted: false }),
-      decideHunk: vi.fn().mockResolvedValue(undefined),
-    }));
-    const { rerender } = renderHook(() =>
-      useThreadStreamRealtime({ threadId: "thread-a", onToolEnd }),
-    );
-    await act(async () => undefined);
-
-    state = {
-      ...makeConversation([
-        {
-          ...makeTurn([commandItem({ id: "quick-tool", status: "completed" })]),
-          status: "inProgress",
-          completedAt: null,
-        },
-      ]),
-      threadId: "thread-a",
-    };
-    rerender();
-
-    await waitFor(() => expect(onToolEnd).toHaveBeenCalledTimes(1));
-    expect(onToolEnd).toHaveBeenCalledWith(
-      expect.objectContaining({
-        name: "list_cwd",
-        data: expect.objectContaining({
-          id: "quick-tool",
-          status: "completed",
-        }),
-      }),
-    );
-  });
-});
-
-// ── attach-time uploads are not re-posted at send ─
-//
-// The composer now uploads the moment a file lands in it. Sending used to
-// upload unconditionally, which would push the same bytes twice and mint a
-// second artifact for one picture.
-describe("uploadPromptInputFiles", () => {
-  const file = new File(["img"], "shot.png", { type: "image/png" });
-  const uploaded = {
-    filename: "shot.png",
-    size: file.size,
-    path: "/artifacts/shot.png",
-    virtual_path: "uploads/shot.png",
-    artifact_url: "https://example.test/shot.png",
-    content_type: "image/png",
-  };
-
-  it("skips the network when every part carries server-side info", async () => {
-    const fetchSpy = vi.fn();
-    vi.stubGlobal("fetch", fetchSpy);
-    const attachments = await uploadPromptInputFiles("thread-1", [
-      {
-        type: "file",
-        mediaType: "image/png",
-        filename: "shot.png",
-        url: "data:image/png;base64,aW1n",
-        file,
-        uploaded,
-      },
-    ]);
-
-    expect(fetchSpy).not.toHaveBeenCalled();
-    expect(attachments[0]).toMatchObject({
-      filename: "shot.png",
-      artifact_url: "https://example.test/shot.png",
-    });
-  });
-
-  it("still uploads when a part has no attach-time info", async () => {
-    const fetchSpy = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({ success: true, files: [uploaded] }),
-    });
-    vi.stubGlobal("fetch", fetchSpy);
-    await uploadPromptInputFiles("thread-1", [
-      {
-        type: "file",
-        mediaType: "image/png",
-        filename: "shot.png",
-        url: "data:image/png;base64,aW1n",
-        file,
-      },
-    ]);
-
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 });

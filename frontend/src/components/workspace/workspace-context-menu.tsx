@@ -1,7 +1,33 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { taskWorkspaceRoute } from "@/core/router/task-workspace-route";
 import { worktreeCopy } from "@/core/i18n/locales/worktrees";
+import { sessionStatusCopy } from "@/core/i18n/locales/session-status";
+import { registerSessionStatusMenu } from "@/core/realtime/session-status-menu";
+import { artifactDisplayPath } from "@/core/artifacts/utils";
+import { getFileIcon, getFileName } from "@/core/utils/files";
+import { useOptionalArtifacts } from "./artifacts/context";
+import {
+  SessionStatusGlyph,
+  contextUsage,
+  ringColorClass,
+} from "./chat-input-box/context-usage-details";
+
+/** The menu lists the first few outputs; the 产物 tab has them all. */
+const OUTPUTS_SHOWN = 5;
+import {
+  SessionContextSection,
+  SessionEnvironmentRows,
+  type SessionContextStatus,
+  type SessionEnvironment,
+} from "./session-status-sections";
+import { SessionEngineQuotaSection } from "./session-engine-quota";
+import {
+  readSessionStatusRailOpen,
+  useSessionStatusRail,
+  writeSessionStatusRailOpen,
+} from "./session-status-rail-slot";
 import { WorktreeDialog } from "./worktree-dialog";
 import {
   FileDiffIcon,
@@ -12,6 +38,7 @@ import {
   ListFilterIcon,
   MonitorIcon,
   RefreshCwIcon,
+  XIcon,
 } from "lucide-react";
 
 import {
@@ -23,6 +50,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { RoutedWebLink } from "@/components/ui/routed-web-link";
 import { useI18n } from "@/core/i18n/hooks";
+import { cn } from "@/lib/utils";
 import {
   isPrivateAgentGroundingSource,
   type GroundingSource,
@@ -30,12 +58,132 @@ import {
 import { useGitSummary } from "@/core/workspace/use-git-summary";
 import { buildObservedReferenceTabs } from "./agent-workbench-pages";
 import type { LiveToolEvent } from "./live-tool-timeline";
+import {
+  SessionBackgroundTasks,
+  useSessionBackgroundTasks,
+} from "./session-background-tasks";
 import { toWorkBlocks } from "./work-blocks";
+
+import { HeaderActionTooltip, headerActionClass } from "./header-action";
 
 interface Source {
   title: string;
   path?: string;
   url?: string;
+}
+
+const DOCKED_ROW_CLASS =
+  "flex min-h-8 w-full items-center gap-2.5 rounded-lg px-2 py-1 text-left text-xs transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50";
+
+function StatusSectionHeading({
+  inMenu,
+  className,
+  children,
+}: {
+  inMenu: boolean;
+  className: string;
+  children: ReactNode;
+}) {
+  if (inMenu) {
+    return <DropdownMenuLabel className={className}>{children}</DropdownMenuLabel>;
+  }
+  return <div className={className}>{children}</div>;
+}
+
+function StatusActionRow({
+  inMenu,
+  menuRowClass,
+  title,
+  disabled,
+  onAction,
+  keepMenuOpen = false,
+  children,
+}: {
+  inMenu: boolean;
+  menuRowClass: string;
+  title?: string;
+  disabled?: boolean;
+  onAction: () => void;
+  keepMenuOpen?: boolean;
+  children: ReactNode;
+}) {
+  if (inMenu) {
+    return (
+      <DropdownMenuItem
+        className={menuRowClass}
+        title={title}
+        disabled={disabled}
+        onSelect={(event) => {
+          if (keepMenuOpen) event.preventDefault();
+          onAction();
+        }}
+      >
+        {children}
+      </DropdownMenuItem>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className={DOCKED_ROW_CLASS}
+      title={title}
+      disabled={disabled}
+      onClick={onAction}
+    >
+      {children}
+    </button>
+  );
+}
+
+/**
+ * Sticky footer that tells the reader the menu still has rows below.
+ *
+ * The menu body scrolls inside Radix's available-height clamp, so a long
+ * 产出/来源 tail otherwise just looks like it ends. The hint hides itself
+ * once the reader reaches the bottom.
+ *
+ * It lives inside the menu body instead of the menu component so the scroll
+ * container is guaranteed to exist when this mounts: the menu's own open
+ * effect runs before Radix has committed the portal content, so a ref there
+ * is still null. The element always renders (hidden when idle) because
+ * ``closest`` needs an anchor inside the scroller.
+ */
+function SessionStatusScrollHint({ label }: { label: string }) {
+  const anchorRef = useRef<HTMLDivElement>(null);
+  const [state, setState] = useState<"hidden" | "more" | "bottom">("hidden");
+  useEffect(() => {
+    const scroller = anchorRef.current?.closest<HTMLElement>(
+      '[data-slot="dropdown-menu-content"], [data-slot="session-status-floating-body"]',
+    );
+    if (!scroller) return;
+    const measure = () => {
+      const overflow = scroller.scrollHeight > scroller.clientHeight + 4;
+      const bottom =
+        scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 8;
+      setState(!overflow ? "hidden" : bottom ? "bottom" : "more");
+    };
+    measure();
+    scroller.addEventListener("scroll", measure, { passive: true });
+    const ro = new ResizeObserver(measure);
+    ro.observe(scroller);
+    return () => {
+      scroller.removeEventListener("scroll", measure);
+      ro.disconnect();
+    };
+  }, []);
+  return (
+    <div
+      ref={anchorRef}
+      data-testid="session-status-scroll-hint"
+      data-state={state}
+      className={cn(
+        "pointer-events-none sticky bottom-0 -mx-3 -mb-3 mt-1 bg-gradient-to-t from-popover via-popover to-transparent px-3 pt-6 pb-2 text-center text-xs text-muted-foreground",
+        state !== "more" && "hidden",
+      )}
+    >
+      {state === "more" ? label : null}
+    </div>
+  );
 }
 
 export interface WorkspaceContextMenuProps {
@@ -48,9 +196,21 @@ export interface WorkspaceContextMenuProps {
   groundingSources?: GroundingSource[];
   onOpenDiff: () => void;
   onOpenFile: (path: string) => void;
+  /** Lists this conversation's paused tasks under 后台任务. */
+  threadId?: string;
+  /** Opens the workbench's 产物 tab with every output. */
+  onOpenAllOutputs?: () => void;
+  /** Where the conversation runs; rows lead the 环境 section. */
+  environment?: SessionEnvironment;
+  /** Context usage and manual compression. While given, the composer's
+   * context ring links here instead of compressing by itself. */
+  context?: SessionContextStatus;
 }
 
-/** A transient header menu; it never restores the old floating-card state. */
+/**
+ * The chat header's status menu (三横): 环境, 上下文, 产出 and 来源. A transient
+ * menu; it never restores the old floating-card state.
+ */
 export function WorkspaceContextMenu({
   workDir,
   events,
@@ -58,16 +218,70 @@ export function WorkspaceContextMenu({
   groundingSources = [],
   onOpenDiff,
   onOpenFile,
+  environment,
+  context,
+  onOpenAllOutputs,
+  threadId,
 }: WorkspaceContextMenuProps) {
   const { t, locale } = useI18n();
+  const copy = sessionStatusCopy(locale);
+  const rail = useSessionStatusRail();
   const [open, setOpen] = useState(false);
+  const [dockOpen, setDockOpen] = useState(() => readSessionStatusRailOpen());
+  const canDock = Boolean(rail?.canDock && (context || environment));
+  const shouldDock = canDock && dockOpen;
+  const panelVisible = open || shouldDock;
+  // Pin the popover's right edge to the viewport's right edge instead of to
+  // the trigger: the trigger sits mid-cluster (share left, workbench right),
+  // so plain align="end" leaves the card floating inboard of the window edge.
+  // The measured gap (trigger right → viewport right) is handed to Radix as a
+  // negative alignOffset; for align="end" a negative offset extends past the
+  // anchor toward the viewport edge (verified against the rendered rect in
+  // the dev preview: wrapper right lands within the shadow radius of the
+  // viewport edge at any window width).
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const [alignOffset, setAlignOffset] = useState(0);
+  const openMenu = () => {
+    const rect = triggerRef.current?.getBoundingClientRect();
+    if (rect) setAlignOffset(-(window.innerWidth - rect.right));
+    setOpen(true);
+  };
+  const setRailActive = rail?.setActive;
+  useEffect(() => {
+    if (!setRailActive) return;
+    setRailActive(shouldDock);
+    return () => setRailActive(false);
+  }, [setRailActive, shouldDock]);
+  useEffect(() => {
+    if (canDock && open) setOpen(false);
+  }, [canDock, open]);
+  const outputs = useOptionalArtifacts()?.artifacts ?? [];
+  const backgroundRows = useSessionBackgroundTasks(
+    context || environment ? threadId : undefined,
+    events,
+  );
+  const ownsCompression = Boolean(context?.onCompressContext);
+  useEffect(
+    () =>
+      ownsCompression
+        ? registerSessionStatusMenu(() => {
+            if (canDock) {
+              setDockOpen(true);
+              writeSessionStatusRailOpen(true);
+            } else {
+              openMenu();
+            }
+          })
+        : undefined,
+    [ownsCompression, canDock],
+  );
   const [worktreesOpen, setWorktreesOpen] = useState(false);
   const navigate = useNavigate();
   const { summary, error, isLoading, refresh } = useGitSummary(workDir, {
-    enabled: open,
+    enabled: panelVisible,
   });
   const sources = useMemo(() => {
-    if (!open) return [];
+    if (!panelVisible) return [];
     const items: Source[] = [
       ...(userInput?.uploadedFiles ?? []).map((file) => ({
         title: file.filename,
@@ -101,7 +315,7 @@ export function WorkspaceContextMenu({
       if (!item.url) fileNames.add(item.title);
       return true;
     });
-  }, [open, userInput, groundingSources, events, t]);
+  }, [panelVisible, userInput, groundingSources, events, t]);
   const hasRepository = !!(
     summary?.branch ||
     summary?.detached ||
@@ -109,68 +323,112 @@ export function WorkspaceContextMenu({
   );
   const format = (value: number) => value.toLocaleString(locale);
   const rowClass = "min-h-8 gap-2.5 rounded-lg px-2 text-xs";
+  const sectionLabelClass =
+    "px-1 pb-1.5 text-xs font-medium tracking-wide text-muted-foreground/85";
+  const sectionDividerClass = "mt-2.5 border-t border-border/50 pt-2.5";
+  const hasEnvironmentSection = Boolean(environment || workDir);
+  const hasContextOrEnv = Boolean(context || environment);
+  const hasPrecedingBeforeTasks = Boolean(hasEnvironmentSection || context);
+  const hasPrecedingBeforeSources = Boolean(
+    hasPrecedingBeforeTasks || backgroundRows.length > 0,
+  );
+  const menuTitle = context || environment ? copy.menuTitle : t.workspaceNote.menuTitle;
+  const usage = contextUsage(
+    context?.contextTokens ?? 0,
+    context?.maxContextTokens ?? 0,
+  );
 
-  return (
-    <>
-    <DropdownMenu
-      modal={false}
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-      }}
+  const contextHint = context
+    ? `${copy.context} · ${usage.summary}${context.measured ? "" : ` · ${copy.estimated}`} · ${menuTitle}`
+    : menuTitle;
+
+  const triggerGlyph = context ? (
+    <span
+      className={cn(
+        "flex items-center gap-1",
+        ringColorClass(usage.progress),
+      )}
     >
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          data-slot="workspace-context-trigger"
-          aria-label={t.workspaceNote.menuTitle}
-          title={t.workspaceNote.menuTitle}
-          className="flex size-[42px] shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-muted/70 data-[state=open]:text-foreground sm:size-8"
+      <SessionStatusGlyph />
+    </span>
+  ) : (
+    <ListFilterIcon className="size-4" />
+  );
+
+  const floatingCloseButton = (
+    <button
+      type="button"
+      aria-label={t.common.close}
+      title={t.common.close}
+      onClick={() => {
+        setDockOpen(false);
+        writeSessionStatusRailOpen(false);
+      }}
+      className="inline-flex size-5 shrink-0 items-center justify-center rounded-md text-muted-foreground/80 transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+    >
+      <XIcon className="size-3" aria-hidden="true" />
+    </button>
+  );
+
+  const renderStatusBody = (inMenu: boolean) => (
+    <>
+      {(environment || workDir) ? (
+        <StatusSectionHeading
+          inMenu={inMenu}
+          className={cn(
+            sectionLabelClass,
+            !inMenu && "flex items-center justify-between gap-2",
+          )}
         >
-          <ListFilterIcon className="size-4" />
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="end"
-        side="bottom"
-        sideOffset={10}
-        collisionPadding={12}
-        aria-label={t.workspaceNote.menuTitle}
-        className="max-h-[min(28rem,var(--radix-dropdown-menu-content-available-height))] w-[300px] max-w-[calc(100vw-24px)] rounded-2xl border-border-subtle bg-popover p-3 shadow-[0_4px_20px_rgb(0_0_0/0.08)] dark:shadow-[0_4px_20px_rgb(0_0_0/0.3)]"
-      >
-        {workDir && (
-          <>
-            <DropdownMenuLabel className="px-2 pb-1 pt-0.5 text-xs font-normal text-muted-foreground">
-              {t.workspaceNote.environmentSection}
-            </DropdownMenuLabel>
-            {hasRepository && summary && (
-              <DropdownMenuItem className={rowClass} onSelect={() => setWorktreesOpen(true)}>
-                <GitForkIcon className="size-3.5" />
-                <span>{worktreeCopy(locale).title}</span>
-              </DropdownMenuItem>
-            )}
-            {hasRepository && summary && (
-              <DropdownMenuItem className={rowClass} onSelect={onOpenDiff}>
-                <FileDiffIcon className="size-3.5" />
-                <span>{t.workspaceNote.changesLabel}</span>
-                <span className="ml-auto flex gap-1 font-mono text-[11px] tabular-nums">
-                  {summary.changedFiles ? (
-                    <>
-                      <span className="text-core">
-                        +{format(summary.added)}
-                      </span>
-                      <span className="text-breach">
-                        -{format(summary.removed)}
-                      </span>
-                    </>
-                  ) : (
-                    <span className="text-muted-foreground">
-                      {t.workspaceNote.clean}
+          <span>
+            {environment ? copy.environment : t.workspaceNote.environmentSection}
+          </span>
+          {!inMenu ? floatingCloseButton : null}
+        </StatusSectionHeading>
+      ) : !inMenu ? (
+        <div className="mb-1 flex justify-end px-1">{floatingCloseButton}</div>
+      ) : null}
+      {environment && <SessionEnvironmentRows environment={environment} />}
+      {workDir && (
+        <>
+          {hasRepository && summary && (
+            <StatusActionRow
+              inMenu={inMenu}
+              menuRowClass={rowClass}
+              onAction={() => setWorktreesOpen(true)}
+            >
+              <GitForkIcon className="size-3.5" />
+              <span>{worktreeCopy(locale).title}</span>
+            </StatusActionRow>
+          )}
+          {hasRepository && summary && (
+            <StatusActionRow
+              inMenu={inMenu}
+              menuRowClass={rowClass}
+              onAction={onOpenDiff}
+            >
+              <FileDiffIcon className="size-3.5" />
+              <span>{t.workspaceNote.changesLabel}</span>
+              <span className="ml-auto flex gap-1 font-mono text-xs tabular-nums">
+                {summary.changedFiles ? (
+                  <>
+                    <span className="text-core">
+                      +{format(summary.added)}
                     </span>
-                  )}
-                </span>
-              </DropdownMenuItem>
-            )}
+                    <span className="text-breach">
+                      -{format(summary.removed)}
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-muted-foreground">
+                    {t.workspaceNote.clean}
+                  </span>
+                )}
+              </span>
+            </StatusActionRow>
+          )}
+          {/* 工作位置 already says 本地; only a worktree adds something. */}
+          {(!environment || summary?.worktree) && (
             <div
               className="flex min-h-8 items-center gap-2.5 px-2 text-xs"
               title={workDir}
@@ -186,92 +444,286 @@ export function WorkspaceContextMenu({
                   : t.workspaceNote.localEnv}
               </span>
             </div>
-            {hasRepository && summary && (
-              <div
-                className="flex min-h-8 items-center gap-2.5 rounded-lg bg-muted/55 px-2 text-xs"
-                title={summary.branch || t.workspaceNote.detachedHead}
-              >
-                <GitBranchIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                <span className="truncate">
-                  {summary.branch || t.workspaceNote.detachedHead}
+          )}
+          {hasRepository && summary && (
+            <div
+              className="flex min-h-8 items-center gap-2.5 rounded-lg bg-muted/55 px-2 text-xs"
+              title={summary.branch || t.workspaceNote.detachedHead}
+            >
+              <GitBranchIcon className="size-3.5 shrink-0 text-muted-foreground" />
+              <span className="truncate">
+                {summary.branch || t.workspaceNote.detachedHead}
+              </span>
+            </div>
+          )}
+          {isLoading && (
+            <p
+              className="px-2 py-1 text-xs text-muted-foreground"
+              role="status"
+            >
+              {t.common.loading}
+            </p>
+          )}
+          {error && (
+            <StatusActionRow
+              inMenu={inMenu}
+              menuRowClass={rowClass}
+              keepMenuOpen
+              onAction={() => {
+                void refresh();
+              }}
+            >
+              <RefreshCwIcon className="size-3.5" />
+              <span>{t.workspaceNote.refresh}</span>
+              <span className="sr-only">
+                {t.workspaceNote.unavailableFresh}
+              </span>
+            </StatusActionRow>
+          )}
+          {summary?.diffError && (
+            <p className="px-2 py-1 text-xs text-muted-foreground">
+              {t.workspaceNote.diffUnavailable}
+            </p>
+          )}
+          {!!summary?.untrackedFiles && (
+            <p className="px-2 py-1 text-xs text-muted-foreground">
+              {t.workspaceNote.trackedOnly}
+            </p>
+          )}
+        </>
+      )}
+      {environment && (
+        <div className={sectionDividerClass}>
+          <SessionEngineQuotaSection
+            engine={environment.engine}
+            modelLabel={environment.modelLabel}
+            threadId={threadId}
+            turnCount={context?.turnCount ?? 0}
+            enabled={panelVisible}
+            sectionLabelClass={sectionLabelClass}
+          />
+        </div>
+      )}
+      {context && (
+        <div className={hasEnvironmentSection ? sectionDividerClass : undefined}>
+          <StatusSectionHeading
+            inMenu={inMenu}
+            className={`${sectionLabelClass} flex items-center justify-between gap-2`}
+          >
+            {copy.context}
+            <span className="flex items-center gap-1.5">
+              {!context.measured && (
+                <HeaderActionTooltip label={copy.estimatedHint}>
+                  <span
+                    title={copy.estimatedHint}
+                    className="cursor-help rounded border border-border-default px-1 text-micro leading-4 text-muted-foreground"
+                  >
+                    {copy.estimated}
+                  </span>
+                </HeaderActionTooltip>
+              )}
+              <span className="font-mono tabular-nums text-foreground/85">
+                {usage.summary}
+              </span>
+            </span>
+          </StatusSectionHeading>
+          <SessionContextSection status={context} inMenu={inMenu} />
+        </div>
+      )}
+      {hasContextOrEnv && (
+        <div className={sectionDividerClass}>
+          {outputs.length === 0 ? (
+            <div className="flex items-center justify-between gap-3 px-1.5 py-0.5 text-xs">
+              <span className="text-xs font-medium tracking-wide text-muted-foreground/85">
+                {copy.outputs}
+              </span>
+              <span className="text-muted-foreground">
+                {copy.emptyOutputsShort}
+              </span>
+            </div>
+          ) : (
+            <>
+              <StatusSectionHeading inMenu={inMenu} className={sectionLabelClass}>
+                {copy.outputs}
+                <span className="ml-1.5 font-mono tabular-nums">
+                  {outputs.length}
                 </span>
-              </div>
-            )}
-            {isLoading && (
-              <p
-                className="px-2 py-1 text-xs text-muted-foreground"
-                role="status"
-              >
-                {t.common.loading}
-              </p>
-            )}
-            {error && (
-              <DropdownMenuItem
-                className={rowClass}
-                onSelect={(event) => {
-                  event.preventDefault();
-                  void refresh();
+              </StatusSectionHeading>
+              {outputs.slice(0, OUTPUTS_SHOWN).map((file) => {
+                const displayPath = artifactDisplayPath(file);
+                return (
+                  <StatusActionRow
+                    key={file}
+                    inMenu={inMenu}
+                    menuRowClass={rowClass}
+                    title={displayPath}
+                    onAction={() => onOpenFile(file)}
+                  >
+                    <span className="flex size-3.5 shrink-0 items-center justify-center text-muted-foreground">
+                      {getFileIcon(displayPath, "size-3.5")}
+                    </span>
+                    <span className="truncate">{getFileName(displayPath)}</span>
+                  </StatusActionRow>
+                );
+              })}
+              {outputs.length > OUTPUTS_SHOWN && onOpenAllOutputs && (
+                <StatusActionRow
+                  inMenu={inMenu}
+                  menuRowClass={`${rowClass} text-muted-foreground`}
+                  onAction={onOpenAllOutputs}
+                >
+                  <span className="size-3.5 shrink-0" aria-hidden="true" />
+                  <span>{copy.viewAllOutputs(outputs.length)}</span>
+                </StatusActionRow>
+              )}
+            </>
+          )}
+        </div>
+      )}
+      {backgroundRows.length > 0 && (
+        <div className={hasPrecedingBeforeTasks ? sectionDividerClass : undefined}>
+          <SessionBackgroundTasks
+            rows={backgroundRows}
+            labelClassName={sectionLabelClass}
+            inMenu={inMenu}
+          />
+        </div>
+      )}
+      {/* With the status sections above, an empty 来源 is just noise. */}
+      {(sources.length > 0 || !hasContextOrEnv) && (
+        <div className={hasPrecedingBeforeSources ? sectionDividerClass : undefined}>
+          <StatusSectionHeading inMenu={inMenu} className={sectionLabelClass}>
+            {t.workspaceNote.sourcesTitle}
+          </StatusSectionHeading>
+          {sources.length === 0 && !hasContextOrEnv && (
+            <p className="px-2 py-2 text-xs text-muted-foreground">
+              {t.agentWorkbenchPages.noSources}
+            </p>
+          )}
+          {sources.map((source, index) =>
+            source.url && /^https?:\/\//i.test(source.url) ? (
+              inMenu ? (
+                <DropdownMenuItem
+                  key={`${source.url}:${index}`}
+                  className={rowClass}
+                  asChild
+                >
+                  <RoutedWebLink href={source.url} title={source.title}>
+                    <GlobeIcon className="size-3.5" />
+                    <span className="truncate">{source.title}</span>
+                  </RoutedWebLink>
+                </DropdownMenuItem>
+              ) : (
+                <RoutedWebLink
+                  key={`${source.url}:${index}`}
+                  href={source.url}
+                  title={source.title}
+                  className={DOCKED_ROW_CLASS}
+                >
+                  <GlobeIcon className="size-3.5 shrink-0" />
+                  <span className="truncate">{source.title}</span>
+                </RoutedWebLink>
+              )
+            ) : (
+              <StatusActionRow
+                key={`${source.path || source.title}:${index}`}
+                inMenu={inMenu}
+                menuRowClass={rowClass}
+                title={source.title}
+                disabled={!source.path}
+                onAction={() => {
+                  if (source.path) onOpenFile(source.path);
                 }}
               >
-                <RefreshCwIcon className="size-3.5" />
-                <span>{t.workspaceNote.refresh}</span>
-                <span className="sr-only">
-                  {t.workspaceNote.unavailableFresh}
-                </span>
-              </DropdownMenuItem>
-            )}
-            {summary?.diffError && (
-              <p className="px-2 py-1 text-xs text-muted-foreground">
-                {t.workspaceNote.diffUnavailable}
-              </p>
-            )}
-            {!!summary?.untrackedFiles && (
-              <p className="px-2 py-1 text-xs text-muted-foreground">
-                {t.workspaceNote.trackedOnly}
-              </p>
-            )}
-          </>
-        )}
-        <DropdownMenuLabel
-          className={`px-2 pb-1 text-xs font-normal text-muted-foreground ${workDir ? "pt-5" : "pt-0.5"}`}
-        >
-          {t.workspaceNote.sourcesTitle}
-        </DropdownMenuLabel>
-        {sources.length === 0 && (
-          <p className="px-2 py-2 text-xs text-muted-foreground">
-            {t.agentWorkbenchPages.noSources}
-          </p>
-        )}
-        {sources.map((source, index) =>
-          source.url && /^https?:\/\//i.test(source.url) ? (
-            <DropdownMenuItem
-              key={`${source.url}:${index}`}
-              className={rowClass}
-              asChild
-            >
-              <RoutedWebLink href={source.url} title={source.title}>
-                <GlobeIcon className="size-3.5" />
+                <FileTextIcon className="size-3.5 shrink-0" />
                 <span className="truncate">{source.title}</span>
-              </RoutedWebLink>
-            </DropdownMenuItem>
-          ) : (
-            <DropdownMenuItem
-              key={`${source.path || source.title}:${index}`}
-              className={rowClass}
-              title={source.title}
-              disabled={!source.path}
-              onSelect={() => { if (source.path) onOpenFile(source.path); }}
-            >
-              <FileTextIcon className="size-3.5" />
-              <span className="truncate">{source.title}</span>
-            </DropdownMenuItem>
-          ),
-        )}
+              </StatusActionRow>
+            ),
+          )}
+        </div>
+      )}
+    </>
+  );
 
-      </DropdownMenuContent>
-    </DropdownMenu>
-    <WorktreeDialog open={worktreesOpen} onOpenChange={setWorktreesOpen} projectPath={workDir ?? ""}
-      onOpenTask={(workspacePath) => { void navigate(taskWorkspaceRoute({ workspacePath })); }} />
+  return (
+    <>
+      {canDock ? (
+        <>
+          <HeaderActionTooltip label={contextHint}>
+            <button
+              type="button"
+              ref={triggerRef}
+              data-slot="workspace-context-trigger"
+              aria-label={menuTitle}
+              aria-pressed={dockOpen}
+              data-state={dockOpen ? "open" : "closed"}
+              onClick={() => {
+                const next = !dockOpen;
+                setDockOpen(next);
+                writeSessionStatusRailOpen(next);
+              }}
+              className={cn(
+                headerActionClass,
+                dockOpen && "bg-muted/60 text-foreground",
+              )}
+            >
+              {triggerGlyph}
+            </button>
+          </HeaderActionTooltip>
+          {shouldDock && rail?.slotEl
+            ? createPortal(
+                <>
+                  {renderStatusBody(false)}
+                  <SessionStatusScrollHint label={copy.scrollForMore} />
+                </>,
+                rail.slotEl,
+              )
+            : null}
+        </>
+      ) : (
+        <DropdownMenu
+          modal={false}
+          open={open}
+          onOpenChange={(next) => {
+            if (next) openMenu();
+            else setOpen(false);
+          }}
+        >
+          <HeaderActionTooltip label={contextHint}>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                ref={triggerRef}
+                data-slot="workspace-context-trigger"
+                aria-label={menuTitle}
+                className={headerActionClass}
+              >
+                {triggerGlyph}
+              </button>
+            </DropdownMenuTrigger>
+          </HeaderActionTooltip>
+          <DropdownMenuContent
+            align="end"
+            alignOffset={alignOffset}
+            side="bottom"
+            sideOffset={10}
+            collisionPadding={0}
+            aria-label={menuTitle}
+            className="max-h-[min(40rem,var(--radix-dropdown-menu-content-available-height))] w-[calc(100vw-16px)] sm:w-[256px] rounded-2xl border-border-subtle bg-popover p-3 shadow-[0_4px_20px_rgb(0_0_0/0.08)] dark:shadow-[0_4px_20px_rgb(0_0_0/0.3)]"
+          >
+            {renderStatusBody(true)}
+            <SessionStatusScrollHint label={copy.scrollForMore} />
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+      <WorktreeDialog
+        open={worktreesOpen}
+        onOpenChange={setWorktreesOpen}
+        projectPath={workDir ?? ""}
+        onOpenTask={(workspacePath) => {
+          void navigate(taskWorkspaceRoute({ workspacePath }));
+        }}
+      />
     </>
   );
 }

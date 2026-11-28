@@ -34,6 +34,7 @@ from runtime.safety.sandboxing.sandbox import (
     SandboxViolation,
     SeatbeltBackend,
 )
+from runtime.safety.sandboxing.windows_mxc import WindowsMXCBackend
 
 
 @dataclass
@@ -43,9 +44,16 @@ class _FakeContext:
     codex_home: Path
     task_root: Path
     scratch_root: Path
+    state_root: Path
     sandbox_mode: str = "workspace-write"
     cleaned: bool = False
     config_validated: bool = False
+    realm_key: str = "realm"
+    tenant_key: str = "tenant"
+
+    @property
+    def config_path(self) -> Path:
+        return self.codex_home / "config.toml"
 
     def launch_env(self) -> dict[str, str]:
         return {
@@ -94,10 +102,14 @@ class _FakeSecurity:
 
     @property
     def policy(self) -> SimpleNamespace:
-        return SimpleNamespace(outer_hard_sandbox_required=self.require_hard)
+        return SimpleNamespace(
+            outer_hard_sandbox_required=self.require_hard, state_root=Path("state")
+        )
 
     def prepare(self, **kwargs: Any) -> _FakeContext:
         self.prepare_kwargs = kwargs
+        self.context.codex_home.mkdir(parents=True, exist_ok=True)
+        self.context.config_path.write_text("# isolated test config\n", encoding="utf-8")
         return self.context
 
     def seed_auth_from_codex_home(
@@ -303,6 +315,7 @@ def _make_session(
         codex_home=thread_root / "codex-home",
         task_root=task_root,
         scratch_root=scratch_root,
+        state_root=tmp_path / "state",
     )
     context.codex_home.mkdir(parents=True, exist_ok=True)
     security = _FakeSecurity(
@@ -336,6 +349,10 @@ def _make_session(
         client_factory=cast(Any, factory),
         process_backend=process_backend,
     )
+    if binding is not None:
+        from runtime.execution.codex_backend import catalog_state
+
+        catalog_state.remember(context, binding.inner_thread_id, request)
     return session, security, context, factory, factory.client
 
 
@@ -620,6 +637,24 @@ async def test_production_launch_is_transformed_by_full_backend(tmp_path: Path) 
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("require_hard, strict", [(True, False), (False, True)])
+async def test_required_windows_outer_boundary_never_uses_host_control_plane(
+    tmp_path, require_hard, strict
+):
+    session, security, _context, _factory, client = _make_session(
+        tmp_path,
+        require_hard=require_hard,
+        process_backend=BackendChoice(
+            backend=WindowsMXCBackend(), name="windows-mxc", hard=True, strict=strict
+        ),
+    )
+    with pytest.raises(CodexSecurityError, match="required outer Windows MXC"):
+        await session.start()
+    assert client.calls == []
+    assert security.prepare_kwargs is None
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "choice, message",
     [
@@ -700,15 +735,16 @@ async def test_existing_binding_resumes_without_rewriting(tmp_path: Path) -> Non
     assert resume[1]["permissions"] == "echo-sidecar"
     assert resume[1]["extra_params"] == {
         "runtimeWorkspaceRoots": [str(tmp_path / "workspace")],
-        "dynamicTools": [],
-        "selectedCapabilityRoots": [],
     }
     assert not any(name == "thread/start" for name, _value in client.calls)
     await session.close()
 
 
 @pytest.mark.asyncio
-async def test_resume_reasserts_the_exact_current_dynamic_tool_catalog(tmp_path: Path) -> None:
+@pytest.mark.parametrize("revoke", [False, True])
+async def test_catalog_change_starts_fresh_thread_with_current_tools(
+    tmp_path: Path, revoke: bool
+) -> None:
     session, _security, _context, _factory, client = _make_session(
         tmp_path,
         binding=_binding(),
@@ -733,10 +769,18 @@ async def test_resume_reasserts_the_exact_current_dynamic_tool_catalog(tmp_path:
         },
     )
 
+    if revoke:
+        from runtime.execution.codex_backend import catalog_state
+
+        catalog_state.remember(_context, "inner-existing", session.request)
+        session.request = replace(session.request, dynamic_tools=(), dynamic_tool_handler=None)
     await session.start()
 
-    resume = next(value for name, value in client.calls if name == "thread/resume")
-    assert resume[1]["extra_params"]["dynamicTools"] == [spec]
+    assert not any(name == "thread/resume" for name, _ in client.calls)
+    started = next(value for name, value in client.calls if name == "thread/start")
+    assert started["extra_params"]["dynamicTools"] == ([] if revoke else [spec])
+    assert not session.resumed
+    assert _security.writes == [("inner-new", "server", True)]
     await session.close()
 
 
@@ -792,12 +836,16 @@ async def test_resume_refused_by_windows_sandbox_starts_a_fresh_host_tools_threa
         binding=_binding(),
     )
     session.request = replace(session.request, host_tools_only=True)
+    from runtime.execution.codex_backend import catalog_state
+
+    catalog_state.remember(_context, "inner-existing", session.request)
     client.resume_error = refusal
 
     await session.start()
 
     assert session.resumed is False
     assert session.inner_thread_id == "inner-new"
+    assert any(name == "thread/resume" for name, _ in client.calls)
     assert security.writes == [("inner-new", "server", True)]
     start = next(value for name, value in client.calls if name == "thread/start")
     assert start["extra_params"]["environments"] == []
@@ -918,4 +966,54 @@ async def test_interrupt_steer_and_notification_scope(tmp_path: Path) -> None:
         },
         3.0,
     )
+    await session.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("resume", [False, True])
+async def test_compact_budget_reaches_start_and_resume(tmp_path: Path, resume: bool) -> None:
+    from dataclasses import replace
+
+    session, _, _, _, client = _make_session(tmp_path, binding=_binding() if resume else None)
+    session.request = replace(session.request, auto_compact_token_limit=64000)
+    await session.start()
+    call = next(
+        value
+        for name, value in client.calls
+        if name == ("thread/resume" if resume else "thread/start")
+    )
+    params = call[1] if resume else call
+    assert params["extra_params"]["config"] == {"model_auto_compact_token_limit": 64000}
+    await session.close()
+
+
+@pytest.mark.parametrize("budget", [True, 0, 31999, 1000001, 64000.5, "64000"])
+def test_compact_budget_rejects_invalid_values(tmp_path: Path, budget) -> None:
+    from dataclasses import replace
+
+    session, *_ = _make_session(tmp_path)
+    with pytest.raises(ValueError, match="auto_compact_token_limit"):
+        replace(session.request, auto_compact_token_limit=budget)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("resume", [False, True])
+async def test_proxy_window_and_changed_budget_reach_engine(tmp_path: Path, resume: bool) -> None:
+    from dataclasses import replace
+
+    session, _, _, _, client = _make_session(tmp_path, binding=_binding() if resume else None)
+    session.request = replace(
+        session.request, auto_compact_token_limit=32000, model_context_window=1000000
+    )
+    await session.start()
+    call = next(
+        value
+        for name, value in client.calls
+        if name == ("thread/resume" if resume else "thread/start")
+    )
+    params = call[1] if resume else call
+    assert params["extra_params"]["config"] == {
+        "model_auto_compact_token_limit": 32000,
+        "model_context_window": 1000000,
+    }
     await session.close()

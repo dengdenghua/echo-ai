@@ -1,6 +1,5 @@
-import { swallow } from "@/core/utils/log";
-import { builtinPersonaDisplayName } from "@/core/agents/persona-display";
-import { isAIMessage, type AIMessage, type Message } from "@/core/api/types";
+import { useViewportAwareLiveWindowHeight } from "./use-live-window-height";
+import { type Message } from "@/core/api/types";
 import {
   BrainIcon,
   ChevronDownIcon,
@@ -9,9 +8,8 @@ import {
   WrenchIcon,
 } from "lucide-react";
 import {
-  useCallback,
   useEffect,
-  useLayoutEffect,
+  useContext,
   useMemo,
   useRef,
   useState,
@@ -23,14 +21,12 @@ import {
 
 import { ChainOfThought } from "@/components/ai-elements/chain-of-thought";
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
-import { isApprovalRequest } from "@/components/workspace/tool-approval-card";
 import {
   STREAMING_TYPE_PRESETS,
   useStreamingTextBuffer,
 } from "@/hooks/use-streaming-text-buffer";
 import { useConversationDetailLevel } from "./use-conversation-detail-level";
 import {
-  type AgentRunState,
   agentRunStatusLightClass,
   agentRunStatusLightPulseClass,
 } from "../agent-run-status";
@@ -38,12 +34,8 @@ import { useI18n } from "@/core/i18n/hooks";
 import { useToolEffects } from "@/core/observability/tool-effects-context";
 import {
   extractContentFromMessage,
-  findToolCallResult,
   hasToolCalls,
   isLikelyFinalAnswerContent,
-  isProcessPrelude,
-  stripInternalToolProtocol,
-  stripLeakedRendererMarkup,
 } from "@/core/messages/utils";
 import { useRehypeSplitWordsIntoSpans } from "@/core/rehype";
 import {
@@ -55,23 +47,10 @@ import { cn } from "@/lib/utils";
 
 import { emitOpenAgentWorkbench } from "../agent-workbench-events";
 import { FlipDisplay } from "../flip-display";
-import { isAutoVerificationToolName } from "../process-trace-events";
-import {
-  canonicalToolName,
-  isFileMutationToolName,
-  isReadToolName,
-  isShellToolName,
-  shellCommandFromInput,
-} from "../tool-name-groups";
 
 import { AgentAvatar } from "./agent-message-header";
 import { ClarificationChoiceCard } from "./clarification-choice-card";
-import { friendlyRoleName } from "../agent-workbench-pages";
-import {
-  extractFactSummary,
-  isToolResultError,
-  type FactSummary,
-} from "./fact-summary";
+import { extractFactSummary } from "./fact-summary";
 import { GroundingChip } from "./grounding-chip";
 import { ToolResourceReferences } from "./tool-resource-references";
 import {
@@ -80,285 +59,77 @@ import {
 } from "@/core/automation/references";
 import { MarkdownContent } from "./markdown-content";
 import { InteractiveMessages } from "./interactive-messages";
-import { stripTraceLabelPrefixes } from "./trace-labels";
-import {
-  assignTimelineRoles,
-  isAnswerContent,
-  type TimelineRole,
-} from "./timeline-role";
+import { ThreadMetaContext } from "./context";
+import { hasNativeQuestionnaire } from "./questionnaire-form";
+import { isAnswerContent } from "./timeline-role";
 import {
   getActionDisplay,
   getActionIcon,
   aggregateIconName,
-  type ActionDisplay,
-  type ActionAggregateKind,
 } from "./action-display";
 import {
   buildCompactTimelineItems,
   isExecutionTimelineItem,
 } from "./timeline-pipeline";
 import { projectToolNarrative } from "./narrative-block";
+import {
+  localizedActionVerb,
+  localizedAggregateVerb,
+  stepEvidenceTab,
+} from "./process-step-display";
+import {
+  ProcessStepDetail,
+  readableToolOutput,
+  stepDetailText,
+} from "./process-step-detail";
 import { formatProcessReplayLabel } from "./process-replay-label";
+import { readProcessChoice, saveProcessChoice } from "@/core/threads/conversation-view-state";
+import {
+  compactToolTarget,
+  dedupeTimelineChunks,
+  formatFactSummary,
+  isPublicCompactEvidenceTarget,
+  isTeamCallToolName,
+  publicProcessText,
+  subagentIdentityFromArgs,
+} from "./message-group-evidence";
+import {
+  buildDelegationSummary,
+  convertToSteps,
+  executionCoverageByVisibleItem,
+  formatThinkingDuration,
+  groupConsecutiveReasoningSteps,
+  lastTimelineStep,
+  runStateForCurrentStep,
+  stepHasError,
+  stepIsWaiting,
+  summarizeActionGroup,
+  summarizeCollapsedPhase,
+  summarizeCompactExecutionTargets,
+  summarizeCurrentStep,
+  summarizeReasoningGroup,
+  timelineItemLinkageId,
+  timelineItemMessageId,
+  type CoTToolCallStep,
+  type TimelineItem,
+} from "./message-group-timeline";
 
-const HIDDEN_TIMELINE_TOOL_NAMES = new Set([
-  "task",
-  "todo_write",
-  "write_todos",
-  "bb_keys",
-  "bb_write",
-  "query_skill",
-  "skill_search",
-  "apply_skill",
-  "deep-research",
-  "deep_research",
-  "deep-research-swarm",
-  "recall",
-]);
+export { selectCompactTimelineItems } from "./timeline-pipeline";
+export {
+  convertToSteps,
+  groupConsecutiveReasoningSteps,
+  hasVisibleMessageGroupContent,
+  timelineItemMessageId,
+  type ActionCallbackGroupItem,
+  type AggregatedToolGroupTimelineItem,
+  type CommentaryTimelineItem,
+  type CoTStep,
+  type ReasoningStepGroupItem,
+  type TimelineItem,
+  type ToolCallTimelineItem,
+} from "./message-group-timeline";
+
 const AUTO_COLLAPSE_PROCESS_STEP_COUNT = 8;
-const INTERNAL_PROCESS_BLOCK_RE =
-  /`?<(?:(?:Reasoning|ToolCall|ToolResult|Thinking|Execution)Block)\b[^<>`]*>[\s\S]*?<\/(?:(?:Reasoning|ToolCall|ToolResult|Thinking|Execution)Block)>`?/g;
-const PROCESS_TEXT_SECRET_RE =
-  /\b(?:sk|pk|rk|ghp|gho|ghs|ghu|xox[baprs])[-_][A-Za-z0-9]{8,}\b|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}|\b(?:Bearer|Authorization:?)\s+[A-Za-z0-9._-]{10,}|(["']?(?:api[_-]?key|secret|password|passwd|token)["']?\s*[:=]\s*)["']?[^\s"',}]{4,}/gi;
-const PROCESS_TEXT_RAW_TOOL_RE =
-  /\b(?:read_file|glob_files|find_files|exec_shell|shell_command|run_command|todo_write|apply_patch|write_file|edit_file|str_replace|web_search|fetch_url|web_fetch)\b/gi;
-const PROCESS_TEXT_PROTOCOL_PREFIX_RE =
-  /\b(?:Thought|Action|Observation|Final Answer|Tool|Tool Result)\s*:\s*/gi;
-const RAW_PUBLIC_TOOL_CALLBACK_RE =
-  /^(web_search|fetch_url|web_fetch|read_file|glob_files|find_files|exec_shell|shell_command|run_command|todo_write|apply_patch|write_file|edit_file|str_replace)(?:\s*\([^)]*\))?$/i;
-
-function isHiddenTimelineToolName(name: string): boolean {
-  const normalized = name.toLowerCase();
-  return (
-    HIDDEN_TIMELINE_TOOL_NAMES.has(normalized) ||
-    isAutoVerificationToolName(normalized)
-  );
-}
-
-function isTeamCallToolName(name: string): boolean {
-  const normalized = name.toLowerCase();
-  return (
-    normalized === "call_agent_parallel" ||
-    normalized === "call_agent" ||
-    normalized === "delegate_agent" ||
-    normalized === "spawn_agent" ||
-    // Sub-agent lifecycle markers arrive as ``runtime.__subagent_spawned__``
-    // / ``__subagent_finished__``. Strict equality above never matched them,
-    // so ``isSubagentRow`` stayed false and the avatar branch was
-    // unreachable — the row showed a generic Users glyph and no identity.
-    normalized.includes("__subagent_spawned__") ||
-    normalized.includes("__subagent_finished__")
-  );
-}
-
-function roleIconFromId(roleId: string): string | null {
-  const map: Record<string, string> = {
-    architect: "🏗️",
-    critic: "⚖️",
-    debugger: "🐛",
-    designer: "🎨",
-    implementer: "🛠️",
-    planner: "🗺️",
-    researcher: "🔍",
-    reviewer: "👁️",
-    security: "🛡️",
-    "security-review": "🛡️",
-    synthesizer: "🧩",
-    writer: "✍️",
-  };
-  return map[roleId.toLowerCase()] ?? null;
-}
-
-function subagentIdentityFromArgs(args: Record<string, unknown>): {
-  name: string;
-  icon?: string | null;
-  avatarUrl?: string;
-} {
-  const explicitIcon =
-    (typeof args.icon === "string" && args.icon) ||
-    // Lifecycle markers ship a bare emoji under ``avatar``.
-    (typeof args.avatar === "string" && args.avatar) ||
-    null;
-  const avatarUrl =
-    typeof args.avatar_url === "string" ? args.avatar_url : undefined;
-
-  // Human-facing identity keys that skip the friendlyRoleName() mapping:
-  // ``role_display_name`` / ``codename`` come from the sub-agent lifecycle
-  // markers and are already display-ready.
-  const pickDisplay = (source: Record<string, unknown>): string => {
-    const value =
-      (typeof source.agent_name === "string" && source.agent_name.trim()) ||
-      (typeof source.display_name === "string" && source.display_name.trim()) ||
-      (typeof source.role_display_name === "string" &&
-        source.role_display_name.trim()) ||
-      (typeof source.codename === "string" && source.codename.trim()) ||
-      "";
-    return builtinPersonaDisplayName(value) ?? value;
-  };
-
-  // Helper to pick the raw identity key and map it to a human-readable role.
-  const pickRaw = (source: Record<string, unknown>): string => {
-    return (
-      pickDisplay(source) ||
-      (typeof source.subagent_type === "string" &&
-        source.subagent_type.trim()) ||
-      (typeof source.agent_id === "string" && source.agent_id.trim()) ||
-      (typeof source.name === "string" && source.name.trim()) ||
-      (typeof source.role === "string" && source.role.trim()) ||
-      ""
-    );
-  };
-
-  // Top-level single-agent delegation (call_agent / delegate_agent) and
-  // sub-agent lifecycle markers. An already human-facing display name is used
-  // verbatim; only raw ids go through friendlyRoleName().
-  const displayTop = pickDisplay(args);
-  const rawTop = pickRaw(args);
-  if (rawTop) {
-    const roleForIcon =
-      typeof args.role === "string" && args.role.trim()
-        ? args.role.trim()
-        : rawTop;
-    return {
-      name: displayTop || friendlyRoleName(rawTop),
-      icon: explicitIcon ?? roleIconFromId(roleForIcon),
-      avatarUrl,
-    };
-  }
-
-  // Parallel delegation: specs=[{agent_id, prompt}, ...]
-  const specs = args.specs;
-  if (Array.isArray(specs) && specs.length > 0) {
-    const first = specs[0];
-    if (first && typeof first === "object") {
-      const record = first as Record<string, unknown>;
-      const rawFirst = pickRaw(record);
-      if (rawFirst) {
-        const displayFirst = pickDisplay(record);
-        const name = displayFirst || friendlyRoleName(rawFirst);
-        return {
-          name: specs.length > 1 ? `${name} 等` : name,
-          icon: explicitIcon ?? roleIconFromId(rawFirst),
-          avatarUrl,
-        };
-      }
-    }
-  }
-
-  return { name: "", icon: explicitIcon, avatarUrl };
-}
-
-function publicActionTextFromTraceTool(
-  name: string,
-  target: string | undefined,
-  t: ReturnType<typeof useI18n>["t"] | undefined,
-): string | null {
-  if (!t || isHiddenTimelineToolName(name)) return null;
-  const normalized = name.toLowerCase();
-  const withTarget = (label: string) =>
-    target ? `${label}: ${target}` : label;
-  if (isTeamCallToolName(normalized)) {
-    return withTarget(t.messageGrouping.callTeammate);
-  }
-  if (normalized.includes("search") || normalized.includes("glob")) {
-    return withTarget(t.messageGrouping.searchSources);
-  }
-  if (normalized.includes("fetch") || normalized.includes("web_fetch")) {
-    return withTarget(t.messageGrouping.readWebpage);
-  }
-  if (
-    normalized.includes("read") ||
-    normalized === "ls" ||
-    normalized === "list_cwd"
-  ) {
-    return withTarget(t.messageGrouping.readFile);
-  }
-  if (
-    normalized.includes("write") ||
-    normalized.includes("edit") ||
-    normalized.includes("replace")
-  ) {
-    return withTarget(t.messageGrouping.updateFile);
-  }
-  if (isShellToolName(normalized)) {
-    return t.toolCalls.executeCommand;
-  }
-  // Unknown trace actions are implementation details, not a meaningful
-  // public update. Do not invent a generic operation timeline item.
-  return null;
-}
-
-function normalizePublicTimelineChunk(chunk: string): string | null {
-  // Provider planning headings such as
-  // ``**Planning...****Inspecting...**`` are private implementation labels,
-  // not public progress. Public commentary is carried by message.content.
-  const compact = chunk.replace(/\s+/g, "").trim();
-  if (/^(?:\*\*[^*\n]{2,180}\*\*){1,6}$/.test(compact)) return null;
-  const stripped = stripTraceLabelPrefixes(
-    stripLeakedRendererMarkup(
-      stripInternalToolProtocol(chunk.replace(INTERNAL_PROCESS_BLOCK_RE, "")),
-    )
-      .replace(/<\/?(?:tool|tool_call|function|thought|thinking)[^>]*>/gi, " ")
-      .replace(/\s+/g, " ")
-      .trim(),
-  );
-  const cleaned = redactPublicProcessText(stripped);
-  return cleaned || null;
-}
-
-function redactPublicProcessText(value: string): string {
-  return value
-    .replace(PROCESS_TEXT_SECRET_RE, (_match, prefix?: string) =>
-      prefix ? `${prefix}«redacted»` : "«redacted»",
-    )
-    .replace(PROCESS_TEXT_RAW_TOOL_RE, "operation")
-    .replace(PROCESS_TEXT_PROTOCOL_PREFIX_RE, "")
-    .trim();
-}
-
-/** 公开进度文案：剥离内部协议标记 + 敏感信息，折叠行内空白。
- *
- * 只折叠行内空白（``[^\S\n]+``）并**保留换行**。压平 ``\n`` 会让 markdown
- * 围栏塌到同一行 —— ``` 不再是块级围栏、只能解析成行内 code，整段过程文案
- * 糊成一个段落（语言标记 ``json`` 也混进正文）。保留换行后围栏正常渲染成
- * ``<pre><code>``。
- *
- * IMPORTANT: normalizePublicTimelineChunk MUST run BEFORE the redact path,
- * otherwise commit 142c0501's fence fix is unreachable (publicProcessText
- * short-circuits). */
-function publicProcessText(value: string): string {
-  const normalized = normalizePublicTimelineChunk(value);
-  if (normalized) return normalized;
-
-  return redactPublicProcessText(
-    stripTraceLabelPrefixes(
-      stripLeakedRendererMarkup(
-        stripInternalToolProtocol(value.replace(INTERNAL_PROCESS_BLOCK_RE, "")),
-      ),
-    ).replace(/[^\S\n]+/g, " "),
-  );
-}
-
-function dedupeTimelineChunks(chunks: string[]): string[] {
-  const seen = new Set<string>();
-  const result: string[] = [];
-  for (const chunk of chunks) {
-    const normalized = stripTraceLabelPrefixes(chunk)
-      .replace(/\s+/g, " ")
-      .trim()
-      .toLowerCase();
-    if (!normalized || seen.has(normalized)) continue;
-    seen.add(normalized);
-    result.push(chunk);
-  }
-  return result;
-}
-
-function timelineNarrativeFingerprint(value: string): string {
-  return stripTraceLabelPrefixes(value)
-    .replace(/\s+/g, " ")
-    .trim()
-    .toLowerCase();
-}
 
 function formatDuration(ms: number): string {
   const roundedSeconds = Math.round(ms / 1000);
@@ -458,59 +229,6 @@ export function getLiveStreamWindowHeight(naturalHeight: number): number {
 }
 
 /**
- * Let short live output occupy only its real content height, then cap long
- * output at the waterfall-window height. While the window is outside the
- * viewport (the reader is browsing history), freeze the last measured outer
- * height so new tokens cannot move historical content under the reader.
- */
-function useViewportAwareLiveWindowHeight(
-  ref: RefObject<HTMLDivElement | null>,
-  contentRef: RefObject<HTMLDivElement | null>,
-  trigger: string,
-): number | undefined {
-  const isVisibleRef = useRef(true);
-  const [height, setHeight] = useState<number>();
-
-  const measure = useCallback(() => {
-    const content = contentRef.current;
-    if (!content || !isVisibleRef.current) return;
-    // Measure an unconstrained inner node, not the scroll viewport itself.
-    // Once the viewport has reached its cap, its own scrollHeight can never
-    // fall below clientHeight. Reading it made a later shorter update inherit
-    // the old 128px height and leave a visible empty block below the text.
-    const naturalHeight = Math.ceil(content.scrollHeight);
-    if (naturalHeight < 1) return;
-    const nextHeight = getLiveStreamWindowHeight(naturalHeight);
-    setHeight((current) => (current === nextHeight ? current : nextHeight));
-  }, [contentRef]);
-
-  useLayoutEffect(() => {
-    measure();
-  }, [measure, trigger]);
-
-  useEffect(() => {
-    const node = ref.current;
-    if (!node || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(([entry]) => {
-      isVisibleRef.current = entry?.isIntersecting ?? true;
-      if (isVisibleRef.current) measure();
-    });
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [measure, ref]);
-
-  useEffect(() => {
-    const content = contentRef.current;
-    if (!content || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(content);
-    return () => observer.disconnect();
-  }, [contentRef, measure]);
-
-  return height;
-}
-
-/**
  * Live typewriter window for the in-flight extended thinking.
  *
  * Reasoning can run for thousands of characters. Letting it grow in document
@@ -554,7 +272,7 @@ function LiveThinkingWindow({ text }: { text: string }) {
     <div
       ref={ref}
       onScroll={handleScroll}
-      className="live-thinking-window mt-1 ml-4 max-h-32 min-w-0 overflow-y-auto whitespace-pre-wrap border-l-2 border-foreground/15 bg-transparent px-1 pl-3 text-[13px] leading-6 text-muted-foreground"
+      className="live-thinking-window mt-1 ml-4 max-h-32 min-w-0 max-w-full overflow-x-hidden overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere] border-l-2 border-foreground/15 bg-transparent px-1 pl-3 text-[13px] leading-6 text-muted-foreground"
       data-height-policy="inner-content-capped-history-frozen"
       data-testid="live-thinking-stream"
       style={{ height: windowHeight }}
@@ -595,6 +313,7 @@ function LiveExecWindow({ text }: { text: string }) {
     ref,
     contentRef,
     displayText,
+    224,
   );
 
   const handleScroll = () => {
@@ -608,7 +327,7 @@ function LiveExecWindow({ text }: { text: string }) {
     <div
       ref={ref}
       onScroll={handleScroll}
-      className="mt-1 max-h-32 overflow-y-auto whitespace-pre-wrap border-l-2 border-foreground/15 bg-transparent px-1 pl-3 font-mono text-xs leading-6 text-muted-foreground/85"
+      className="ml-4 mt-1 min-w-0 max-w-full max-h-56 overflow-x-hidden overflow-y-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-r-md border-l-2 border-foreground/15 bg-muted/20 px-3 font-mono text-[13px] leading-6 text-foreground/85 [tab-size:4]"
       data-height-policy="inner-content-capped-history-frozen"
       data-testid="live-exec-stream"
       style={{ height: windowHeight }}
@@ -648,7 +367,7 @@ export function MessageGroup({
   /** Cards keyed by the real delegation call, in execution order. */
   delegationContent?: ReadonlyMap<string, ReactNode>;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { receiptsByCallId } = useToolEffects();
   // Conversation detail level (Settings → Appearance → 对话细节级别):
   // low = hide thinking/tool/intermediate rows (final answer only),
@@ -657,6 +376,13 @@ export function MessageGroup({
   // Keep the live turn focused on the current frame. Older steps move behind
   // a replay disclosure so streaming never becomes a long historical pile.
   const isLiveTimeline = isLoading || keepOpen;
+  const threadMeta = useContext(ThreadMetaContext);
+  const processStorageThread = threadMeta?.threadId ?? "";
+  const processStorageGroup = messages[0]?.id ?? "";
+  const storedProcessChoice = useMemo(
+    () => readProcessChoice(processStorageThread, processStorageGroup),
+    [processStorageThread, processStorageGroup],
+  );
   const steps = useMemo(() => convertToSteps(messages), [messages]);
   const replayDurationMs = useMemo(() => {
     for (const message of messages) {
@@ -684,17 +410,24 @@ export function MessageGroup({
     ) &&
     !steps.some((step) => stepHasError(step) || stepIsWaiting(step));
   const [processReplayOpen, setProcessReplayOpen] = useState(
-    isLiveTimeline || !shouldAutoCollapseProcess,
+    storedProcessChoice ?? (isLiveTimeline || !shouldAutoCollapseProcess),
   );
   const processWasLiveRef = useRef(isLiveTimeline);
+  const processReplayChoiceRef = useRef<boolean | null>(storedProcessChoice);
   useEffect(() => {
-    if (isLiveTimeline) {
+    if (isLiveTimeline && !processWasLiveRef.current && processReplayChoiceRef.current === null) {
+      // The same group can become live again after hydration/reconnection.
+      // Only a new group gets a fresh default; never erase a reader's choice.
       setProcessReplayOpen(true);
-    } else if (processWasLiveRef.current) {
+    } else if (
+      !isLiveTimeline &&
+      processWasLiveRef.current &&
+      processReplayChoiceRef.current === null
+    ) {
       setProcessReplayOpen(!shouldAutoCollapseProcess);
     }
     processWasLiveRef.current = isLiveTimeline;
-  }, [isLiveTimeline, shouldAutoCollapseProcess]);
+  }, [isLiveTimeline, shouldAutoCollapseProcess, processStorageThread, processStorageGroup]);
   const [expandedAggregatedGroups, setExpandedAggregatedGroups] = useState<
     Record<string, boolean>
   >({});
@@ -739,9 +472,6 @@ export function MessageGroup({
         message.additional_kwargs?.response_state === "interrupted",
     );
   const clarificationContent = useMemo(() => {
-    // A real ask_clarification / ask_user_question result is the canonical
-    // card source: use it on its own so surrounding reasoning text cannot
-    // break the structured-payload extraction.
     const toolOutputs = steps
       .map((step) => {
         if (
@@ -757,8 +487,6 @@ export function MessageGroup({
         if (typeof step.result === "string" && step.result.trim()) {
           return step.result;
         }
-        // Tool results are JSON-parsed when they arrive as a tool message;
-        // re-encode objects so the card can extract the payload.
         if (step.result && typeof step.result === "object") {
           return JSON.stringify(step.result);
         }
@@ -777,8 +505,8 @@ export function MessageGroup({
       .filter((value): value is string => Boolean(value?.trim()))
       .join("\n\n");
   }, [steps]);
-  const effectiveClarificationContent =
-    clarificationContent || externalClarificationContent || "";
+  const effectiveClarificationContent = hasNativeQuestionnaire(messages, threadMeta?.threadId, locale)
+    ? "" : clarificationContent || externalClarificationContent || "";
   const timelineItems = useMemo(
     () => groupConsecutiveReasoningSteps(steps),
     [steps],
@@ -926,9 +654,12 @@ export function MessageGroup({
     answerSplitIndex >= 0 ? compactTimelineItems.slice(answerSplitIndex) : [];
   const hasVisibleProcessReplay =
     detailConfig.level !== "low" && compactTimelineItems.length > 0;
-  const processReplayExpanded = isLiveTimeline || processReplayOpen;
+  const processReplayExpanded = processReplayOpen;
   const showProcessReplayDisclosure =
-    !isLiveTimeline && shouldAutoCollapseProcess && hasVisibleProcessReplay;
+    hasVisibleProcessReplay &&
+    (isLiveTimeline ||
+      shouldAutoCollapseProcess ||
+      processReplayChoiceRef.current !== null);
   // 最终回答视觉分层：流式结束后，在过程段落与最终回答正文之间加分界。
   // 判定口径与 groupMessages 一致（tool_calls + isLikelyFinalAnswerContent 的
   // 消息会以独立 assistant 组在下方渲染正文），且必须是同组最后一条可见正文，
@@ -1208,8 +939,12 @@ export function MessageGroup({
       // commandExecution.aggregatedOutput into tool_call.args.output).
       const liveExecOutput =
         step.type === "toolCall" && typeof step.args.output === "string"
-          ? step.args.output.trim()
+          ? readableToolOutput(step.args.output)
           : "";
+      const stepDetail =
+        item.type === "toolCall" && step.type === "toolCall"
+          ? stepDetailText(step)
+          : null;
       // Show the typewriter output window only while the latest step is
       // actually running; once it settles the window folds back to the row.
       const liveExecStreamActive =
@@ -1223,8 +958,21 @@ export function MessageGroup({
         isAggregatedGroup &&
         (expandedAggregatedGroups[item.id] ??
           (detailConfig.level === "high" && item.count <= 8));
-      const coveredItems =
-        compactExecutionCoverage.get(item.id) ?? [item];
+      const toggleAggregated = () =>
+        setExpandedAggregatedGroups((current) => ({
+          ...current,
+          [item.id]: !aggregatedExpanded,
+        }));
+      // Nested rows can all resolve to null (e.g. suppressed sub-agent rows);
+      // an empty child list must not draw its connector line.
+      const nestedRows = isAggregatedGroup
+        ? renderCompactTimelineItems(
+            item.items,
+            `${keyPrefix}-${item.id}-sub`,
+            { nested: true },
+          ).filter(Boolean)
+        : [];
+      const coveredItems = compactExecutionCoverage.get(item.id) ?? [item];
       const groupedTargetSummary =
         summarizeCompactExecutionTargets(coveredItems) ??
         (isAggregatedGroup
@@ -1547,10 +1295,26 @@ export function MessageGroup({
                   .processAction !== "true"
               )
                 return;
-              // Always activate timeline and open workbench for full context
+              // A multi-step summary expands its steps inline; a single step
+              // (or an effect awaiting review) opens its workbench evidence.
+              if (nestedRows.length > 0 && !needsEffectReview) {
+                toggleAggregated();
+                return;
+              }
+              // Its evidence is the trace this page does not show: open it here.
+              if (
+                stepDetail &&
+                stepEvidenceTab(actionWorkbenchTab) === "agent"
+              ) {
+                setExpandedThinkingRows((current) => ({
+                  ...current,
+                  [item.id]: !current[item.id],
+                }));
+                return;
+              }
               activateTimelineItem(timelineItemLinkageId(item), "chat");
               emitOpenAgentWorkbench({
-                tab: actionWorkbenchTab,
+                tab: stepEvidenceTab(actionWorkbenchTab),
                 eventId: workbenchOpenEventId,
                 eventKind: isThinking ? "thinking" : "execution",
                 view: isThinking ? "summary" : "trace",
@@ -1586,6 +1350,9 @@ export function MessageGroup({
           >
             <button
               type="button"
+              aria-expanded={
+                nestedRows.length > 0 ? aggregatedExpanded : undefined
+              }
               data-process-action="true"
               data-testid={
                 !hasResources
@@ -1779,15 +1546,10 @@ export function MessageGroup({
                 />
               </button>
             )}
-            {isAggregatedGroup && (
+            {nestedRows.length > 0 && (
               <button
                 type="button"
-                onClick={() =>
-                  setExpandedAggregatedGroups((current) => ({
-                    ...current,
-                    [item.id]: !aggregatedExpanded,
-                  }))
-                }
+                onClick={toggleAggregated}
                 className="p-0.5 opacity-0 transition-opacity group-hover/process-row:opacity-100 hover:text-muted-foreground"
                 aria-label={
                   aggregatedExpanded
@@ -1828,13 +1590,26 @@ export function MessageGroup({
               </CollapsibleContent>
             </Collapsible>
           )}
-          {(item.type === "toolCall" || item.type === "aggregatedToolGroup") && (
+          {(item.type === "toolCall" ||
+            item.type === "aggregatedToolGroup") && (
             <Collapsible open={liveExecStreamActive}>
               <CollapsibleContent
                 className="overflow-hidden data-[state=open]:animate-[collapsible-down_150ms_ease-out] data-[state=closed]:animate-[collapsible-up_150ms_ease-out]"
                 data-testid="live-exec-window"
               >
                 <LiveExecWindow text={liveExecOutput} />
+              </CollapsibleContent>
+            </Collapsible>
+          )}
+          {stepDetail && (
+            <Collapsible
+              open={
+                (expandedThinkingRows[item.id] ?? false) &&
+                !liveExecStreamActive
+              }
+            >
+              <CollapsibleContent className="overflow-hidden data-[state=open]:animate-[collapsible-down_150ms_ease-out] data-[state=closed]:animate-[collapsible-up_150ms_ease-out]">
+                <ProcessStepDetail text={stepDetail} />
               </CollapsibleContent>
             </Collapsible>
           )}
@@ -1859,17 +1634,13 @@ export function MessageGroup({
               {factSummaryText}
             </div>
           )}
-          {isAggregatedGroup && (
+          {nestedRows.length > 0 && (
             <Collapsible open={aggregatedExpanded}>
               <CollapsibleContent
                 className="ml-2 space-y-0.5 border-l border-border/40 pl-2 data-[state=open]:animate-[collapsible-down_150ms_ease-out] data-[state=closed]:animate-[collapsible-up_150ms_ease-out]"
                 data-testid="aggregated-group-children"
               >
-                {renderCompactTimelineItems(
-                  item.items,
-                  `${keyPrefix}-${item.id}-sub`,
-                  { nested: true },
-                )}
+                {nestedRows}
               </CollapsibleContent>
             </Collapsible>
           )}
@@ -1918,7 +1689,11 @@ export function MessageGroup({
           className="group/process-replay flex min-w-0 items-center gap-1.5 py-0.5 text-left text-xs leading-5 text-muted-foreground transition-colors hover:text-muted-foreground"
           aria-expanded={processReplayExpanded}
           data-testid="process-replay-toggle"
-          onClick={() => setProcessReplayOpen((open) => !open)}
+          onClick={() => {
+            processReplayChoiceRef.current = !processReplayExpanded;
+            saveProcessChoice(processStorageThread, processStorageGroup, !processReplayExpanded);
+            setProcessReplayOpen(!processReplayExpanded);
+          }}
         >
           <ChevronRightIcon
             className={cn(
@@ -1938,6 +1713,7 @@ export function MessageGroup({
         </button>
       )}
       {(processReplayExpanded ||
+        streamingAnswerText ||
         visibleBeforeAnswer.length > 0 ||
         visibleAfterAnswer.length > 0) && (
         <div data-testid="process-replay-content">
@@ -1949,7 +1725,7 @@ export function MessageGroup({
               {renderCompactTimelineItems(visibleBeforeAnswer, "before")}
             </div>
           )}
-          {processReplayExpanded && streamingAnswerText && (
+          {streamingAnswerText && (
             <MarkdownContent
               content={streamingAnswerText}
               isLoading={isLoading}
@@ -1994,1357 +1770,4 @@ export function MessageGroup({
       )}
     </ChainOfThought>
   );
-}
-
-const _PATH_KEYS = [
-  "path",
-  "file_path",
-  "filepath",
-  "filename",
-  "root",
-  "directory",
-  "cwd",
-  "command",
-  "url",
-  "query",
-] as const;
-const _DESC_KEYS = ["description", "desc", "purpose", "reason"] as const;
-const _SAFE_CONTEXT_KEYS = [
-  "path",
-  "file_path",
-  "filepath",
-  "filename",
-  "directory",
-  "url",
-  "query",
-] as const;
-const SENSITIVE_ARG_VALUE_RE =
-  /(sk-[\w-]+|token|secret|credential|password|passwd|api[_-]?key|bearer\s+[a-z0-9._-]+|id_rsa|id_ed25519|\.pem\b|\.key\b)/i;
-
-function extractPathFromArgs(
-  args: Record<string, unknown>,
-  toolName?: string,
-): string | undefined {
-  // Realtime command items without their own ``command`` argument carry the
-  // tool name in ``command`` (realtime-tool-compat). That is not a target.
-  const ownName = toolName?.trim().toLowerCase();
-  for (const key of _PATH_KEYS) {
-    const val = args[key];
-    if (typeof val !== "string" || !val.trim()) continue;
-    if (ownName && val.trim().toLowerCase() === ownName) continue;
-    return val.trim();
-  }
-  return undefined;
-}
-
-function extractDescFromArgs(
-  args: Record<string, unknown>,
-): string | undefined {
-  for (const key of _DESC_KEYS) {
-    const val = args[key];
-    if (typeof val !== "string") continue;
-    const text = val.trim();
-    if (!text || SENSITIVE_ARG_VALUE_RE.test(text)) continue;
-    return text;
-  }
-  return undefined;
-}
-
-function extractSafeContextFromArgs(
-  args: Record<string, unknown>,
-): string | undefined {
-  for (const key of _SAFE_CONTEXT_KEYS) {
-    const val = args[key];
-    if (typeof val !== "string") continue;
-    const text = val.trim();
-    if (!text || SENSITIVE_ARG_VALUE_RE.test(text)) continue;
-    return text;
-  }
-  return undefined;
-}
-
-function extractTeamCallTarget(
-  args: Record<string, unknown>,
-): string | undefined {
-  for (const key of ["agent_name", "display_name"]) {
-    const value = args[key];
-    if (typeof value === "string" && value.trim()) return value.trim();
-  }
-  for (const key of ["agent", "agent_id", "subagent_type", "name", "role"]) {
-    const value = args[key];
-    if (typeof value === "string" && value.trim()) {
-      return friendlyRoleName(value.trim());
-    }
-  }
-  for (const key of ["agents", "roles", "team", "specs"]) {
-    const value = args[key];
-    if (!Array.isArray(value)) continue;
-    const names = value
-      .map((item) => {
-        if (typeof item === "string") return friendlyRoleName(item.trim());
-        if (typeof item !== "object" || item === null) return "";
-        const record = item as Record<string, unknown>;
-        for (const nestedKey of [
-          "agent_name",
-          "display_name",
-          "agent_id",
-          "agent",
-          "name",
-          "role",
-        ]) {
-          const nested = record[nestedKey];
-          if (typeof nested === "string" && nested.trim()) {
-            return nestedKey === "agent_name" || nestedKey === "display_name"
-              ? nested.trim()
-              : friendlyRoleName(nested.trim());
-          }
-        }
-        return "";
-      })
-      .filter(Boolean);
-    if (names.length > 0) return names.join(", ");
-  }
-  const knownAgentMatch = JSON.stringify(args).match(
-    /(Zero|Eve|Kane|Raven|Noah|Luna|Shion|Leon|Market Researcher|Coder|Vibe Selling|Ecommerce Mind)/i,
-  );
-  return knownAgentMatch?.[1];
-}
-
-interface GenericCoTStep<T extends string = string> {
-  id?: string;
-  messageId?: string;
-  type: T;
-  iteration?: number;
-  phaseId?: string;
-  parentItemId?: string;
-  progressSequence?: number;
-  timelineSequence?: number;
-  /** 语义角色，驱动主对话的 compact 时间线选择与弱化展示。 */
-  role?: TimelineRole;
-  /** true 表示角色来自 fallback 推断（无结构化协议字段） */
-  inferred?: boolean;
-}
-
-interface CoTReasoningStep extends GenericCoTStep<"reasoning"> {
-  reasoning: string | null;
-  /** Wall-clock thinking time from the backend (reasoning_duration_ms).
-   * Undefined when the backend didn't provide it (legacy data). */
-  durationMs?: number;
-  /** Grounding reference (source file, etc.) for this reasoning step. */
-  groundingMessage?: Message;
-}
-
-interface CoTActionCallbackStep extends GenericCoTStep<"actionCallback"> {
-  actionText: string;
-}
-
-interface CoTCommentaryStep extends GenericCoTStep<"commentary"> {
-  commentary: string;
-  groundingMessage?: Message;
-}
-
-interface CoTToolCallStep extends GenericCoTStep<"toolCall"> {
-  name: string;
-  args: Record<string, unknown>;
-  result?: string | Record<string, unknown> | unknown[];
-  resultReceived?: boolean;
-  effectReceipt?: NonNullable<
-    NonNullable<AIMessage["tool_calls"]>[number]["effectReceipt"]
-  >;
-}
-
-export type CoTStep =
-  | CoTReasoningStep
-  | CoTActionCallbackStep
-  | CoTCommentaryStep
-  | CoTToolCallStep;
-
-export interface ReasoningStepGroupItem {
-  id: string;
-  type: "reasoningGroup";
-  steps: CoTReasoningStep[];
-  /** 语义角色（取自组内首个步骤，附加信息） */
-  role?: TimelineRole;
-  inferred?: boolean;
-}
-
-export interface ToolCallTimelineItem {
-  id: string;
-  type: "toolCall";
-  step: CoTToolCallStep;
-  role?: TimelineRole;
-  inferred?: boolean;
-}
-
-export interface ActionCallbackGroupItem {
-  id: string;
-  type: "actionCallbackGroup";
-  steps: CoTActionCallbackStep[];
-  role?: TimelineRole;
-  inferred?: boolean;
-}
-
-export interface CommentaryTimelineItem {
-  id: string;
-  type: "commentary";
-  step: CoTCommentaryStep;
-  role?: TimelineRole;
-  inferred?: boolean;
-}
-
-export interface AggregatedToolGroupTimelineItem {
-  id: string;
-  type: "aggregatedToolGroup";
-  aggregateKind: ActionAggregateKind;
-  count: number;
-  phaseId?: string;
-  items: ToolCallTimelineItem[];
-  role?: TimelineRole;
-  inferred?: boolean;
-}
-
-export type TimelineItem =
-  | ReasoningStepGroupItem
-  | ActionCallbackGroupItem
-  | CommentaryTimelineItem
-  | ToolCallTimelineItem
-  | AggregatedToolGroupTimelineItem;
-
-type DelegationSummary = {
-  firstId: string;
-  count: number;
-  label: string;
-};
-
-function buildDelegationSummary(
-  items: TimelineItem[],
-): Map<string, DelegationSummary> {
-  const byTarget = new Map<string, DelegationSummary>();
-  const byId = new Map<string, DelegationSummary>();
-  for (const item of items) {
-    const label = delegationLabel(item);
-    if (!label) continue;
-    const existing = byTarget.get(label);
-    const summary = existing ?? { firstId: item.id, count: 0, label };
-    summary.count +=
-      item.type === "aggregatedToolGroup"
-        ? item.count
-        : item.type === "actionCallbackGroup"
-          ? item.steps.length
-          : 1;
-    byTarget.set(label, summary);
-    byId.set(item.id, summary);
-  }
-  return byId;
-}
-
-function delegationLabel(item: TimelineItem): string | null {
-  if (item.type === "aggregatedToolGroup") {
-    if (item.aggregateKind !== "teammate") return null;
-    return teammateLabelFromArgs(item.items[0]?.step.args ?? {});
-  }
-  if (item.type === "toolCall") {
-    if (
-      getActionDisplay(item.step.name, item.step.args).aggregateKind !==
-      "teammate"
-    ) {
-      return null;
-    }
-    return teammateLabelFromArgs(item.step.args);
-  }
-  if (item.type === "actionCallbackGroup") {
-    const text = item.steps.map((step) => step.actionText).join(" ");
-    if (!/委派任务|delegate|teammate|subagent|call_agent/i.test(text)) {
-      return null;
-    }
-    const match = text.match(/(?:给|to)\s+([^\n,，]+)/i);
-    return match?.[1]?.trim() || "other";
-  }
-  return null;
-}
-
-function teammateLabelFromArgs(args: Record<string, unknown>): string {
-  for (const key of [
-    "agent_name",
-    "display_name",
-    "role_display_name",
-    "codename",
-    "agent_id",
-    "subagent_type",
-    "name",
-    "role",
-  ]) {
-    const value = args[key];
-    if (typeof value === "string" && value.trim()) {
-      return friendlyRoleName(value.trim());
-    }
-  }
-  return "other";
-}
-
-export function hasVisibleMessageGroupContent(
-  messages: Message[],
-  _t?: ReturnType<typeof useI18n>["t"],
-): boolean {
-  return convertToSteps(messages).length > 0;
-}
-
-export function groupConsecutiveReasoningSteps(
-  steps: CoTStep[],
-): TimelineItem[] {
-  const items: TimelineItem[] = [];
-  let currentGroup: ReasoningStepGroupItem | null = null;
-  let currentActionGroup: ActionCallbackGroupItem | null = null;
-
-  const flushReasoningGroup = () => {
-    if (currentGroup) items.push(currentGroup);
-    currentGroup = null;
-  };
-  const flushActionGroup = () => {
-    if (currentActionGroup) items.push(currentActionGroup);
-    currentActionGroup = null;
-  };
-
-  for (const step of steps) {
-    if (step.type === "commentary") {
-      flushReasoningGroup();
-      flushActionGroup();
-      items.push({
-        id: `${step.id ?? "commentary"}-${items.length}`,
-        type: "commentary",
-        step,
-        // 语义角色直接沿用步骤上已填充的值（附加信息，不影响渲染）
-        role: step.role,
-        inferred: step.inferred,
-      });
-      continue;
-    }
-    if (step.type === "reasoning") {
-      flushActionGroup();
-      if (!currentGroup) {
-        // Only genuinely consecutive reasoning belongs in one row. A tool or
-        // public checkpoint is a causal boundary even when it shares the same
-        // phase id; reaching backwards across that boundary moves later
-        // thinking above work that already happened.
-        currentGroup = {
-          id: `${step.id ?? "reasoning"}-group`,
-          type: "reasoningGroup",
-          steps: [],
-          // 组内步骤连续且无工具调用穿插，角色与首个步骤一致
-          role: step.role,
-          inferred: step.inferred,
-        };
-      } else if (
-        step.phaseId &&
-        currentGroup.steps[0]?.phaseId &&
-        step.phaseId !== currentGroup.steps[0].phaseId
-      ) {
-        // A phase boundary breaks the run even when reasoning is consecutive:
-        // each structured phase keeps its own disclosure row.
-        flushReasoningGroup();
-        currentGroup = {
-          id: `${step.id ?? "reasoning"}-group`,
-          type: "reasoningGroup",
-          steps: [],
-          role: step.role,
-          inferred: step.inferred,
-        };
-      }
-      currentGroup.steps.push(step);
-      continue;
-    }
-
-    if (step.type === "actionCallback") {
-      flushReasoningGroup();
-      if (!currentActionGroup) {
-        currentActionGroup = {
-          id: `${step.id ?? "action"}-group`,
-          type: "actionCallbackGroup",
-          steps: [],
-          role: step.role,
-          inferred: step.inferred,
-        };
-      }
-      currentActionGroup.steps.push(step);
-      continue;
-    }
-
-    flushReasoningGroup();
-    flushActionGroup();
-    items.push({
-      id: `${step.messageId ?? step.id ?? "tool"}-${items.length}`,
-      type: "toolCall",
-      step,
-      role: step.role,
-      inferred: step.inferred,
-    });
-  }
-
-  flushReasoningGroup();
-  flushActionGroup();
-  return items;
-}
-
-// 时间线压缩管道（语义采样 / 保留不确定调用 / 聚合同类调用）已抽为
-// 纯函数模块 timeline-pipeline.ts。此处 re-export 维持既有测试导入路径。
-export { selectCompactTimelineItems } from "./timeline-pipeline";
-
-function executionCoverageByVisibleItem(
-  allItems: TimelineItem[],
-  visibleItems: TimelineItem[],
-): Map<string, TimelineItem[]> {
-  const positionByItem = new Map(
-    allItems.map((item, index) => [item, index] as const),
-  );
-  const visibleExecution = visibleItems
-    .filter(isExecutionTimelineItem)
-    .map((item) => {
-      const coveredItems =
-        item.type === "aggregatedToolGroup" ? item.items : [item];
-      const positions = coveredItems
-        .map(
-          (covered) => positionByItem.get(covered) ?? Number.MAX_SAFE_INTEGER,
-        )
-        .sort((a, b) => a - b);
-      return {
-        item,
-        startIdx: positions[0] ?? Number.MAX_SAFE_INTEGER,
-        endIdx: positions[positions.length - 1] ?? Number.MAX_SAFE_INTEGER,
-      };
-    })
-    .sort((a, b) => a.startIdx - b.startIdx);
-  if (visibleExecution.length === 0) return new Map();
-
-  const coverage = new Map<string, TimelineItem[]>(
-    visibleExecution.map(({ item }) => [item.id, []]),
-  );
-  for (const item of allItems.filter(isExecutionTimelineItem)) {
-    const itemIndex = positionByItem.get(item) ?? Number.MAX_SAFE_INTEGER;
-    const anchor =
-      visibleExecution.find(
-        ({ startIdx, endIdx }) => itemIndex >= startIdx && itemIndex <= endIdx,
-      ) ??
-      visibleExecution.find(({ startIdx }) => startIdx >= itemIndex) ??
-      visibleExecution[visibleExecution.length - 1]!;
-    coverage.get(anchor.item.id)!.push(item);
-  }
-  return coverage;
-}
-
-/**
- * Source message id for a timeline item, used to order process rows against
- * the answer body they were interleaved with.
- */
-export function timelineItemMessageId(item: TimelineItem): string | undefined {
-  if (item.type === "toolCall" || item.type === "commentary") {
-    return item.step.messageId;
-  }
-  if (item.type === "aggregatedToolGroup") {
-    return item.items[0]?.step.messageId;
-  }
-  return item.steps[0]?.messageId;
-}
-
-function compactToolTarget(step: CoTToolCallStep): string | null {
-  const targets = compactToolTargets(step);
-  return targets.length > 0 ? targets.join(" · ") : null;
-}
-
-/** 渲染层拼句子：按事实 kind 选择 i18n 模板，null 直接透传。 */
-function formatFactSummary(
-  fact: FactSummary | null,
-  t: ReturnType<typeof useI18n>["t"],
-): string | null {
-  if (!fact) return null;
-  switch (fact.kind) {
-    case "path":
-      return t.messageGrouping.factSummaryPath(fact.value);
-    case "count":
-      return t.messageGrouping.factSummaryCount(fact.value);
-    case "status":
-      return t.messageGrouping.factSummaryStatus(fact.value);
-    case "title":
-      return t.messageGrouping.factSummaryTitle(fact.value);
-    case "text":
-      return t.messageGrouping.factSummaryText(fact.value);
-    case "duration":
-      return t.messageGrouping.factSummaryDuration(fact.value);
-    case "lines":
-      return t.messageGrouping.factSummaryLines(fact.value);
-    case "matches":
-      return t.messageGrouping.factSummaryMatches(fact.value);
-    case "succeeded":
-      return t.messageGrouping.factSummarySucceeded;
-    case "failed":
-      return t.messageGrouping.factSummaryFailed;
-    case "exit_code":
-      return t.messageGrouping.factSummaryExitCode(fact.value);
-  }
-}
-
-function localizedActionVerb(
-  display: ActionDisplay,
-  t: ReturnType<typeof useI18n>["t"],
-): string {
-  const labels = t.messageGrouping.actionLabels;
-  switch (display.labelKey) {
-    case "create_file":
-      return labels.createFile;
-    case "edit_file":
-      return labels.editFile;
-    case "search_files":
-      return labels.searchFiles;
-    case "view_directory":
-      return labels.viewDirectory;
-    case "read_file":
-      return labels.readFile;
-    case "run_command":
-      return labels.runCommand;
-    case "search_web":
-      return labels.searchWeb;
-    case "browse_web":
-      return labels.browseWeb;
-    case "browser_click":
-      return labels.browserClick;
-    case "browser_type":
-      return labels.browserType;
-    case "browser_screenshot":
-      return labels.browserScreenshot;
-    case "browser_navigate":
-      return labels.browserNavigate;
-    case "browser_action":
-      return labels.browserAction;
-    case "update_plan":
-      return labels.updatePlan;
-    case "use_capability":
-      return labels.useCapability;
-    case "delegate_task":
-      return labels.delegateTask;
-    case "submit_result":
-      return labels.submitResult;
-    case "delete_file":
-      return labels.deleteFile;
-    case "move_file":
-      return labels.moveFile;
-    case "start_preview":
-      return labels.startPreview;
-    case "network_request":
-      return labels.networkRequest;
-    case "raw":
-      return display.verb;
-  }
-}
-
-function localizedAggregateVerb(
-  kind: ActionAggregateKind,
-  count: number,
-  t: ReturnType<typeof useI18n>["t"],
-): string {
-  const labels = t.messageGrouping.actionLabels;
-  switch (kind) {
-    case "file_write":
-      return labels.aggregateFileWrite(count);
-    case "file_read":
-      return labels.aggregateFileRead(count);
-    case "command":
-      return labels.aggregateCommand(count);
-    case "web_search":
-      return labels.aggregateWebSearch(count);
-    case "browser":
-      return labels.aggregateBrowser(count);
-    case "teammate":
-      return labels.aggregateTeammate(count);
-    case "todo":
-      return labels.aggregateTodo(count);
-    case "other":
-      return labels.aggregateOther(count);
-  }
-}
-
-function compactToolTargets(step: CoTToolCallStep): string[] {
-  const toolName = canonicalToolName(step.name);
-  if (isShellToolName(toolName)) {
-    const command = shellCommandFromInput(step.args, step.name);
-    if (!command) return [];
-    const targets = shellEvidenceTargets(command);
-    // One command can contain transport destinations or temporary copies.
-    // The first concrete subject is the stable evidence anchor; every other
-    // operand remains inspectable in the workbench.
-    if (targets.length > 0) {
-      return targets.filter(isPublicCompactEvidenceTarget).slice(0, 1);
-    }
-    return [];
-  }
-  const target = isReadToolName(toolName)
-    ? extractReadEvidenceTarget(step.args)
-    : (extractPathFromArgs(step.args, step.name) ??
-      extractTeamCallTarget(step.args));
-  if (!target) return [];
-  if (/^https?:\/\//i.test(target)) {
-    const page = compactUrlTarget(target);
-    return page && isPublicCompactEvidenceTarget(page) ? [page] : [];
-  }
-  if (
-    isReadToolName(toolName) ||
-    isFileMutationToolName(toolName) ||
-    isPathLikeEvidence(target)
-  ) {
-    const basename = target.split(/[\\/]/).filter(Boolean).at(-1) ?? target;
-    return isPublicCompactEvidenceTarget(basename) ? [basename] : [];
-  }
-  const summary = compactReasoningSummary(target, 64);
-  return isPublicCompactEvidenceTarget(summary) ? [summary] : [];
-}
-
-// A web page reads as its host (plus a short path), not as the full URL.
-function compactUrlTarget(url: string): string | null {
-  try {
-    const parsed = new URL(url);
-    const path = parsed.pathname === "/" ? "" : parsed.pathname;
-    return compactReasoningSummary(`${parsed.hostname}${path}`, 48);
-  } catch {
-    return null;
-  }
-}
-
-// Planning notes and crawler transport files are implementation evidence, not
-// user-facing deliverables. Keep them available in the workbench trace while
-// preventing their filenames from being promoted into the conversation lane.
-function isPublicCompactEvidenceTarget(target: string): boolean {
-  const basename = target.split(/[\\/]/).filter(Boolean).at(-1) ?? target;
-  return !(
-    /^(?:plan|todos?)\.md$/i.test(basename) ||
-    /-full\.jsonl$/i.test(basename) ||
-    /\.lock$/i.test(basename)
-  );
-}
-
-function extractReadEvidenceTarget(
-  args: Record<string, unknown>,
-): string | undefined {
-  // Search/glob tools commonly carry both a broad root and a specific query.
-  // The specific object is the useful transcript evidence; the complete root
-  // remains available in the workbench trace.
-  for (const key of [
-    "file_path",
-    "filepath",
-    "filename",
-    "pattern",
-    "query",
-    "url",
-    "path",
-    "root",
-    "directory",
-    "cwd",
-  ]) {
-    const value = args[key];
-    if (typeof value === "string" && value.trim()) return value.trim();
-  }
-  return undefined;
-}
-
-function isPathLikeEvidence(target: string): boolean {
-  return !/^https?:\/\//i.test(target) && /[\\/]/.test(target);
-}
-
-// Shell commands are evidence, not prose. In the main conversation prefer
-// the concrete files/directories they touched and leave the full command in
-// the workbench. This prevents machine-local paths and transport workarounds
-// such as `cat /Users/...` / `cp /Users/...` from taking over the dialogue.
-function shellEvidenceTargets(command: string): string[] {
-  const targets: string[] = [];
-  const seen = new Set<string>();
-  const pathPattern =
-    /(?:^|[\s"'=])((?:~|\.{1,2})?\/[\w.@+%:,\-\/]+|[\w.@+%:,\-]+(?:\/[\w.@+%:,\-]+)+)(?=$|[\s"'`;|&<>()[\]{}])/g;
-  for (const match of command.matchAll(pathPattern)) {
-    const raw = match[1]?.replace(/[,:]+$/, "");
-    if (!raw) continue;
-    if (isSensitiveShellEvidencePath(raw)) continue;
-    const target = raw.split("/").filter(Boolean).at(-1)?.trim();
-    if (!target || target === "." || target === "..") continue;
-    if (isSensitiveShellEvidenceTarget(target)) continue;
-    const key = target.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    targets.push(target);
-  }
-  return targets;
-}
-
-function isSensitiveShellEvidencePath(raw: string): boolean {
-  const normalized = raw.replace(/\\/g, "/").toLowerCase();
-  return (
-    normalized.startsWith("~/.") ||
-    normalized.includes("/.ssh/") ||
-    normalized.includes("/.gnupg/") ||
-    normalized.includes("/keychain/") ||
-    normalized.includes("/secrets/") ||
-    normalized.includes("/private/var/") ||
-    normalized.startsWith("/tmp/") ||
-    normalized.includes("/etc/") ||
-    /^\/(?:var|private|etc)\//i.test(normalized)
-  );
-}
-
-function isSensitiveShellEvidenceTarget(target: string): boolean {
-  return /(?:id_rsa|id_dsa|id_ecdsa|id_ed25519|known_hosts|authorized_keys|\.pem|\.key|token|secret|credential|password)/i.test(
-    target,
-  );
-}
-
-function summarizeCompactExecutionTargets(
-  items: TimelineItem[],
-): string | null {
-  if (items.length < 2 || !items.every((item) => item.type === "toolCall")) {
-    return null;
-  }
-  const targets = Array.from(
-    new Set(
-      items
-        .flatMap((item) =>
-          compactToolTargets(item.step),
-        )
-        .filter((target): target is string => Boolean(target)),
-    ),
-  );
-  if (targets.length < 2) return null;
-  // Long exploratory runs also touch roots, `..`, and search scopes. Prefer
-  // concrete file artifacts so the summary reflects what the user can actually
-  // inspect, while still falling back to directory/search scopes when artifacts
-  // are missing.
-  const artifactTargets = targets.filter(isFileArtifactEvidence);
-  const sourceTargets = artifactTargets.length >= 2 ? artifactTargets : targets;
-  const visibleTargets = sourceTargets.slice(-3);
-  const hiddenCount = sourceTargets.length - visibleTargets.length;
-  return `${visibleTargets.join(" · ")}${hiddenCount > 0 ? ` +${hiddenCount}` : ""}`;
-}
-
-function isFileArtifactEvidence(target: string): boolean {
-  return /(?:^|[\\/])[\w@+%:,\-]+\.[a-z0-9]{1,12}$/i.test(target);
-}
-
-function lastTimelineStep(item: TimelineItem): CoTStep {
-  if (item.type === "toolCall" || item.type === "commentary") return item.step;
-  if (item.type === "aggregatedToolGroup")
-    return item.items[item.items.length - 1]!.step;
-  return item.steps[item.steps.length - 1]!;
-}
-
-/**
- * 双向联动共享 id：与侧边栏条目使用同一个工作台事件 id
- * （即行上的 data-process-event-id），两侧只存 id、不复制时间线数据。
- * 事件 id 缺失时回退到 TimelineItem.id，保证 DOM 定位属性稳定。
- */
-function timelineItemLinkageId(item: TimelineItem): string {
-  if (item.type === "toolCall") return item.step.id ?? item.id;
-  if (item.type === "aggregatedToolGroup") return item.id;
-  const step = lastTimelineStep(item);
-  return step.messageId ?? step.id ?? item.id;
-}
-
-function stepText(step: CoTStep): string {
-  if (step.type === "reasoning") return step.reasoning ?? "";
-  if (step.type === "actionCallback") return step.actionText;
-  if (step.type === "commentary") return step.commentary;
-  const argsText = JSON.stringify(step.args ?? {});
-  return `${step.name}\n${argsText}`;
-}
-
-function runStateForCurrentStep(
-  step: CoTStep,
-  isLoading: boolean,
-): AgentRunState {
-  if (stepHasError(step)) return "error";
-  if (stepIsWaiting(step)) return "waiting";
-  if (step.type === "toolCall" && step.resultReceived) return "done";
-  if (isLoading) return "running";
-  return "done";
-}
-
-function stepHasError(step: CoTStep): boolean {
-  if (step.type !== "toolCall") return false;
-  return isToolResultError(step.result);
-}
-
-function stepIsWaiting(step: CoTStep): boolean {
-  if (step.type === "toolCall") {
-    const name = step.name.toLowerCase();
-    if (name === "ask_clarification" || name === "ask_user_question") {
-      return true;
-    }
-    if (typeof step.result === "string" && isApprovalRequest(step.result)) {
-      return true;
-    }
-    if (typeof step.result === "object" && step.result !== null) {
-      const record = step.result as Record<string, unknown>;
-      return (
-        record.status === "waiting" ||
-        record.status === "waiting_approval" ||
-        record.requires_approval === true
-      );
-    }
-    return false;
-  }
-  return /(?:\b(?:awaiting|waiting)(?:\s+for)?\s+(?:approval|confirmation|the\s+user|user\s+(?:input|reply))\b|\bapproval\s+(?:needed|required|pending)\b|待(?:用户)?确认|等待(?:用户)?(?:确认|审批|回复|输入)|审批中)/i.test(
-    stepText(step),
-  );
-}
-
-function summarizeCurrentStep(
-  step: CoTStep,
-  t: ReturnType<typeof useI18n>["t"],
-): string {
-  if (step.type === "reasoning") {
-    return compactReasoningSummary(
-      stripTraceLabelPrefixes(step.reasoning ?? ""),
-      96,
-      t,
-    );
-  }
-  if (step.type === "actionCallback") {
-    return compactReasoningSummary(
-      stripTraceLabelPrefixes(step.actionText),
-      96,
-      t,
-    );
-  }
-  if (step.type === "commentary") {
-    return compactReasoningSummary(step.commentary, 120, t);
-  }
-  const publicAction = publicActionTextFromTraceTool(
-    step.name,
-    extractSafeContextFromArgs(step.args) ?? extractTeamCallTarget(step.args),
-    t,
-  );
-  return (
-    publicAction ??
-    extractDescFromArgs(step.args) ??
-    t.messageGrouping.runAction
-  );
-}
-
-function summarizeReasoningGroup(
-  group: ReasoningStepGroupItem,
-  t: ReturnType<typeof useI18n>["t"],
-): string {
-  const text = [...group.steps]
-    .reverse()
-    .map((step) => step.reasoning ?? "")
-    .find((value) => value.trim());
-  return compactReasoningSummary(stripTraceLabelPrefixes(text), 120, t);
-}
-
-function summarizeActionGroup(
-  group: ActionCallbackGroupItem,
-  t: ReturnType<typeof useI18n>["t"],
-): string {
-  const text = [...group.steps]
-    .reverse()
-    .map((step) => step.actionText)
-    .find((value) => value.trim());
-  const normalized = stripTraceLabelPrefixes(text).trim();
-  const rawToolName = normalized.match(RAW_PUBLIC_TOOL_CALLBACK_RE)?.[1];
-  if (rawToolName) {
-    const publicAction = publicActionTextFromTraceTool(
-      rawToolName,
-      undefined,
-      t,
-    );
-    if (publicAction) return publicAction;
-  }
-  return compactReasoningSummary(normalized, 96, t);
-}
-
-function compactReasoningSummary(
-  value: string,
-  max = 120,
-  t?: ReturnType<typeof useI18n>["t"],
-): string {
-  const normalized = value
-    .replace(/\s+/g, " ")
-    .replace(/^\s*[-*•]\s+/, "")
-    .trim();
-  if (!normalized)
-    return t?.messageGrouping.reasoningFallback ?? "Summarize public progress";
-  if (normalized.length <= max) return normalized;
-  return `${normalized.slice(0, max).trimEnd()}...`;
-}
-
-/**
- * Format thinking duration in a human-readable compact form.
- * Examples: "2.3s", "15.8s", "1m 23s"
- */
-function formatThinkingDuration(durationMs: number): string {
-  if (durationMs < 1000) return `${durationMs}ms`;
-  const seconds = durationMs / 1000;
-  if (seconds < 60) return `${seconds.toFixed(1)}s`;
-  const minutes = Math.floor(seconds / 60);
-  const remainingSeconds = Math.floor(seconds % 60);
-  return remainingSeconds > 0
-    ? `${minutes}m ${remainingSeconds}s`
-    : `${minutes}m`;
-}
-
-/**
- * Build the collapsed-history-phase summary: phase name (from the first
- * commentary/intent item) + key action statistics (aggregated by kind).
- * Mirrors spec §当前帧聚焦 "✓ 了解代码结构 · 查看了 12 个文件".
- */
-function summarizeCollapsedPhase(
-  phaseItems: TimelineItem[],
-  t: ReturnType<typeof useI18n>["t"],
-): string {
-  // 1. Phase name: first non-empty commentary text in the phase.
-  let phaseName: string | null = null;
-  for (const item of phaseItems) {
-    if (item.type === "commentary") {
-      const text = publicProcessText(item.step.commentary);
-      if (text.trim()) {
-        phaseName = compactReasoningSummary(text, 32, t);
-        break;
-      }
-    }
-  }
-
-  // 2. Aggregate tool-call stats by kind. aggregatedToolGroup carries its
-  //    own kind+count; individual toolCall items map via getActionDisplay.
-  const kindCounts = new Map<ActionAggregateKind, number>();
-  for (const item of phaseItems) {
-    if (item.type === "aggregatedToolGroup") {
-      kindCounts.set(
-        item.aggregateKind,
-        (kindCounts.get(item.aggregateKind) ?? 0) + item.count,
-      );
-    } else if (item.type === "toolCall") {
-      const display = getActionDisplay(item.step.name, item.step.args);
-      kindCounts.set(
-        display.aggregateKind,
-        (kindCounts.get(display.aggregateKind) ?? 0) + 1,
-      );
-    }
-  }
-
-  // 3. Build stats string. Priority: file_read > file_write > command > web_search.
-  //    Cap at 2 stats so the collapsed row stays compact.
-  const statsKinds: ActionAggregateKind[] = [
-    "file_read",
-    "file_write",
-    "command",
-    "web_search",
-  ];
-  const statsParts: string[] = [];
-  for (const kind of statsKinds) {
-    const count = kindCounts.get(kind);
-    if (count) {
-      statsParts.push(localizedAggregateVerb(kind, count, t));
-    }
-    if (statsParts.length >= 2) break;
-  }
-
-  const parts = [phaseName, ...statsParts].filter(Boolean);
-  if (parts.length > 0) return parts.join(" · ");
-  // Fallback: "完成了 N 件事" per spec §当前帧聚焦 — count action items,
-  // not raw steps, so a 3-tool phase reads as "完成了 3 件事" not "3 步".
-  const actionItemCount = phaseItems.filter(
-    (item) => item.type === "toolCall" || item.type === "aggregatedToolGroup",
-  ).length;
-  if (actionItemCount > 0) {
-    return t.message.completedThings(actionItemCount);
-  }
-  return t.message.completedSteps(phaseItems.length);
-}
-
-function extractLegacyReasoningSummary(message: Message): string | null {
-  if (message.type !== "ai") return null;
-  const additional = message.additional_kwargs;
-  const direct = additional?.public_reasoning_summary;
-  if (typeof direct === "string" && direct.trim()) return direct.trim();
-
-  const echo = additional?.echo;
-  if (typeof echo === "object" && echo !== null) {
-    const nested = (echo as Record<string, unknown>).public_reasoning_summary;
-    if (typeof nested === "string" && nested.trim()) return nested.trim();
-  }
-
-  // This compatibility field is readable reasoning, not public commentary.
-  // The caller keeps it in the private reasoning lane.
-  return null;
-}
-
-/**
- * Read the provider thinking that the realtime adapter persisted on the
- * AIMessage (`additional_kwargs.reasoning_content`). The historical render
- * path aligns with live streaming: reasoning stays in a typewriter/collapsible
- * row when the thread is replayed, including when the same projected message
- * also carries public commentary in message.content.
- */
-function extractRawReasoningContent(message: Message): string | null {
-  if (message.type !== "ai") return null;
-  const raw = message.additional_kwargs?.reasoning_content;
-  let text: string | null = null;
-  if (typeof raw === "string" && raw.trim()) {
-    text = raw.trim();
-  } else if (Array.isArray(raw)) {
-    const joined = raw
-      .filter(
-        (part): part is string =>
-          typeof part === "string" && Boolean(part.trim()),
-      )
-      .join("\n");
-    text = joined.trim() || null;
-  }
-  if (!text) return null;
-  return stripReactProtocolBlocks(text);
-}
-
-// ReAct-style trace labels. Thought blocks are the user-facing thinking;
-// Action / Observation / Final Answer blocks are internal tool protocol and
-// must be dropped entirely (their bodies are tool args + raw tool output).
-const REACT_BLOCK_START_RE =
-  /^\s*(?:Thought|Action|Observation|Final Answer|Tool|Tool Result)\s*:/;
-
-/**
- * Drop Action/Observation/Final-Answer blocks from a raw reasoning trace,
- * keeping only the Thought narration (labels are stripped downstream by
- * redactPublicProcessText). Plain prose reasoning without ReAct labels is
- * returned untouched.
- */
-function stripReactProtocolBlocks(text: string): string | null {
-  const lines = text.split(/\r?\n/);
-  const kept: string[] = [];
-  let inProtocolBlock = false;
-  for (const line of lines) {
-    if (REACT_BLOCK_START_RE.test(line)) {
-      inProtocolBlock = !/^\s*Thought\s*:/.test(line);
-      if (!inProtocolBlock) {
-        kept.push(line);
-      }
-      continue;
-    }
-    if (inProtocolBlock) continue;
-    kept.push(line);
-  }
-  const joined = kept.join("\n").trim();
-  return joined || null;
-}
-
-export function convertToSteps(messages: Message[]): CoTStep[] {
-  const steps: CoTStep[] = [];
-  // Deduplicate within a protocol lane only. Identical text in reasoning and
-  // commentary is still two different events with different visibility.
-  const seenReasoningNarrative = new Set<string>();
-  const seenCommentaryNarrative = new Set<string>();
-  const seenToolCallIds = new Set<string>();
-  // 来源消息带 public_progress 协议标记的消息 id 集合（供语义角色判定）
-  const publicProgressMessageIds = new Set<string>();
-  for (const message of messages) {
-    if (
-      message.type === "ai" &&
-      message.additional_kwargs?.public_progress === true &&
-      message.id
-    ) {
-      publicProgressMessageIds.add(message.id);
-    }
-  }
-  let iteration = 1;
-  let lastStepType: "reasoning" | "toolCall" | null = null;
-  let deferredPrelude: { message: Message; commentary: string } | null = null;
-  // A message's ``reasoning_duration_ms`` is the TOTAL thinking time for the
-  // whole message's reasoning, not a per-chunk figure. splitReasoning cuts one
-  // message into many chunks; attributing the full duration to every chunk
-  // makes a merged group over-count by the chunk count and makes tool-separated
-  // chunks all repeat the same total. Attribute it once, to the first kept
-  // reasoning step of the message.
-  const durationAssignedForMessage = new Set<string>();
-
-  const pushReasoningStep = (
-    message: Message,
-    reasoning: string,
-    idSuffix = "reasoning",
-    groundingMessage?: Message,
-  ) => {
-    if (!reasoning.trim()) return;
-    const fingerprint = timelineNarrativeFingerprint(reasoning);
-    if (!fingerprint || seenReasoningNarrative.has(fingerprint)) return;
-    seenReasoningNarrative.add(fingerprint);
-    if (lastStepType === "toolCall") {
-      iteration++;
-    }
-    const durationMs =
-      (typeof message.id !== "string" ||
-        !durationAssignedForMessage.has(message.id)) &&
-      typeof message.additional_kwargs?.reasoning_duration_ms === "number" &&
-      Number.isFinite(message.additional_kwargs.reasoning_duration_ms)
-        ? message.additional_kwargs.reasoning_duration_ms
-        : undefined;
-    if (durationMs !== undefined && typeof message.id === "string") {
-      durationAssignedForMessage.add(message.id);
-    }
-    steps.push({
-      id: `${message.id}-${idSuffix}`,
-      messageId: message.id,
-      type: "reasoning",
-      reasoning,
-      phaseId:
-        typeof message.additional_kwargs?.phase_id === "string"
-          ? message.additional_kwargs.phase_id
-          : undefined,
-      parentItemId:
-        typeof message.additional_kwargs?.parent_item_id === "string"
-          ? message.additional_kwargs.parent_item_id
-          : undefined,
-      progressSequence:
-        typeof message.additional_kwargs?.progress_sequence === "number"
-          ? message.additional_kwargs.progress_sequence
-          : undefined,
-      timelineSequence:
-        typeof message.additional_kwargs?.timeline_sequence === "number"
-          ? message.additional_kwargs.timeline_sequence
-          : undefined,
-      durationMs,
-      groundingMessage,
-      iteration,
-    });
-    lastStepType = "reasoning";
-  };
-
-  const pushCommentaryStep = (
-    message: Message,
-    commentary: string,
-    idSuffix = "commentary",
-  ) => {
-    const publicCommentary = publicProcessText(commentary);
-    const fingerprint = timelineNarrativeFingerprint(publicCommentary);
-    if (
-      !publicCommentary ||
-      !fingerprint ||
-      seenCommentaryNarrative.has(fingerprint)
-    ) {
-      return;
-    }
-    seenCommentaryNarrative.add(fingerprint);
-    steps.push({
-      id: `${message.id}-${idSuffix}`,
-      messageId: message.id,
-      type: "commentary",
-      commentary: publicCommentary,
-      phaseId:
-        typeof message.additional_kwargs?.phase_id === "string"
-          ? message.additional_kwargs.phase_id
-          : undefined,
-      parentItemId:
-        typeof message.additional_kwargs?.parent_item_id === "string"
-          ? message.additional_kwargs.parent_item_id
-          : undefined,
-      progressSequence:
-        typeof message.additional_kwargs?.progress_sequence === "number"
-          ? message.additional_kwargs.progress_sequence
-          : undefined,
-      timelineSequence:
-        typeof message.additional_kwargs?.timeline_sequence === "number"
-          ? message.additional_kwargs.timeline_sequence
-          : undefined,
-      groundingMessage: Array.isArray(message.additional_kwargs?.grounding)
-        ? message
-        : undefined,
-      iteration,
-    });
-    lastStepType = "reasoning";
-  };
-
-  const flushDeferredPrelude = () => {
-    if (!deferredPrelude) return;
-    pushCommentaryStep(
-      deferredPrelude.message,
-      deferredPrelude.commentary,
-      "process-prelude",
-    );
-    deferredPrelude = null;
-  };
-
-  const toToolCallStep = (
-    message: Message,
-    toolCall: NonNullable<AIMessage["tool_calls"]>[number],
-  ): CoTToolCallStep => {
-    const step: CoTToolCallStep = {
-      id: toolCall.id,
-      messageId: message.id,
-      type: "toolCall",
-      name: toolCall.name,
-      args: toolCall.args,
-      iteration,
-      phaseId: toolCall.phaseId ?? undefined,
-      parentItemId: toolCall.parentItemId ?? undefined,
-      timelineSequence: toolCall.timelineSequence ?? undefined,
-      effectReceipt: toolCall.effectReceipt ?? undefined,
-    };
-    const toolCallId = toolCall.id;
-    if (toolCallId) {
-      // Empty output still acknowledges completion; truthiness of the text
-      // cannot distinguish it from a tool that has not returned yet.
-      step.resultReceived = messages.some(
-        (candidate) => candidate.type === "tool" && candidate.tool_call_id === toolCallId,
-      );
-      const toolCallResult = findToolCallResult(toolCallId, messages);
-      if (toolCallResult) {
-        try {
-          const json = JSON.parse(toolCallResult);
-          step.result = json;
-        } catch (e) {
-          swallow(e);
-          step.result = toolCallResult;
-        }
-      }
-    }
-    return step;
-  };
-
-  for (
-    let messageIndex = 0;
-    messageIndex < messages.length;
-    messageIndex += 1
-  ) {
-    const message = messages[messageIndex]!;
-    if (isAIMessage(message)) {
-      if (isProcessPrelude(message, messageIndex, messages)) {
-        const commentary = extractContentFromMessage(message);
-        if (commentary.trim()) deferredPrelude = { message, commentary };
-        continue;
-      }
-      const tc = message.tool_calls;
-      const visibleToolCalls = (tc ?? []).filter((toolCall) => {
-        if (isHiddenTimelineToolName(toolCall.name)) return false;
-        if (!toolCall.id) return true;
-        if (seenToolCallIds.has(toolCall.id)) return false;
-        seenToolCallIds.add(toolCall.id);
-        return true;
-      });
-      // Reasoning remains private regardless of whether it came from the
-      // current ``reasoning_content`` field or a legacy readable summary.
-      // Public progress is carried only by message.content on a commentary
-      // item, never inferred from these strings.
-      const legacyReasoning = extractLegacyReasoningSummary(message);
-      const rawReasoning = extractRawReasoningContent(message);
-      const isPublicProgress =
-        message.additional_kwargs?.public_progress === true;
-      const reasoningText = rawReasoning || legacyReasoning;
-      const reasoningIsLegacySummary =
-        !rawReasoning && Boolean(legacyReasoning);
-      const reasoningChunks = dedupeTimelineChunks(
-        reasoningText
-          ? splitReasoningIntoTimelineChunks(reasoningText)
-              .map((chunk) => normalizePublicTimelineChunk(chunk))
-              .filter((chunk): chunk is string => Boolean(chunk?.trim()))
-          : [],
-      );
-
-      if (isPublicProgress) {
-        // A checkpoint follows the previous tool result and the current
-        // private reasoning. Preserve that real order instead of zipping the
-        // three channels by array index.
-        flushDeferredPrelude();
-        for (const toolCall of visibleToolCalls) {
-          steps.push(toToolCallStep(message, toolCall));
-          lastStepType = "toolCall";
-        }
-        const commentary = publicProcessText(
-          extractContentFromMessage(message),
-        );
-        const commentaryFingerprint = commentary
-          ? timelineNarrativeFingerprint(commentary)
-          : "";
-        // A projected commentary message may also carry preceding reasoning
-        // metadata. Keep it in the private reasoning row; message.content is
-        // the only public prose.
-        for (let index = 0; index < reasoningChunks.length; index += 1) {
-          const reasoningChunk = reasoningChunks[index];
-          if (
-            reasoningChunk &&
-            !(
-              reasoningIsLegacySummary &&
-              commentaryFingerprint &&
-              timelineNarrativeFingerprint(reasoningChunk) ===
-                commentaryFingerprint
-            )
-          ) {
-            pushReasoningStep(message, reasoningChunk, `reasoning-${index}`);
-          }
-        }
-        if (
-          commentary &&
-          commentaryFingerprint &&
-          !seenCommentaryNarrative.has(commentaryFingerprint)
-        ) {
-          seenCommentaryNarrative.add(commentaryFingerprint);
-          steps.push({
-            id: `${message.id}-commentary`,
-            messageId: message.id,
-            type: "commentary",
-            commentary,
-            phaseId:
-              typeof message.additional_kwargs?.phase_id === "string"
-                ? message.additional_kwargs.phase_id
-                : undefined,
-            parentItemId:
-              typeof message.additional_kwargs?.parent_item_id === "string"
-                ? message.additional_kwargs.parent_item_id
-                : undefined,
-            progressSequence:
-              typeof message.additional_kwargs?.progress_sequence === "number"
-                ? message.additional_kwargs.progress_sequence
-                : undefined,
-            timelineSequence:
-              typeof message.additional_kwargs?.timeline_sequence === "number"
-                ? message.additional_kwargs.timeline_sequence
-                : undefined,
-            groundingMessage: Array.isArray(
-              message.additional_kwargs?.grounding,
-            )
-              ? message
-              : undefined,
-            iteration,
-          });
-          lastStepType = "reasoning";
-        }
-        continue;
-      }
-
-      const maxStepCount = Math.max(
-        reasoningChunks.length,
-        visibleToolCalls.length,
-      );
-      for (let index = 0; index < maxStepCount; index += 1) {
-        const reasoningChunk = reasoningChunks[index];
-        if (reasoningChunk) {
-          pushReasoningStep(message, reasoningChunk, `reasoning-${index}`);
-        }
-        const tool_call = visibleToolCalls[index];
-        if (reasoningChunk || tool_call) flushDeferredPrelude();
-        if (!tool_call) continue;
-        const step = toToolCallStep(message, tool_call);
-        steps.push(step);
-        lastStepType = "toolCall";
-      }
-    }
-  }
-  // 出口处填充语义角色（纯附加信息：不改变步骤顺序、内容与去重结果）
-  return assignTimelineRoles(steps, { publicProgressMessageIds });
-}
-
-function splitReasoningIntoTimelineChunks(reasoning: string): string[] {
-  const trimmed = reasoning.trim();
-  if (!trimmed) return [];
-
-  const paragraphChunks = trimmed
-    .split(/\n{2,}/)
-    .map((chunk) => chunk.trim())
-    .filter(Boolean);
-  if (paragraphChunks.length > 1) return paragraphChunks;
-
-  return trimmed
-    .split(
-      /(?<=[.!?。！？])\s+(?=(?:Now|Let me|The |This |I |We |继续|现在|接下来|然后)\b)/,
-    )
-    .map((chunk) => chunk.trim())
-    .filter(Boolean);
 }

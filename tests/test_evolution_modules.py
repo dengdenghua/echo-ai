@@ -494,7 +494,7 @@ class TestDriftMonitor:
 
 class TestCodexGap:
     def test_report_scores_missing_evidence(self, tmp_path):
-        from runtime.safety.evolution.codex_gap import compute_codex_gap_report
+        from runtime.safety.evolution.certifications.codex_gap import compute_codex_gap_report
 
         (tmp_path / "runtime/core/cerebrum").mkdir(parents=True)
         (tmp_path / "runtime/core/cerebrum/react_loop.py").write_text(
@@ -523,7 +523,7 @@ class TestCodexGap:
         assert report["top_gaps"]
 
     def test_report_includes_group_fanout_behavior_evidence(self):
-        from runtime.safety.evolution.codex_gap import compute_codex_gap_report
+        from runtime.safety.evolution.certifications.codex_gap import compute_codex_gap_report
 
         report = compute_codex_gap_report()
         subagents = next(
@@ -570,7 +570,7 @@ class TestCodexGap:
 
 class TestAgentCompetitorScorecard:
     def test_ecosystem_readiness_requires_public_operator_guide(self, tmp_path):
-        from runtime.safety.evolution.ecosystem_readiness import (
+        from runtime.safety.evolution.certifications.ecosystem_readiness import (
             compute_ecosystem_readiness,
         )
 
@@ -625,7 +625,7 @@ class TestAgentCompetitorScorecard:
         assert len(documented["next_actions"]) == 3
 
     def test_scorecard_weights_and_gaps_are_stable(self, monkeypatch, tmp_path):
-        from runtime.safety.evolution.agent_competitor_scorecard import (
+        from runtime.safety.evolution.certifications.agent_competitor_scorecard import (
             DIMENSIONS,
             compute_agent_competitor_scorecard,
         )
@@ -647,10 +647,10 @@ class TestAgentCompetitorScorecard:
 
         assert report["schema"] == "echo.agent_competitor_scorecard.v1"
         assert report["target_score"] == 95
-        assert report["baseline_context"]["as_of"] == "2026-08-04"
+        assert report["baseline_context"]["as_of"] == "2026-11-28"
         assert report["baseline_context"]["source"] == "git_commit"
         assert report["baseline_context"]["source_revision"] == (
-            "a41dc160a4056563891cc069fcbcf6b961cf56d9"
+            "8aacc67fee9eb1fa1190d0a725269957147c2c59"
         )
         assert report["baseline_context"]["max_age_days"] == 90
         assert (
@@ -931,7 +931,7 @@ class TestAgentCompetitorScorecard:
         monkeypatch,
         tmp_path,
     ):
-        from runtime.safety.evolution.e2e_surpass_certification import (
+        from runtime.safety.evolution.certifications.e2e_surpass_certification import (
             compute_e2e_surpass_certification,
         )
 
@@ -1035,7 +1035,7 @@ class TestAgentCompetitorScorecard:
         assert report["next_actions"]
 
     def test_e2e_surpass_certification_passes_with_verified_behavior(self):
-        from runtime.safety.evolution.e2e_surpass_certification import (
+        from runtime.safety.evolution.certifications.e2e_surpass_certification import (
             compute_e2e_surpass_certification,
         )
 
@@ -1060,7 +1060,7 @@ class TestAgentCompetitorScorecard:
             "next_actions": [],
         }
         with patch(
-            "runtime.safety.evolution.e2e_surpass_certification."
+            "runtime.safety.evolution.certifications.e2e_surpass_certification."
             "compute_behavioral_surpass_evidence",
             return_value=behavioral,
         ):
@@ -1075,7 +1075,7 @@ class TestAgentCompetitorScorecard:
         assert report["next_actions"] == []
 
     def test_scorecard_marks_ready_behavioral_bundle_as_certified(self):
-        from runtime.safety.evolution.agent_competitor_scorecard import (
+        from runtime.safety.evolution.certifications.agent_competitor_scorecard import (
             compute_agent_competitor_scorecard,
         )
 
@@ -1088,7 +1088,7 @@ class TestAgentCompetitorScorecard:
             },
         }
         with patch(
-            "runtime.safety.evolution.agent_competitor_scorecard."
+            "runtime.safety.evolution.certifications.agent_competitor_scorecard."
             "compute_behavioral_surpass_evidence",
             return_value=behavioral,
         ):
@@ -1114,7 +1114,7 @@ class TestAgentCompetitorScorecard:
         assert behavioral_layer["blocker"] is None
 
     def test_repo_context_quality_reports_release_evidence(self):
-        from runtime.safety.evolution.repo_context_quality import (
+        from runtime.safety.evolution.certifications.repo_context_quality import (
             compute_repo_context_quality,
         )
 
@@ -1130,7 +1130,7 @@ class TestAgentCompetitorScorecard:
         assert checks["concurrent_workspace_drift_protection"]["passed"] is True
 
     def test_permission_sandbox_quality_reports_policy_coverage(self):
-        from runtime.safety.evolution.permission_sandbox_quality import (
+        from runtime.safety.evolution.certifications.permission_sandbox_quality import (
             compute_permission_sandbox_quality,
         )
 
@@ -1149,7 +1149,7 @@ class TestAgentCompetitorScorecard:
         assert report["plugin_policy_coverage"]["ready"] is True
 
     def test_product_experience_quality_reports_operator_surfaces(self):
-        from runtime.safety.evolution.product_experience_quality import (
+        from runtime.safety.evolution.certifications.product_experience_quality import (
             compute_product_experience_quality,
         )
 
@@ -1164,7 +1164,7 @@ class TestAgentCompetitorScorecard:
         assert checks["keyboard_replay_remediation"]["passed"] is True
 
     def test_agent_loop_quality_reports_runtime_trace_contracts(self):
-        from runtime.safety.evolution.agent_loop_quality import (
+        from runtime.safety.evolution.certifications.agent_loop_quality import (
             compute_agent_loop_quality,
         )
 
@@ -1176,7 +1176,7 @@ class TestAgentCompetitorScorecard:
         assert report["passed"] == report["total"]
 
     def test_digital_employee_quality_reports_projectos_contracts(self):
-        from runtime.safety.evolution.digital_employee_quality import (
+        from runtime.safety.evolution.certifications.digital_employee_quality import (
             compute_digital_employee_quality,
         )
 
@@ -1188,7 +1188,7 @@ class TestAgentCompetitorScorecard:
         assert report["passed"] == report["total"]
 
     def test_scorecard_includes_local_evidence_readiness(self, tmp_path):
-        from runtime.safety.evolution.agent_competitor_scorecard import (
+        from runtime.safety.evolution.certifications.agent_competitor_scorecard import (
             compute_agent_competitor_scorecard,
         )
 

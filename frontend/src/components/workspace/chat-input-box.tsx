@@ -1,9 +1,18 @@
 import type { ChatStatus } from "ai";
-import { memo, useCallback, useMemo, type ReactNode } from "react";
+import {
+  memo,
+  useCallback,
+  useMemo,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from "react";
 
 import { getBackendBaseURL } from "@/core/config";
 import { withAgentAvatarVersion } from "@/core/agents/avatar";
 import { useI18n } from "@/core/i18n/hooks";
+import { isolatedExecutionCopy } from "@/core/i18n/locales/isolated-execution";
+import { memberAvatarsCopy } from "@/core/i18n/locales/member-avatars";
+import { workbenchUxCopy } from "@/core/i18n/locales/workbench-ux";
 import type { Agent } from "@/core/agents/types";
 import {
   normalizePermissionMode,
@@ -27,6 +36,7 @@ import type { WorkLocationBinding } from "./work-location-picker";
 import { WorkDirSelector } from "./workdir-selector";
 
 import { ChatComposer } from "./chat-input-box/ChatComposer";
+import { FirstModelHint } from "./chat-input-box/first-model-hint";
 import { ModeIntentSuggestion } from "./chat-input-box/mode-intent-suggestion";
 import {
   ContextWindowBar,
@@ -136,7 +146,13 @@ export interface ChatInputBoxProps {
   /** Expected execution kernel for this task. Model source remains independently
    * selectable: Echo uses per-thread model_name, Codex uses its scoped
    * server profile. */
-  executionEngine?: "echo" | "codex" | "opencode";
+  executionEngine?: "echo" | "codex" | "opencode" | "codebuddy" | "antigravity" | "dsh" | "acp";
+  /** A unified model pick binds both model and execution engine. */
+  onExecutionEngineChange?: (
+    engine: "echo" | "codex" | "opencode" | "codebuddy" | "antigravity" | "dsh" | "acp",
+  ) => void;
+  /** That engine can answer now; null while checking. Hides the first-run line. */
+  executionEngineReady?: boolean | null;
   executionEngineControl?: ReactNode;
   workspaceControl?: ReactNode;
   contextActions?: ReactNode;
@@ -167,6 +183,7 @@ export interface ChatInputBoxProps {
   ) => void | boolean | Promise<void | boolean>;
   onSubmit?: (message: {
     text: string;
+    clientMessageId?: string;
     images?: File[];
     files?: File[];
     /** Server-side info for attachments already uploaded on attach. */
@@ -200,24 +217,48 @@ export interface GroupMemberAvatarStackProps {
   className?: string;
 }
 
+/** 28px hit area around a 20px avatar; the negative margins keep the visual
+ * layout (avatar size, row height and spacing) unchanged. */
+const MEMBER_AVATAR_HIT_AREA =
+  "group/avatar relative -my-1 inline-flex size-7 shrink-0 items-center justify-center rounded-full hover:z-10 focus:outline-none focus-visible:z-10";
+const MEMBER_AVATAR_FACE =
+  "inline-flex size-5 shrink-0 items-center justify-center overflow-hidden rounded-full border border-background bg-muted font-semibold text-muted-foreground transition-transform group-hover/avatar:scale-125 group-focus-visible/avatar:ring-1 group-focus-visible/avatar:ring-primary";
+
+/** Keyboard path to @-mention a member (mouse users can also right-click). */
+function isMentionShortcut(event: ReactKeyboardEvent): boolean {
+  return event.key === "Enter" && event.shiftKey;
+}
+
 export function GroupMemberAvatarStack({
   members,
   className,
 }: GroupMemberAvatarStackProps) {
+  const { locale } = useI18n();
   if (!members || members.length === 0) return null;
+  const copy = memberAvatarsCopy(locale);
 
   const shouldCompress = members.length > 10;
   const maxVisible = 10;
-  const visibleMembers = shouldCompress ? members.slice(0, maxVisible) : members;
+  const visibleMembers = shouldCompress
+    ? members.slice(0, maxVisible)
+    : members;
   const overflowMembers = shouldCompress ? members.slice(maxVisible) : [];
   const overflowCount = overflowMembers.length;
 
   const overflowTitle =
     overflowCount > 0
-      ? `更多群成员 (${overflowCount}): ${overflowMembers
-          .map((m) => m.display_name?.trim() || m.name)
-          .join(", ")}`
+      ? copy.overflowTitle(
+          overflowCount,
+          overflowMembers
+            .map((m) => m.display_name?.trim() || m.name)
+            .join(copy.nameSeparator),
+        )
       : undefined;
+
+  const mentionWithNotice = (mentionText: string, name: string) => {
+    eventBus.emit("composer:insert-mention", { text: mentionText });
+    toast.success(copy.mentionInserted(name));
+  };
 
   return (
     <div
@@ -226,7 +267,7 @@ export function GroupMemberAvatarStack({
         "inline-flex items-center gap-1.5 rounded-full bg-muted/30 px-2 py-0.5 text-xs text-muted-foreground",
         className,
       )}
-      title="群聊成员 · 点击 AI 查看进程，点击真人或右键头像提及"
+      title={copy.stackTitle}
     >
       <UsersIcon
         className="size-3 shrink-0 text-muted-foreground"
@@ -234,8 +275,9 @@ export function GroupMemberAvatarStack({
       />
       <div
         className={cn(
-          "flex items-center",
-          shouldCompress ? "-space-x-1" : "gap-1",
+          "-mx-1 flex items-center",
+          // Pitch matches the old 20px avatars: gap-1 → 24px, -space-x-1 → 16px.
+          shouldCompress ? "-space-x-3" : "-space-x-1",
         )}
       >
         {visibleMembers.map((member, idx) => {
@@ -243,7 +285,8 @@ export function GroupMemberAvatarStack({
           const initial = name.charAt(0).toUpperCase() || "M";
           const rawAvatar = member.avatar_url;
           const avatarUrl = rawAvatar
-            ? rawAvatar.startsWith("http://") || rawAvatar.startsWith("https://")
+            ? rawAvatar.startsWith("http://") ||
+              rawAvatar.startsWith("https://")
               ? withAgentAvatarVersion(rawAvatar)
               : withAgentAvatarVersion(`${getBackendBaseURL()}${rawAvatar}`)
             : null;
@@ -253,13 +296,32 @@ export function GroupMemberAvatarStack({
             <button
               key={`${member.name}-${idx}`}
               type="button"
-              className="relative inline-flex size-5 shrink-0 items-center justify-center overflow-hidden rounded-full border border-background bg-muted text-xs font-semibold text-muted-foreground transition-transform hover:z-10 hover:scale-125 hover:border-primary/60 focus:outline-none focus:ring-1 focus:ring-primary"
-              title={member.kind === "human" ? `提及 ${name}` : `${name} · 点击查看并行进程，右键 @ 成员`}
-              aria-label={member.kind === "human" ? `提及 ${name}` : `查看 ${name} 并行进程（右键 @ 提及）`}
+              className={MEMBER_AVATAR_HIT_AREA}
+              title={
+                member.kind === "human"
+                  ? copy.mentionMember(name)
+                  : copy.agentTitle(name)
+              }
+              aria-label={
+                member.kind === "human"
+                  ? copy.mentionMember(name)
+                  : copy.agentAria(name)
+              }
+              aria-keyshortcuts={
+                member.kind === "human" ? undefined : "Shift+Enter"
+              }
+              onKeyDown={(e) => {
+                if (!isMentionShortcut(e)) return;
+                // Enter would otherwise click (open the process view).
+                e.preventDefault();
+                mentionWithNotice(mentionText, name);
+              }}
               onClick={(e) => {
                 e.preventDefault();
                 if (member.kind === "human") {
-                  eventBus.emit("composer:insert-mention", { text: mentionText });
+                  eventBus.emit("composer:insert-mention", {
+                    text: mentionText,
+                  });
                   return;
                 }
                 emitAgentWorkbenchFocus({
@@ -275,23 +337,29 @@ export function GroupMemberAvatarStack({
                   tab: "agent",
                   view: "screen",
                 });
-                toast.info(`正在打开【${name}】的并行进程执行画面`);
+                toast.info(copy.openingProcess(name));
               }}
               onContextMenu={(e) => {
                 e.preventDefault();
-                eventBus.emit("composer:insert-mention", { text: mentionText });
-                toast.success(`已在输入框 @ ${name}`);
+                mentionWithNotice(mentionText, name);
               }}
             >
-              {avatarUrl ? (
-                <img
-                  src={avatarUrl}
-                  alt={name}
-                  className="size-full object-cover"
-                />
-              ) : (
-                <span>{initial}</span>
-              )}
+              <span
+                className={cn(
+                  MEMBER_AVATAR_FACE,
+                  "text-xs group-hover/avatar:border-primary/60",
+                )}
+              >
+                {avatarUrl ? (
+                  <img
+                    src={avatarUrl}
+                    alt={name}
+                    className="size-full object-cover"
+                  />
+                ) : (
+                  <span>{initial}</span>
+                )}
+              </span>
             </button>
           );
         })}
@@ -300,33 +368,49 @@ export function GroupMemberAvatarStack({
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                className="relative inline-flex size-5 shrink-0 items-center justify-center rounded-full border border-background bg-muted text-micro font-semibold text-muted-foreground transition-transform hover:z-10 hover:scale-125 focus:outline-none focus:ring-1 focus:ring-primary"
+                className={MEMBER_AVATAR_HIT_AREA}
                 title={overflowTitle}
-                aria-label={`更多 ${overflowCount} 位群成员（点击查看，右键 @ 提及）`}
+                aria-label={copy.overflowAria(overflowCount)}
               >
-                +{overflowCount}
+                <span className={cn(MEMBER_AVATAR_FACE, "text-micro")}>
+                  +{overflowCount}
+                </span>
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-52 p-1 text-xs">
               <div className="px-2 py-1 text-xs font-medium text-muted-foreground">
-                更多群成员（左键查看进程，右键 @ 提及）
+                {copy.overflowHeading}
               </div>
               {overflowMembers.map((member, idx) => {
                 const name = member.display_name?.trim() || member.name;
                 const rawAvatar = member.avatar_url;
                 const avatarUrl = rawAvatar
-                  ? rawAvatar.startsWith("http://") || rawAvatar.startsWith("https://")
+                  ? rawAvatar.startsWith("http://") ||
+                    rawAvatar.startsWith("https://")
                     ? withAgentAvatarVersion(rawAvatar)
-                    : withAgentAvatarVersion(`${getBackendBaseURL()}${rawAvatar}`)
+                    : withAgentAvatarVersion(
+                        `${getBackendBaseURL()}${rawAvatar}`,
+                      )
                   : null;
                 const mentionText = `@${member.mention_value?.trim() || member.display_name?.trim() || member.name}`;
                 return (
                   <DropdownMenuItem
                     key={`${member.name}-${idx}`}
                     className="flex cursor-pointer items-center justify-between gap-2 px-2 py-1.5"
+                    aria-keyshortcuts={
+                      member.kind === "human" ? undefined : "Shift+Enter"
+                    }
+                    onKeyDown={(e) => {
+                      if (!isMentionShortcut(e)) return;
+                      // Handled here, so the menu item does not also select.
+                      e.preventDefault();
+                      mentionWithNotice(mentionText, name);
+                    }}
                     onClick={() => {
                       if (member.kind === "human") {
-                        eventBus.emit("composer:insert-mention", { text: mentionText });
+                        eventBus.emit("composer:insert-mention", {
+                          text: mentionText,
+                        });
                         return;
                       }
                       emitAgentWorkbenchFocus({
@@ -342,16 +426,19 @@ export function GroupMemberAvatarStack({
                         tab: "agent",
                         view: "screen",
                       });
-                      toast.info(`正在打开【${name}】的并行进程执行画面`);
+                      toast.info(copy.openingProcess(name));
                     }}
                     onContextMenu={(e) => {
                       e.preventDefault();
-                      eventBus.emit("composer:insert-mention", { text: mentionText });
-                      toast.success(`已在输入框 @ ${name}`);
+                      mentionWithNotice(mentionText, name);
                     }}
                   >
                     <span className="truncate font-medium">{name}</span>
-                    <span className="text-xs text-muted-foreground">{member.kind === "human" ? "提及成员" : "查看进程"}</span>
+                    <span className="text-xs text-muted-foreground">
+                      {member.kind === "human"
+                        ? copy.overflowMentionAction
+                        : copy.overflowViewProcess}
+                    </span>
                   </DropdownMenuItem>
                 );
               })}
@@ -392,7 +479,7 @@ function ChatInputBoxImpl(props: ChatInputBoxProps) {
     contextActions,
   } = props;
 
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const location = useLocation();
   const searchParams = useMemo(
     () => new URLSearchParams(location.search),
@@ -402,16 +489,17 @@ function ChatInputBoxImpl(props: ChatInputBoxProps) {
   const parentThreadId = searchParams.get("parent_thread_id") || undefined;
   const agentParam = searchParams.get("agent") || undefined;
 
-  // ── Status strip derived values ──────────────────────────────
   const resolvedPermissionMode = normalizePermissionMode(permissionMode);
   const hasWorkDir = Boolean(workDir?.trim());
   const isProjectMode = mode === "code" && !!workDir?.trim();
   const permissionLabel =
-    resolvedPermissionMode === "bypassPermissions"
-      ? t.chatInputBox.permissionFullAccess
-      : resolvedPermissionMode === "acceptEdits"
-        ? t.chatInputBox.permissionAcceptEdits
-        : t.chatInputBox.permissionConfirm;
+    resolvedPermissionMode === "autoSandbox"
+      ? isolatedExecutionCopy(locale).label
+      : resolvedPermissionMode === "bypassPermissions"
+        ? t.chatInputBox.permissionFullAccess
+        : resolvedPermissionMode === "acceptEdits"
+          ? t.chatInputBox.permissionAcceptEdits
+          : t.chatInputBox.permissionConfirm;
   const displayAgentAvatar = useMemo(() => {
     const url = displayAgent?.avatar_url;
     if (!url) return null;
@@ -432,7 +520,11 @@ function ChatInputBoxImpl(props: ChatInputBoxProps) {
   // one. When the parent opts into the picker (``showWorkDirSelector``), show it
   // so picking a folder is the entry point into a project/code workflow.
   const showWorkDirSegment =
-    Boolean(workspaceControl) || isProjectMode || hasWorkDir || showWorkDirSelector || Boolean(workLocation);
+    Boolean(workspaceControl) ||
+    isProjectMode ||
+    hasWorkDir ||
+    showWorkDirSelector ||
+    Boolean(workLocation);
   // Personal and project workspaces share the same two work modes. A folder
   // changes scope only; it must not replace the mode selector with another
   // vocabulary or another backend contract.
@@ -476,9 +568,142 @@ function ChatInputBoxImpl(props: ChatInputBoxProps) {
     (showWorkDirSegment ? 1 : 0) +
     (showModeSegment ? 1 : 0) +
     (statusTrailing ? 1 : 0);
-  // Keep the under-composer strip whenever the context ring is present so it
-  // can sit on the same row as the workspace control, right-aligned.
-  const showStatusStrip = statusSegmentCount > 0 || showContextWindow;
+  const uxCopy = workbenchUxCopy(locale);
+  // Keep the under-composer strip whenever the context ring is present or the
+  // shortcut hint can align cleanly beside the config capsule.
+  const showShortcutHint =
+    !showContextWindow && props.status !== "streaming" && !contextActions;
+  const showStatusStrip =
+    statusSegmentCount > 0 || showContextWindow || showShortcutHint;
+
+  const contextStrip = showStatusStrip ? (
+    <div
+      data-testid="chat-status-strip"
+      data-composer-context-strip={statusTrailing ? undefined : "true"}
+      className="mt-1.5 flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1 px-1 text-ui text-muted-foreground"
+    >
+      {statusSegmentCount > 0 ? (
+        <div className="inline-flex max-w-full flex-wrap items-center gap-0.5 px-0.5 py-0.5 text-muted-foreground/85">
+          {showAgentSegment ? (
+            <>
+              <div
+                className="inline-flex min-w-0 max-w-[124px] items-center gap-1.5 rounded-full px-2 py-1"
+                title={displayAgentLabel}
+              >
+                <span className="flex size-4 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted text-xs font-semibold text-muted-foreground">
+                  {displayAgentAvatar ? (
+                    <img
+                      src={displayAgentAvatar}
+                      alt={displayAgentLabel}
+                      className="size-full object-cover"
+                    />
+                  ) : displayAgentIcon ? (
+                    displayAgentIcon
+                  ) : (
+                    displayAgentInitial
+                  )}
+                </span>
+                <span className="truncate">{displayAgentLabel}</span>
+              </div>
+              {(showWorkDirSegment || showModeSegment || showGroupMembers) && (
+                <span
+                  className="h-3 w-px shrink-0 bg-border/35"
+                  aria-hidden="true"
+                />
+              )}
+            </>
+          ) : null}
+          {showWorkDirSegment ? (
+            <>
+              <div className="composer-workspace-control">
+                {workspaceControl ?? (
+                  <WorkDirSelector
+                    threadId={threadId}
+                    designSpace={visibleProjectMode === "uxui"}
+                    workDir={workDir ?? ""}
+                    onWorkDirChange={onWorkDirChange}
+                    lockToCurrentThread={lockWorkDirToThread}
+                    onOpenWorkDirInNewTask={onOpenWorkDirInNewTask}
+                    variant="muted"
+                    chromeless
+                    location={workLocation}
+                  />
+                )}
+              </div>
+            </>
+          ) : null}
+          {showModeSegment ? (
+            <>
+              {showWorkDirSegment ? (
+                <span
+                  className="h-3 w-px shrink-0 bg-border/35"
+                  aria-hidden="true"
+                />
+              ) : null}
+              <ModeSelector
+                workDir={workDir ?? ""}
+                sessionId={threadId ?? "new"}
+                mode={visibleProjectMode}
+                labelOverrides={groupProjectModeLabels}
+                codeModeUnlocked={codeModeUnlocked}
+                readOnlyHint={projectReadOnlyHint}
+                chromeless
+                permissionLabel={permissionLabel}
+                onModeChange={changeProjectMode}
+                onUserModeChange={onProjectAgentModeUserChange}
+                onDetectionChange={onProjectDetectionChange}
+                onManualOverrideChange={onManualOverrideChange}
+              />
+            </>
+          ) : null}
+          {showGroupMembers ? (
+            <>
+              {(showAgentSegment || showWorkDirSegment || showModeSegment) && (
+                <span
+                  className="h-3 w-px shrink-0 bg-border/35"
+                  aria-hidden="true"
+                />
+              )}
+              <GroupMemberAvatarStack members={props.mentionMembers!} />
+            </>
+          ) : null}
+          {statusTrailing ? (
+            <>
+              {(showAgentSegment ||
+                showWorkDirSegment ||
+                showModeSegment ||
+                showGroupMembers) && (
+                <span
+                  className="h-3 w-px shrink-0 bg-border/35"
+                  aria-hidden="true"
+                />
+              )}
+              {statusTrailing}
+            </>
+          ) : null}
+        </div>
+      ) : null}
+      <div className="ml-auto flex items-center gap-1.5">
+        {contextActions}
+        {showContextWindow ? (
+          <ContextWindowBar
+            contextTokens={props.contextTokens}
+            maxContextTokens={props.maxContextTokens}
+            isCompressingContext={props.isCompressingContext}
+            onCompressContext={props.onCompressContext}
+            segments={props.contextSegments}
+          />
+        ) : showShortcutHint ? (
+          <span
+            data-testid="composer-shortcut-hint"
+            className="hidden pr-1 text-xs text-muted-foreground/80 opacity-0 transition-opacity duration-150 group-focus-within/composer:opacity-100 group-hover/composer:opacity-100 md:inline"
+          >
+            {uxCopy.sendShortcutHint}
+          </span>
+        ) : null}
+      </div>
+    </div>
+  ) : null;
 
   return (
     <>
@@ -498,126 +723,14 @@ function ChatInputBoxImpl(props: ChatInputBoxProps) {
           onDismiss={onDismissModeIntent}
         />
       ) : null}
-      <ChatComposer {...props} />
-      {showStatusStrip && (
-        <div
-          data-testid="chat-status-strip"
-          data-composer-context-strip={statusTrailing ? undefined : "true"}
-          className="flex min-h-8 flex-wrap items-center gap-x-2 px-2 pt-1.5 text-ui text-muted-foreground"
-        >
-          <div className="inline-flex max-w-full items-center gap-1.5 rounded-lg px-0.5 py-0.5">
-            {showAgentSegment ? (
-              <>
-                <div
-                  className="inline-flex min-w-0 max-w-[124px] items-center gap-1.5 rounded-full px-2 py-1"
-                  title={displayAgentLabel}
-                >
-                  <span className="flex size-4 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted text-xs font-semibold text-muted-foreground">
-                    {displayAgentAvatar ? (
-                      <img
-                        src={displayAgentAvatar}
-                        alt={displayAgentLabel}
-                        className="size-full object-cover"
-                      />
-                    ) : displayAgentIcon ? (
-                      displayAgentIcon
-                    ) : (
-                      displayAgentInitial
-                    )}
-                  </span>
-                  <span className="truncate">{displayAgentLabel}</span>
-                </div>
-                {(showWorkDirSegment || showModeSegment || showGroupMembers) && (
-                  <span
-                    className="h-3 w-px shrink-0 bg-border/35"
-                    aria-hidden="true"
-                  />
-                )}
-              </>
-            ) : null}
-            {showWorkDirSegment ? (
-              <>
-                <div className="composer-workspace-control">
-                {workspaceControl ?? <WorkDirSelector
-                  threadId={threadId}
-                  designSpace={visibleProjectMode === "uxui"}
-                  workDir={workDir ?? ""}
-                  onWorkDirChange={onWorkDirChange}
-                  lockToCurrentThread={lockWorkDirToThread}
-                  onOpenWorkDirInNewTask={onOpenWorkDirInNewTask}
-                  variant="muted"
-                  chromeless
-                  location={workLocation}
-                />}
-                </div>
-              </>
-            ) : null}
-            {showModeSegment ? (
-              <>
-                {showWorkDirSegment ? (
-                  <span
-                    className="h-3 w-px shrink-0 bg-border/35"
-                    aria-hidden="true"
-                  />
-                ) : null}
-                <ModeSelector
-                  workDir={workDir ?? ""}
-                  sessionId={threadId ?? "new"}
-                  mode={visibleProjectMode}
-                  labelOverrides={groupProjectModeLabels}
-                  codeModeUnlocked={codeModeUnlocked}
-                  readOnlyHint={projectReadOnlyHint}
-                  chromeless
-                  permissionLabel={permissionLabel}
-                  onModeChange={changeProjectMode}
-                  onUserModeChange={onProjectAgentModeUserChange}
-                  onDetectionChange={onProjectDetectionChange}
-                  onManualOverrideChange={onManualOverrideChange}
-                />
-              </>
-            ) : null}
-            {showGroupMembers ? (
-              <>
-                {(showAgentSegment ||
-                  showWorkDirSegment ||
-                  showModeSegment) && (
-                  <span
-                    className="h-3 w-px shrink-0 bg-border/35"
-                    aria-hidden="true"
-                  />
-                )}
-                <GroupMemberAvatarStack members={props.mentionMembers!} />
-              </>
-            ) : null}
-            {statusTrailing ? (
-              <>
-                {(showAgentSegment ||
-                  showWorkDirSegment ||
-                  showModeSegment ||
-                  showGroupMembers) && (
-                  <span
-                    className="h-3 w-px shrink-0 bg-border/35"
-                    aria-hidden="true"
-                  />
-                )}
-                {statusTrailing}
-              </>
-            ) : null}
-          </div>
-          <div className="ml-auto flex items-center gap-1">
-            {contextActions}
-            {showContextWindow ? (
-              <ContextWindowBar
-                contextTokens={props.contextTokens}
-                maxContextTokens={props.maxContextTokens}
-                isCompressingContext={props.isCompressingContext}
-                onCompressContext={props.onCompressContext}
-                segments={props.contextSegments}
-              />
-            ) : null}
-          </div>
-        </div>
-      )}
+      <FirstModelHint
+        executionEngine={props.executionEngine}
+        engineReady={props.executionEngineReady}
+      />
+      <div className="group/composer">
+        <ChatComposer {...props} />
+        {contextStrip}
+      </div>
     </>
   );
 }

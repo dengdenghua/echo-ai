@@ -1095,3 +1095,34 @@ def test_lease_claim_is_race_free_under_concurrency() -> None:
         assert conflicts == workers - 1
         # Force-release the single holder so the next round starts clean.
         _release_lease(state, {"owner_id": wins[0], "owner_label": ""}, force=True)
+
+
+def test_authenticated_execute_rejects_other_operators_preview_without_explicit_owner(monkeypatch):
+    clicks: list[tuple[int, int]] = []
+    monkeypatch.setattr(
+        computer_skills,
+        "_mouse_click",
+        lambda x, y, **_kwargs: clicks.append((x, y)) or {"clicked": True},
+    )
+    store = IdentityStore()
+    store.add(Identity(actor_id="alice", roles=("operator",)), api_key_plaintext="sk-alice")
+    store.add(Identity(actor_id="bob", roles=("operator",)), api_key_plaintext="sk-bob")
+    app = FastAPI()
+    app.include_router(create_computer_router(identity_store=store, require_auth=True))
+    client = TestClient(app)
+
+    preview = client.post(
+        "/api/computer/actions/preview",
+        headers={"Authorization": "Bearer sk-alice"},
+        json={"action": "click", "x": 10, "y": 20},
+    )
+    assert preview.status_code == 200, preview.text
+    token = preview.json()["token"]
+
+    hijack = client.post(
+        "/api/computer/actions/execute",
+        headers={"Authorization": "Bearer sk-bob"},
+        json={"token": token},
+    )
+    assert hijack.status_code == 409, hijack.text
+    assert not clicks

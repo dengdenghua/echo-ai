@@ -42,6 +42,7 @@ from ._config_validation import (
 from ._config_validation import (
     validate_provider_profile as _validate_provider_profile,
 )
+from ._security_config import render_codex_config as _render_codex_config_impl
 from ._security_support import (
     _MARKER_FILE,
     CodexSecurityError,
@@ -50,7 +51,6 @@ from ._security_support import (
     _CleanupAllocation,
     _ensure_private_directories,
     _expect_value,
-    _lock_down_directory,
     _mapping_at,
     _non_null_items,
     _opaque_id,
@@ -61,6 +61,10 @@ from ._security_support import (
     _validate_workspace,
     _write_marker,
 )
+from ._sidecar_paths import _sidecar_state_paths, _validate_context_layout, codex_home_path
+from .executable_policy import ALLOWED_ENABLED_FEATURES as _ALLOWED_ENABLED_FEATURES
+from .executable_policy import LOCKED_OFF_FEATURES as _LOCKED_OFF_FEATURES
+from .executable_policy import executable_policy, skills_toml, validate_skills
 from .feature_support import supported_codex_features
 from .types import CodexProviderProfile
 
@@ -108,31 +112,6 @@ _SENSITIVE_ENV_FRAGMENTS = (
     "TOKEN",
 )
 
-_LOCKED_OFF_FEATURES = (
-    "apps",
-    "auth_elicitation",
-    "enable_mcp_apps",
-    "goals",
-    "hooks",
-    "mcp_2026_07_28",
-    "memories",
-    "multi_agent",
-    "multi_agent_v2",
-    "network_proxy",
-    "plugins",
-    "recommended_plugins",
-    "remote_plugin",
-    "remote_control",
-    "respect_system_proxy",
-    "shell_snapshot",
-    "tool_suggest",
-)
-# Default-on in newer Codex builds and locked off there. Written only when the
-# executable defines them: older pinned builds reject an unknown
-# ``features.<name>`` key under --strict-config. If one is enabled but was not
-# written, validate_effective_config still rejects it as unknown.
-_VERSIONED_LOCKED_OFF_FEATURES = ("api_key_model_discovery",)
-_ALLOWED_ENABLED_FEATURES = frozenset({"mentions_v2"})
 _PROTECTED_WORKSPACE_SUBPATHS = (".git", ".agents", ".codex")
 
 
@@ -224,10 +203,13 @@ class CodexSidecarContext:
     _launch_env: Mapping[str, str] = field(repr=False)
     provider_profile: CodexProviderProfile | None = field(default=None, repr=False)
     selected_app_ids: tuple[str, ...] = ()
+    prefer_mxc: bool = False
     _scratch_allocation: _CleanupAllocation | None = field(default=None, repr=False)
     _task_allocation: _CleanupAllocation | None = field(default=None, repr=False)
     # The base list plus any versioned features this executable defines.
     locked_off_features: tuple[str, ...] = _LOCKED_OFF_FEATURES
+    host_skills_isolated: bool = False
+    home_scope_key: str | None = None  # set when CODEX_HOME is shared, not thread-owned
 
     def launch_env(self) -> dict[str, str]:
         """Return a mutable copy suitable for ``subprocess.Popen(env=...)``."""
@@ -308,8 +290,7 @@ class CodexSidecarContext:
         for extension_map in ("plugins", "marketplaces"):
             if config.get(extension_map) != {}:
                 errors.append(f"{extension_map} must be empty")
-        if config.get("skills") not in ({}, {"config": []}):
-            errors.append("skills must be empty")
+        validate_skills(config, self.host_skills_isolated, errors)
         for extension_config in ("hooks", "goals", "memories", "orchestrator", "tools"):
             if config.get(extension_config) is not None:
                 errors.append(f"{extension_config} must be disabled")
@@ -333,10 +314,14 @@ class CodexSidecarContext:
             for feature_name, enabled in features.items():
                 if (
                     feature_name not in self.locked_off_features
+                    and not (feature_name == "prefer_mxc" and self.prefer_mxc)
                     and feature_name not in _ALLOWED_ENABLED_FEATURES
                     and enabled not in (None, False)
                 ):
                     errors.append(f"unknown executable feature is enabled: features.{feature_name}")
+
+        if self.prefer_mxc and features is not None:
+            _expect_value(features, "prefer_mxc", True, errors, prefix="features.")
 
         agents = _mapping_at(config, "agents", errors)
         if agents is not None and _non_null_items(agents) != {"enabled": False}:
@@ -521,6 +506,7 @@ class CodexSidecarSecurity:
         outer_hard_sandbox_active: bool = False,
         host_env: Mapping[str, str] | None = None,
         codex_executable: str | None = None,
+        codex_home_scope: str | None = None,
     ) -> CodexSidecarContext:
         """Provision one tenant/thread/task sidecar, failing closed on drift."""
 
@@ -552,6 +538,7 @@ class CodexSidecarSecurity:
         tenant_key = _opaque_id("tenant", tenant_id)
         thread_key = _opaque_id("thread", thread_id)
         task_key = _opaque_id("task", task_id)
+        home_scope_key = None if codex_home_scope is None else _opaque_id("home", codex_home_scope)
 
         state_root = _prepare_state_root(self._policy.state_root)
         resolved_workspace = _validate_workspace(
@@ -563,7 +550,7 @@ class CodexSidecarSecurity:
         thread_root, task_root = _sidecar_state_paths(
             state_root, realm_key, tenant_key, thread_key, task_key
         )
-        codex_home = thread_root / "codex-home"
+        codex_home = codex_home_path(state_root, realm_key, tenant_key, thread_root, home_scope_key)
         app_home = task_root / "app-home"
         scratch_id = secrets.token_hex(24)
         scratch_root = state_root / "scratch" / scratch_id
@@ -575,6 +562,7 @@ class CodexSidecarSecurity:
             (
                 thread_root,
                 task_root,
+                codex_home.parent,
                 codex_home,
                 codex_home / "sqlite",
                 app_home,
@@ -663,12 +651,17 @@ class CodexSidecarSecurity:
             task_key=task_key,
             provider_profile=provider_profile,
             selected_app_ids=tuple(dict.fromkeys(selected_app_ids)),
+            prefer_mxc=(
+                os.name == "nt"
+                and "prefer_mxc" in (supported_codex_features(codex_executable) or ())
+            ),
             _launch_env=MappingProxyType(launch_env),
             _scratch_allocation=_capture_cleanup_allocation(
                 scratch_root, root=state_root, kind="scratch"
             ),
             _task_allocation=_capture_cleanup_allocation(task_root, root=state_root, kind="task"),
-            locked_off_features=_locked_off_features_for(codex_executable),
+            **executable_policy(codex_executable, state_root=state_root),
+            home_scope_key=home_scope_key,
         )
         _read_binding_file(context)
         config_text = _render_codex_config(context)
@@ -732,6 +725,13 @@ def _build_launch_env(
             "no_proxy": "127.0.0.1,localhost,::1",
         }
     )
+    if os.name == "nt":
+        system_root = result.get("SYSTEMROOT") or result.get("WINDIR")
+        if system_root:
+            result["SYSTEMDRIVE"] = os.path.splitdrive(system_root)[0]
+        local_data = app_home / "local-app-data"
+        local_data.mkdir(parents=True, exist_ok=True)
+        result["LOCALAPPDATA"] = str(local_data)
     return result
 
 
@@ -744,6 +744,7 @@ def _tool_environment(context: CodexSidecarContext) -> dict[str, str]:
         "PATH": path_value,
         "HOME": str(context.tool_home),
         "USERPROFILE": str(context.tool_home),
+        **({"LOCALAPPDATA": str(context.tool_home)} if os.name == "nt" else {}),
         "TMPDIR": str(context.tool_tmp),
         "TMP": str(context.tool_tmp),
         "TEMP": str(context.tool_tmp),
@@ -762,6 +763,7 @@ def _tool_environment(context: CodexSidecarContext) -> dict[str, str]:
             "TERM",
             "COLORTERM",
             "SYSTEMROOT",
+            "SYSTEMDRIVE",
             "COMSPEC",
             "PATHEXT",
             "WINDIR",
@@ -770,218 +772,20 @@ def _tool_environment(context: CodexSidecarContext) -> dict[str, str]:
     return tool_env
 
 
-def _locked_off_features_for(codex_executable: str | None) -> tuple[str, ...]:
-    supported = supported_codex_features(codex_executable)
-    if not supported:
-        return _LOCKED_OFF_FEATURES
-    return _LOCKED_OFF_FEATURES + tuple(
-        name for name in _VERSIONED_LOCKED_OFF_FEATURES if name in supported
-    )
-
-
 def _render_codex_config(context: CodexSidecarContext) -> str:
-    tool_env = _tool_environment(context)
-    lines = [
-        "# Managed by Echo. Do not merge ambient user/project configuration.",
-        f"approval_policy = {_toml_string(APPROVAL_POLICY)}",
-        f"approvals_reviewer = {_toml_string(context.approval_reviewer)}",
-        f"default_permissions = {_toml_string(PERMISSION_PROFILE)}",
-        "allow_login_shell = false",
-        'web_search = "disabled"',
-        "check_for_update_on_startup = false",
-        'cli_auth_credentials_store = "file"',
-        'file_opener = "none"',
-        f"sqlite_home = {_toml_string(str(context.codex_home / 'sqlite'))}",
-        "notify = []",
-        "mcp_servers = {}",
-        "plugins = {}",
-        "marketplaces = {}",
-        "skills = { config = [] }",
-        "agents = { enabled = false }",
-        "tool_suggest = { discoverables = [], disabled_tools = [] }",
-        "",
-        "[feedback]",
-        "enabled = false",
-        "",
-        "[analytics]",
-        "enabled = false",
-        "",
-        "[shell_environment_policy]",
-        'inherit = "none"',
-        "ignore_default_excludes = false",
-        "experimental_use_profile = false",
-        "",
-        "[shell_environment_policy.set]",
-    ]
-    if context.provider_profile is not None:
-        profile = context.provider_profile
-        lines[1:1] = [
-            f"model = {_toml_string(profile.model)}",
-            f"model_provider = {_toml_string(profile.provider_id)}",
-        ]
-    for name, value in sorted(tool_env.items(), key=lambda item: item[0].upper()):
-        lines.append(f"{_toml_string(name)} = {_toml_string(value)}")
-
-    if context.provider_profile is not None:
-        profile = context.provider_profile
-        lines.extend(
-            [
-                "",
-                f"[model_providers.{profile.provider_id}]",
-                f"name = {_toml_string(profile.name)}",
-                f"base_url = {_toml_string(profile.base_url)}",
-                f"wire_api = {_toml_string(profile.wire_api)}",
-                f"requires_openai_auth = {str(profile.requires_openai_auth).lower()}",
-            ]
-        )
-        if profile.auth_env_key is not None:
-            lines.append(f"env_key = {_toml_string(profile.auth_env_key)}")
-
-    lines.extend(
-        [
-            "",
-            "[apps._default]",
-            "enabled = false",
-            "destructive_enabled = false",
-            "open_world_enabled = false",
-            *(
-                (
-                    f'approvals_reviewer = "{context.approval_reviewer}"',
-                    'default_tools_approval_mode = "prompt"',
-                )
-                if context.selected_app_ids
-                else ()
-            ),
-            "",
-            "[features]",
-            *[
-                f"{name} = {str(bool(context.selected_app_ids) if name == 'apps' else False).lower()}"
-                for name in context.locked_off_features
-            ],
-            "",
-            f"[permissions.{PERMISSION_PROFILE}]",
-            'description = "Echo brokered Codex sidecar permissions."',
-            "",
-            f"[permissions.{PERMISSION_PROFILE}.workspace_roots]",
-            f"{_toml_string(str(context.workspace))} = true",
-            f"{_toml_string(str(context.scratch_root))} = true",
-            "",
-        ]
+    return _render_codex_config_impl(
+        context,
+        tool_env=_tool_environment(context),
+        approval_policy=APPROVAL_POLICY,
+        permission_profile=PERMISSION_PROFILE,
+        protected_workspace_subpaths=_PROTECTED_WORKSPACE_SUBPATHS,
+        skills_section=skills_toml(context.host_skills_isolated),
     )
-    full_access = context.sandbox_mode == "danger-full-access"
-    workspace_access = "read" if context.sandbox_mode == "read-only" else "write"
-    for app_id in context.selected_app_ids:
-        lines.extend(
-            [
-                "",
-                f"[apps.{_toml_string(app_id)}]",
-                "enabled = true",
-                "destructive_enabled = false",
-                "open_world_enabled = false",
-                f'approvals_reviewer = "{context.approval_reviewer}"',
-                'default_tools_approval_mode = "prompt"',
-            ]
-        )
-    filesystem_lines = (
-        [
-            '":minimal" = "read"',
-            '":root" = "write"',
-            f'{_toml_string(str(context.scratch_root))} = "write"',
-            f'{_toml_string(str(context.state_root))} = "deny"',
-        ]
-        if full_access
-        else [
-            '":minimal" = "read"',
-            f'{_toml_string(str(context.workspace))} = "{workspace_access}"',
-            f'{_toml_string(str(context.scratch_root))} = "write"',
-            *(
-                f'{_toml_string(str(context.workspace / subpath))} = "read"'
-                for subpath in _PROTECTED_WORKSPACE_SUBPATHS
-            ),
-            '":tmpdir" = "deny"',
-            '":slash_tmp" = "deny"',
-            f'{_toml_string(str(context.state_root))} = "deny"',
-        ]
-    )
-    lines.extend(
-        [
-            f"[permissions.{PERMISSION_PROFILE}.filesystem]",
-            *filesystem_lines,
-            "",
-            f"[permissions.{PERMISSION_PROFILE}.network]",
-            f"enabled = {str(full_access).lower()}",
-            "",
-            f"[projects.{_toml_string(str(context.workspace))}]",
-            'trust_level = "untrusted"',
-            "",
-        ]
-    )
-    return "\n".join(lines)
-
-
-def _toml_string(value: str) -> str:
-    # JSON basic-string escapes are a compatible subset of TOML basic strings.
-    return json.dumps(value, ensure_ascii=False)
 
 
 def _require_server_authority(authority: str) -> None:
     if authority != "server":
         raise CodexSecurityError("Codex thread bindings and auth seeding are server-only APIs")
-
-
-def _sidecar_state_paths(
-    state_root: Path, realm_key: str, tenant_key: str, thread_key: str, task_key: str
-) -> tuple[Path, Path]:
-    if os.name == "nt":
-        # SQLite in the Windows App Server cannot open the old four-level
-        # 64-character hash tree under packaged LOCALAPPDATA. Hash the full
-        # identity tuple once per scope; retain all 256 bits and domain
-        # separation, with the same private markers and cleanup boundary.
-        identity = f"{realm_key}\0{tenant_key}\0{thread_key}"
-        thread_root = state_root / "realms" / _opaque_id("thread-state", identity)
-        task_root = state_root / "realms" / _opaque_id("task-state", f"{identity}\0{task_key}")
-        return thread_root, task_root
-    thread_root = (
-        state_root / "realms" / realm_key / "tenants" / tenant_key / "threads" / thread_key
-    )
-    return thread_root, thread_root / "tasks" / task_key
-
-
-def _validate_context_layout(
-    context: CodexSidecarContext,
-    policy: CodexSecurityPolicy,
-) -> None:
-    try:
-        policy_root = policy.state_root.resolve(strict=True)
-    except OSError as exc:
-        raise CodexSecurityError("Codex sidecar state_root is unavailable") from exc
-    if context.state_root != policy_root:
-        raise CodexSecurityError("Codex sidecar context belongs to a different state_root")
-    for label, value in (
-        ("realm", context.realm_key),
-        ("tenant", context.tenant_key),
-        ("thread", context.thread_key),
-        ("task", context.task_key),
-    ):
-        if len(value) != 64 or any(char not in "0123456789abcdef" for char in value):
-            raise CodexSecurityError(f"invalid {label} hash in Codex sidecar context")
-    expected_thread_root, expected_task_root = _sidecar_state_paths(
-        context.state_root,
-        context.realm_key,
-        context.tenant_key,
-        context.thread_key,
-        context.task_key,
-    )
-    if context.thread_root != expected_thread_root:
-        raise CodexSecurityError("Codex sidecar thread_root does not match its identity hashes")
-    if context.task_root != expected_task_root:
-        raise CodexSecurityError("Codex sidecar task_root does not match its identity hashes")
-    if context.codex_home != expected_thread_root / "codex-home":
-        raise CodexSecurityError("Codex sidecar CODEX_HOME is not thread-scoped")
-    if context.binding_path != expected_thread_root / "binding.json":
-        raise CodexSecurityError("Codex sidecar binding path is invalid")
-    _lock_down_directory(context.thread_root)
-    _lock_down_directory(context.codex_home)
 
 
 def _normalize_inner_thread_id(value: str) -> str:

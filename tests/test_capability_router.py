@@ -1291,3 +1291,265 @@ def test_connect_keeps_event_loop_responsive_during_slow_auth() -> None:
     assert registry.connect_calls == [
         ("cli-one", {"access_token": "secret"}, True),
     ]
+
+
+def test_capabilities_filter_superseded_and_connector_duplicate_remote_plugins() -> None:
+    class _DedupeRegistry(_FakeCapabilityRegistry):
+        def list(self) -> list[dict[str, Any]]:
+            return [
+                {"id": cid, "name": cid, "type": "mcp", "auth_mode": "oauth", "source": "connector"}
+                for cid in ("github", "notion", "linear-mcp", "canva-ai")
+            ]
+
+    class _RemoteDupAccounts(_FakeCodexAccounts):
+        async def list_plugins(
+            self, _scope: object, *, force_refetch: bool = False
+        ) -> list[dict[str, Any]]:
+            del force_refetch
+            return [
+                {
+                    "id": f"codex-marketplace:{pid}@openai-curated",
+                    "provider_id": pid,
+                    "plugin_name": pid,
+                    "source": "codex_plugin",
+                    "is_codex_marketplace": True,
+                }
+                for pid in ("github", "notion", "linear", "canva", "browser", "documents", "figma")
+            ]
+
+    app = FastAPI()
+    app.include_router(
+        create_capability_router(registry=_DedupeRegistry(), codex_accounts=_RemoteDupAccounts())
+    )
+
+    with TestClient(app) as client:
+        resp = client.get("/api/capabilities?include_manual=true")
+
+    assert resp.status_code == 200
+    ids = [item["id"] for item in resp.json()["capabilities"]]
+    assert ids == [
+        "github",
+        "notion",
+        "linear-mcp",
+        "canva-ai",
+        "codex-marketplace:figma@openai-curated",
+    ]
+
+
+def test_capabilities_hide_unusable_needs_adapter_server_side_and_private_codex_by_default() -> (
+    None
+):
+    class _AuthAuditRegistry(_FakeCapabilityRegistry):
+        def list(self) -> list[dict[str, Any]]:
+            return [
+                {
+                    "id": "kdocs",
+                    "name": "金山文档",
+                    "type": "mcp",
+                    "auth_mode": "token",
+                    "source": "connector",
+                    "ownership_state": "needs_adapter",
+                    "installed": False,
+                },
+                {
+                    "id": "installed-legacy",
+                    "name": "已装遗留",
+                    "type": "mcp",
+                    "auth_mode": "token",
+                    "source": "connector",
+                    "ownership_state": "needs_adapter",
+                    "installed": True,
+                },
+                {
+                    "id": "baidu-netdisk",
+                    "name": "百度网盘",
+                    "type": "mcp",
+                    "auth_mode": "server-side",
+                    "source": "connector",
+                    "installed": False,
+                },
+                {
+                    "id": "github",
+                    "provider_id": "github",
+                    "name": "GitHub",
+                    "type": "mcp",
+                    "auth_mode": "server-side",
+                    "source": "connector",
+                    "installed": False,
+                },
+                {
+                    "id": "deepnote",
+                    "name": "Deepnote",
+                    "type": "plugin",
+                    "auth_mode": "none",
+                    "auth_modes": ["connected-account"],
+                    "source": "codex_plugin",
+                    "installed": False,
+                },
+                {
+                    "id": "render",
+                    "name": "Render",
+                    "type": "plugin",
+                    "auth_mode": "none",
+                    "auth_modes": [],
+                    "source": "codex_plugin",
+                    "installed": False,
+                },
+            ]
+
+    app = FastAPI()
+    app.include_router(
+        create_capability_router(registry=_AuthAuditRegistry(), codex_accounts=_FakeCodexAccounts())
+    )
+
+    with TestClient(app) as client:
+        default_resp = client.get("/api/capabilities")
+        all_resp = client.get("/api/capabilities?include_manual=true")
+
+    assert default_resp.status_code == 200
+    default_ids = [item["id"] for item in default_resp.json()["capabilities"]]
+    assert "kdocs" not in default_ids
+    assert "baidu-netdisk" not in default_ids
+    assert "deepnote" not in default_ids
+    assert {
+        "installed-legacy",
+        "github",
+        "render",
+        "codex-marketplace:remote-one@openai-curated",
+    }.issubset(default_ids)
+
+    all_ids = [item["id"] for item in all_resp.json()["capabilities"]]
+    assert {"kdocs", "baidu-netdisk", "deepnote"}.issubset(all_ids)
+
+
+def test_capabilities_source_echo_excludes_codex_marketplace_without_remote_fetch() -> None:
+    class _SpyCodexAccounts(_FakeCodexAccounts):
+        def __init__(self) -> None:
+            super().__init__()
+            self.list_calls = 0
+
+        async def list_plugins(
+            self, _scope: object, *, force_refetch: bool = False
+        ) -> list[dict[str, Any]]:
+            self.list_calls += 1
+            return await super().list_plugins(_scope, force_refetch=force_refetch)
+
+    class _MixedLocalRegistry(_FakeCapabilityRegistry):
+        def list(self) -> list[dict[str, Any]]:
+            return [
+                {
+                    "id": "feishu",
+                    "name": "飞书",
+                    "type": "cli",
+                    "auth_mode": "token",
+                    "has_cli_auth": True,
+                    "source": "connector",
+                },
+                {
+                    "id": "echo-android",
+                    "name": "安卓控制",
+                    "type": "plugin",
+                    "auth_mode": "none",
+                    "source": "codex_plugin",
+                },
+                {
+                    "id": "codex-marketplace:cached-ext@openai-curated",
+                    "provider_id": "cached-ext",
+                    "name": "Cached External",
+                    "type": "plugin",
+                    "auth_mode": "none",
+                    "source": "codex_plugin",
+                    "is_codex_marketplace": True,
+                },
+            ]
+
+    accounts = _SpyCodexAccounts()
+    app = FastAPI()
+    app.include_router(
+        create_capability_router(registry=_MixedLocalRegistry(), codex_accounts=accounts)
+    )
+
+    with TestClient(app) as client:
+        echo_resp = client.get("/api/capabilities?source=echo")
+
+    assert echo_resp.status_code == 200
+    assert [item["id"] for item in echo_resp.json()["capabilities"]] == [
+        "feishu",
+        "echo-android",
+    ]
+    assert accounts.list_calls == 0
+
+
+def test_capabilities_source_echo_hides_curated_enterprise_and_niche_plugins() -> None:
+    class _CuratedRegistry(_FakeCapabilityRegistry):
+        def list(self) -> list[dict[str, Any]]:
+            return [
+                {
+                    "id": cid,
+                    "name": cid,
+                    "type": "mcp",
+                    "auth_mode": "none",
+                    "source": "connector",
+                    "installed": False,
+                }
+                for cid in (
+                    "feishu",
+                    "tencent-docs",
+                    "canva",
+                    "moka",
+                    "tencent-health-nges",
+                    "tencent-docs-oa",
+                    "canva-ai",
+                    "render",
+                    "freebuff-cli",
+                )
+            ] + [
+                {
+                    "id": "echo-android",
+                    "name": "安卓控制",
+                    "type": "plugin",
+                    "auth_mode": "none",
+                    "source": "codex_plugin",
+                    "installed": False,
+                },
+                {
+                    "id": "tapd",
+                    "name": "TAPD",
+                    "type": "mcp",
+                    "auth_mode": "none",
+                    "source": "connector",
+                    "installed": True,
+                },
+            ]
+
+    app = FastAPI()
+    app.include_router(
+        create_capability_router(registry=_CuratedRegistry(), codex_accounts=_FakeCodexAccounts())
+    )
+
+    with TestClient(app) as client:
+        default_resp = client.get("/api/capabilities?source=echo")
+        all_resp = client.get("/api/capabilities?source=echo&include_manual=true")
+
+    assert default_resp.status_code == 200
+    default_ids = [item["id"] for item in default_resp.json()["capabilities"]]
+    for hidden in (
+        "moka",
+        "tencent-health-nges",
+        "tencent-docs-oa",
+        "canva-ai",
+        "render",
+        "freebuff-cli",
+    ):
+        assert hidden not in default_ids
+    assert {"feishu", "tencent-docs", "canva", "echo-android", "tapd"}.issubset(default_ids)
+
+    all_ids = [item["id"] for item in all_resp.json()["capabilities"]]
+    assert {
+        "moka",
+        "tencent-health-nges",
+        "tencent-docs-oa",
+        "canva-ai",
+        "render",
+        "freebuff-cli",
+    }.issubset(all_ids)

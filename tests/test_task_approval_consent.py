@@ -117,3 +117,22 @@ def test_http_consent_keeps_auth_and_rejects_changed_request(tmp_path):
         result.json()["task_run"]["metadata"]["approval_decisions"][-1]["tool_name"]
         == "files.delete"
     )
+
+
+def test_approval_block_reason_and_task_id_binding():
+    from types import SimpleNamespace
+
+    from runtime.platform.process._task_approval_identity import (
+        APPROVAL_REQUEST_ID_KEY,
+        approval_block_reason,
+    )
+
+    cap_denied = SimpleNamespace(task_id="t1", metadata={"capability_denied": True})
+    assert approval_block_reason(cap_denied) == "task is blocked by disabled capability"
+    pol_denied = SimpleNamespace(
+        task_id="t2", metadata={"approval_denied": True, "approval_required": False}
+    )
+    assert approval_block_reason(pol_denied) == "task is blocked by approval policy"
+    a = SimpleNamespace(task_id="t1", metadata={APPROVAL_REQUEST_ID_KEY: "req-1"})
+    b = SimpleNamespace(task_id="t2", metadata={APPROVAL_REQUEST_ID_KEY: "req-1"})
+    assert approval_request_version(a) != approval_request_version(b)

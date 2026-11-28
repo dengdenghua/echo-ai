@@ -410,7 +410,12 @@ def test_history_limits_and_failed_record_write_leave_no_partial_revision(
         / "chapter-1"
         / "2.json"
     )
-    from runtime.platform.plugins.bundled.narrative_studio import store as store_module
+    from runtime.platform.plugins.bundled.narrative_studio import (
+        _store_revisions,
+    )
+    from runtime.platform.plugins.bundled.narrative_studio import (
+        store as store_module,
+    )
 
     real_atomic_write = store_module._atomic_write_json
 
@@ -420,6 +425,7 @@ def test_history_limits_and_failed_record_write_leave_no_partial_revision(
         real_atomic_write(path, payload)
 
     monkeypatch.setattr(store_module, "_atomic_write_json", fail_current_record)
+    monkeypatch.setattr(_store_revisions, "_atomic_write_json", fail_current_record)
     with pytest.raises(OSError, match="simulated"):
         atomic.update_chapter("atomic", "chapter-1", ChapterUpdate(body="two"))
     assert json.loads(record_path.read_text(encoding="utf-8"))["revision"] == 1

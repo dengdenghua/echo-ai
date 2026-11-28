@@ -21,3 +21,32 @@ describe("Welcome heading semantics", () => {
     expect(screen.queryByRole("heading", { level: 1 })).not.toBeInTheDocument();
   });
 });
+
+describe("Welcome starters", () => {
+  it("fills the composer with a starter sentence", () => {
+    const injected = vi.fn();
+    const listen = (event: Event) => {
+      if (event instanceof CustomEvent) injected(event.detail);
+    };
+    window.addEventListener("echo:inject-composer-images", listen);
+    try {
+      renderWithProviders(<Welcome agentName="echo" />, { locale: "zh-CN" });
+      const starters = screen.getByRole("group", { name: "从一个例子开始" });
+      expect(starters.querySelectorAll("button")).toHaveLength(4);
+      screen.getByRole("button", { name: /数据分析/ }).click();
+      expect(injected).toHaveBeenCalledWith({
+        text: "分析这份数据，找出关键趋势并画成图表：",
+      });
+    } finally {
+      window.removeEventListener("echo:inject-composer-images", listen);
+    }
+  });
+
+  it("tailors starter suggestions to specialist personas while keeping Echo defaults", () => {
+    renderWithProviders(<Welcome agentName="kane" />, { locale: "zh-CN" });
+    const starters = screen.getByRole("group", { name: "从一个例子开始" });
+    expect(starters.querySelectorAll("button")).toHaveLength(4);
+    expect(screen.getByRole("button", { name: /代码实现/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /排查定位/ })).toBeInTheDocument();
+  });
+});

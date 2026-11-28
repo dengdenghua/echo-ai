@@ -230,6 +230,26 @@ class TestBrowserExtract:
 
 
 class TestRegistration:
+    @pytest.mark.parametrize("has_session", [False, True])
+    def test_registration_never_probes_or_reads_a_live_browser(self, monkeypatch, has_session):
+        from runtime.execution.suckers import browser_skills
+
+        calls = []
+
+        def reject_browser_access(*args, **kwargs):
+            calls.append((args, kwargs))
+            raise AssertionError("registration must not access a live browser")
+
+        monkeypatch.setattr(browser_skills, "PLAYWRIGHT_AVAILABLE", True)
+        monkeypatch.setattr(browser_skills, "_has_agent_browser_session", lambda: has_session)
+        monkeypatch.setattr(browser_skills, "_dispatch_higher_track", reject_browser_access)
+        monkeypatch.setattr(browser_skills, "_with_page", reject_browser_access)
+        registry = SkillRegistry()
+
+        assert register_browser_skills(registry) == len(BROWSER_SKILL_NAMES)
+        assert calls == []
+        assert all(registry.has(name) for name in BROWSER_SKILL_NAMES)
+
     def test_register_returns_zero_without_playwright(self, monkeypatch):
         from runtime.execution.suckers import browser_skills
 
@@ -260,3 +280,54 @@ class TestRegistration:
         register_browser_skills(reg)
         s = reg.get("browser_get")
         assert s.tests  # golden case exists
+
+
+def test_context_ssrf_guard_blocks_redirects_and_subframes(monkeypatch):
+    import socket
+    from types import SimpleNamespace
+
+    from runtime.execution.suckers.browser_session_worker import install_context_ssrf_guard
+    from runtime.safety.auth import url_guard
+
+    handlers = []
+
+    class _FakeRoute:
+        def __init__(self, url: str) -> None:
+            self.request = SimpleNamespace(url=url)
+            self.action = None
+
+        def continue_(self) -> None:
+            self.action = ("continue", None)
+
+        def abort(self, reason: str = "") -> None:
+            self.action = ("abort", reason)
+
+    class _FakeContext:
+        def route(self, pattern: str, fn) -> None:
+            handlers.append((pattern, fn))
+
+    monkeypatch.delenv("ECHO_BROWSER_ALLOW_PRIVATE", raising=False)
+    monkeypatch.setattr(
+        url_guard.socket,
+        "getaddrinfo",
+        lambda host, *a, **kw: (
+            [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("142.250.72.14", 0))]
+            if host == "example.com"
+            else []
+        ),
+    )
+
+    ctx = _FakeContext()
+    install_context_ssrf_guard(ctx, allow_private=False)
+    assert len(handlers) == 1
+    handler = handlers[0][1]
+
+    for blocked in ("http://169.254.169.254/latest/meta-data", "http://127.0.0.1:8000/secret"):
+        r = _FakeRoute(blocked)
+        handler(r)
+        assert r.action == ("abort", "blockedbyclient")
+
+    for allowed in ("data:text/plain,ok", "about:blank", "https://example.com/app.js"):
+        r = _FakeRoute(allowed)
+        handler(r)
+        assert r.action == ("continue", None)

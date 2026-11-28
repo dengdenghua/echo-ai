@@ -9,6 +9,7 @@ from runtime.core.cerebrum._visibility_trace import (
     active_trace,
     new_trace,
 )
+from runtime.execution.misc.desktop_intent import desktop_capture_requested
 
 _PATHISH_RE = re.compile(
     r"([A-Za-z]:\\|/[\w.-]+|\.{1,2}/|[\w.-]+\.(?:py|ts|tsx|js|jsx|go|rs|md|json|yaml|yml|css|html))"
@@ -25,6 +26,11 @@ _BROWSER_INTERACTION_RE = re.compile(
     re.IGNORECASE,
 )
 _EXPLICIT_BROWSER_SURFACE_RE = re.compile(r"@(?:browser|chrome)\b", re.IGNORECASE)
+_OPEN_WEB_SURFACE_RE = re.compile(
+    r"(?:打开|开启).{0,60}(?:网页|网站|国际站|官网|控制台|浏览器|https?://)"
+    r"|\bopen\b.{0,60}(?:\bwebsite\b|\bbrowser\b|\bconsole\b|https?://)",
+    re.IGNORECASE,
+)
 
 
 def browser_tools_requested(
@@ -70,8 +76,12 @@ def browser_tools_requested(
     ):
         return True
     goal_text = str(goal or "")
+    if goal_text.strip().lower() in {"继续", "重试", "continue", "retry"}:
+        goal_text = _context_text(goal_text, context)[0]
     return bool(
-        _EXPLICIT_BROWSER_SURFACE_RE.search(goal_text) or _BROWSER_INTERACTION_RE.search(goal_text)
+        _EXPLICIT_BROWSER_SURFACE_RE.search(goal_text)
+        or _BROWSER_INTERACTION_RE.search(goal_text)
+        or _OPEN_WEB_SURFACE_RE.search(goal_text)
     )
 
 
@@ -127,7 +137,20 @@ def filter_surface_compatible_skills(
 
     values = list(names)
     if not browser_tools_requested(user_context, goal=goal):
-        return [name for name in values if not _is_browser_ui_tool(name)]
+        # Screen observation serves native desktop tasks too. Do not remove it
+        # merely because the turn did not request an interactive browser.
+        text, mode = _context_text(goal, user_context)
+        desktop_rule = next(rule for rule in _RULES if rule["label"] == "desktop-ui")
+        desktop_requested = (
+            desktop_capture_requested(text)
+            or mode in desktop_rule["modes"]
+            or any(str(keyword).lower() in text for keyword in desktop_rule["keywords"])
+        )
+        return [
+            name
+            for name in values
+            if not _is_browser_ui_tool(name) or (desktop_requested and name in _BROWSER_UI_TOOLS)
+        ]
     if isolated_code_ui_regression(user_context):
         return [name for name in values if not name.startswith("live_browser_")]
     return values
@@ -269,6 +292,7 @@ _RULES: tuple[dict[str, Any], ...] = (
         "skills": (
             "generate_image",
             "generate_video",
+            "poll_video",
         ),
     },
     {
@@ -390,6 +414,9 @@ _RULES: tuple[dict[str, Any], ...] = (
         "modes": {"browser", "chrome", "ui"},
         "keywords": (
             "browser",
+            "国际站",
+            "官网",
+            "控制台",
             "localhost",
             "127.0.0.1",
             "screenshot",
@@ -434,6 +461,44 @@ _RULES: tuple[dict[str, Any], ...] = (
             "browser_find",
             "screen_capture",
             "screen_info",
+        ),
+    },
+    {
+        "label": "desktop-ui",
+        "modes": {"desktop", "computer"},
+        "keywords": (
+            "desktop automation",
+            "computer automation",
+            "computer use",
+            "电脑自动化",
+            "桌面自动化",
+            "桌面操作",
+            "控制电脑",
+            "操作电脑",
+            "电脑控制",
+            "操控",
+            "桌面状态",
+            "computer_observe",
+            "computer_uia_",
+            "screen_capture",
+            "desktop screenshot",
+            "window screenshot",
+            "屏幕截图",
+            "桌面截图",
+            "窗口截图",
+            "截图回读",
+        ),
+        "skills": (
+            "computer_observe",
+            "computer_uia_status",
+            "computer_uia_tree",
+            "computer_uia_find",
+            "computer_plan_next",
+            "computer_preview_action",
+            "computer_execute_token",
+            "computer_use_loop",
+            "screen_info",
+            "screen_capture",
         ),
     },
     {
@@ -593,6 +658,24 @@ def _skill_available(registry: Any, name: str) -> bool:
         return True
 
 
+def _expand_pinned_packs(pinned_packs: tuple[str, ...]) -> list[str]:
+    """Expand ``@pack`` mentions into skill IDs using the dynamic skill pack registry."""
+    if not pinned_packs:
+        return []
+    expanded: list[str] = []
+    try:
+        from runtime.execution.suckers.delegation_skills import _DYNAMIC_SKILL_PACKS
+
+        for pack_name in pinned_packs:
+            expanded.extend(_DYNAMIC_SKILL_PACKS.get(pack_name.strip().lower(), ()))
+    except (
+        ImportError,
+        AttributeError,
+    ):  # best-effort · unknown pack names already handled above
+        pass
+    return expanded
+
+
 def activate_capabilities(
     goal: str = "",
     *,
@@ -628,30 +711,13 @@ def activate_capabilities(
     except (ImportError, AttributeError):  # best-effort · no @mentions pinned this turn
         pass
 
-    # Expand @pack mentions into their constituent skills using the
-    # dynamic skill pack registry. Unknown pack names are silently
-    # ignored — the prompt hint still tells the model the pack name.
-    if pinned_packs:
-        try:
-            from runtime.execution.suckers.delegation_skills import (
-                _DYNAMIC_SKILL_PACKS,
-            )
-
-            for pack_name in pinned_packs:
-                pack_skills = _DYNAMIC_SKILL_PACKS.get(
-                    pack_name.strip().lower(),
-                    (),
-                )
-                pack_expanded_skills.extend(pack_skills)
-        except (
-            ImportError,
-            AttributeError,
-        ):  # best-effort · unknown pack names already handled above
-            pass
+    pack_expanded_skills = _expand_pinned_packs(pinned_packs)
 
     for rule in _RULES:
         mode_hit = bool(mode and mode in rule["modes"])
         keyword_hits = [kw for kw in rule["keywords"] if str(kw).lower() in text]
+        if rule["label"] == "desktop-ui" and desktop_capture_requested(text):
+            keyword_hits.append("desktop-capture-action")
         if not mode_hit and not keyword_hits:
             continue
         labels.append(rule["label"])

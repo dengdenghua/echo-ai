@@ -36,7 +36,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { getBackendBaseURL } from "@/core/config";
+import { untypedApi } from "@/core/api/request";
 import { useI18n } from "@/core/i18n/hooks";
 import type { Translations } from "@/core/i18n/locales/types";
 import { cn } from "@/lib/utils";
@@ -174,19 +174,16 @@ function inferScheduleFromGoal(
   return patch;
 }
 
-async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${getBackendBaseURL()}${path}`, {
-    ...init,
+async function apiFetch<T>(
+  path: string,
+  options?: { method?: "get" | "post" | "patch" | "delete"; body?: unknown },
+): Promise<T> {
+  return untypedApi[options?.method ?? "get"]<T>(path, {
+    reason: "Intelligence monitoring endpoint",
     credentials: "include",
-    headers: {
-      ...(init?.body ? { "Content-Type": "application/json" } : {}),
-      ...(init?.headers ?? {}),
-    },
+    body: options?.body,
+    errorMessage: (f) => `Request failed: ${f.status}`,
   });
-  if (!res.ok) {
-    throw new Error(`Request failed: ${res.status}`);
-  }
-  return (await res.json()) as T;
 }
 
 function fmtDate(value: string | null | undefined, locale: string) {
@@ -325,14 +322,14 @@ function ReportCover({
   const { t } = useI18n();
   return (
     <div
+      data-echo-theme="graphite"
       className={cn(
-        "relative isolate overflow-hidden rounded-lg border border-border-default bg-[#101216] text-white shadow-[var(--shadow-xs)]",
+        "relative isolate overflow-hidden rounded-lg border border-border bg-background text-foreground shadow-[var(--shadow-xs)]",
         compact ? "h-20" : "h-36",
       )}
     >
-      <div className="absolute inset-0 bg-[radial-gradient(circle_at_20%_20%,rgba(111,227,240,0.22),transparent_30%),radial-gradient(circle_at_78%_35%,rgba(238,241,244,0.06),transparent_32%),linear-gradient(135deg,rgba(23,26,31,1),rgba(9,10,12,0.96))]" />
-      <div className="absolute inset-0 opacity-35 [background-image:linear-gradient(rgba(255,255,255,0.12)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.12)_1px,transparent_1px)] [background-size:28px_28px]" />
-      <div className="absolute left-2 top-2 rounded-md bg-black/45 px-1.5 py-0.5 text-xs font-medium text-white/90">
+      <div className="absolute inset-0 opacity-35 [background-image:linear-gradient(var(--echo-line-strong)_1px,transparent_1px),linear-gradient(90deg,var(--echo-line-strong)_1px,transparent_1px)] [background-size:28px_28px]" />
+      <div className="absolute left-2 top-2 rounded-md bg-card/80 px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
         {t.intelligencePanel.aiGenerated}
       </div>
       <div className="absolute bottom-2 left-2 right-2 line-clamp-2 text-xs font-semibold leading-5">
@@ -518,8 +515,8 @@ export function IntelligencePanel() {
       sources?: string[];
     }) =>
       apiFetch<IntelligenceSubscription>("/api/intelligence/subscriptions", {
-        method: "POST",
-        body: JSON.stringify({
+        method: "post",
+        body: {
           topic: payload.topic,
           display_name: payload.display_name ?? payload.topic,
           keywords: payload.keywords?.length
@@ -532,7 +529,7 @@ export function IntelligencePanel() {
           instructions: payload.instructions,
           sources: payload.sources,
           enabled: true,
-        }),
+        },
       }),
     onSuccess: () => {
       setGoal("");
@@ -551,8 +548,8 @@ export function IntelligencePanel() {
       apiFetch<{ draft: SubscriptionDraft }>(
         "/api/intelligence/subscriptions/draft",
         {
-          method: "POST",
-          body: JSON.stringify({ goal: nextGoal }),
+          method: "post",
+          body: { goal: nextGoal },
         },
       ),
     onSuccess: (data, nextGoal) =>
@@ -573,8 +570,8 @@ export function IntelligencePanel() {
       apiFetch<IntelligenceSubscription>(
         `/api/intelligence/subscriptions/${encodeURIComponent(id)}`,
         {
-          method: "PATCH",
-          body: JSON.stringify({ enabled }),
+          method: "patch",
+          body: { enabled },
         },
       ),
     onSuccess: () => {
@@ -587,7 +584,7 @@ export function IntelligencePanel() {
     mutationFn: (id: string) =>
       apiFetch<{ ok: boolean; id: string }>(
         `/api/intelligence/subscriptions/${encodeURIComponent(id)}`,
-        { method: "DELETE" },
+        { method: "delete" },
       ),
     onSuccess: () => {
       toast.success(t.intelligence.subscriptionDeleted);
@@ -604,8 +601,8 @@ export function IntelligencePanel() {
         subscription: IntelligenceSubscription;
         report: IntelligenceReport;
       }>(`/api/intelligence/subscriptions/${encodeURIComponent(id)}/run`, {
-        method: "POST",
-        body: JSON.stringify({}),
+        method: "post",
+        body: {},
       }),
     onSuccess: (data) => {
       toast.success(
@@ -623,8 +620,8 @@ export function IntelligencePanel() {
       apiFetch<{ ok: boolean; reports_count: number }>(
         "/api/intelligence/run",
         {
-          method: "POST",
-          body: JSON.stringify({}),
+          method: "post",
+          body: {},
         },
       ),
     onSuccess: (data) => {

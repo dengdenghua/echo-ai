@@ -1,7 +1,16 @@
 import { DownloadIcon, EyeIcon, LoaderIcon, PackageIcon } from "lucide-react";
-import { Suspense, useCallback, lazy, useMemo, useRef } from "react";
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  lazy,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { Button } from "@/components/ui/button";
+import { AuthenticatedImage } from "@/components/ui/authenticated-image";
 import { artifactDisplayPath, urlOfArtifact } from "@/core/artifacts/utils";
 import { useArtifactContent } from "@/core/artifacts/hooks";
 import { useI18n } from "@/core/i18n/hooks";
@@ -60,26 +69,41 @@ export function ArtifactFileList({
     >
       <div className="min-h-0 flex-1 overflow-y-auto">
         {files.map((file, index) => (
-          <button
+          <div
             key={file}
-            type="button"
             className={cn(
-              "flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-muted/50",
+              "group/artifact flex w-full items-center gap-2 pr-2 transition-colors hover:bg-muted/50",
               index > 0 && "border-t border-border-subtle",
             )}
-            onClick={() => handleClick(file)}
           >
-            <div className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted/60">
-              {getFileIcon(artifactDisplayPath(file), "size-4")}
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-sm font-medium text-foreground">
-                {getFileName(artifactDisplayPath(file))}
+            <button
+              type="button"
+              onClick={() => handleClick(file)}
+              title={artifactDisplayPath(file)}
+              className="flex min-w-0 flex-1 items-center gap-3 rounded-md px-3 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            >
+              <div className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted/60">
+                {getFileIcon(artifactDisplayPath(file), "size-4")}
               </div>
-              <div className="truncate text-xs text-muted-foreground">
-                {getFileExtensionDisplayName(artifactDisplayPath(file))}
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-sm font-medium text-foreground">
+                  {getFileName(artifactDisplayPath(file))}
+                </div>
+                <div className="truncate text-xs text-muted-foreground">
+                  {getFileExtensionDisplayName(artifactDisplayPath(file))}
+                  {artifactDisplayPath(file).includes("/") && (
+                    <span>
+                      {" "}
+                      ·{" "}
+                      {artifactDisplayPath(file)
+                        .split("/")
+                        .slice(0, -1)
+                        .join("/")}
+                    </span>
+                  )}
+                </div>
               </div>
-            </div>
+            </button>
             <div className="flex shrink-0 items-center gap-1">
               {file.endsWith(".skill") && (
                 <Button
@@ -100,7 +124,7 @@ export function ArtifactFileList({
               <Button
                 variant="ghost"
                 size="icon-sm"
-                className="size-7"
+                className="size-8"
                 asChild
                 aria-label={t.common.download}
               >
@@ -118,7 +142,7 @@ export function ArtifactFileList({
                 </a>
               </Button>
             </div>
-          </button>
+          </div>
         ))}
       </div>
     </div>
@@ -133,6 +157,12 @@ export function ArtifactFileList({
 const LazyStreamdown = lazy(
   () => import("@/components/ai-elements/streamdown-host"),
 );
+
+const IMAGE_EXT_RE = /\.(png|jpe?g|gif|webp|bmp|svg|avif)$/i;
+
+export function isImageArtifact(filepath: string): boolean {
+  return IMAGE_EXT_RE.test(filepath.trim());
+}
 
 function InlineHtmlPreview({
   content,
@@ -180,6 +210,63 @@ function InlineMarkdownPreview({ content }: { content: string }) {
   );
 }
 
+/** Inline image artifact card body: authenticated load, contained zoom. */
+function InlineImagePreview({ url, alt }: { url: string; alt: string }) {
+  const [zoomed, setZoomed] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!zoomed) return;
+    const previouslyFocused = document.activeElement;
+    dialogRef.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setZoomed(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      if (
+        previouslyFocused instanceof HTMLElement &&
+        previouslyFocused.isConnected
+      ) {
+        previouslyFocused.focus();
+      }
+    };
+  }, [zoomed]);
+  return (
+    <div className="flex size-full flex-col items-center justify-center gap-2 overflow-auto p-2">
+      <button
+        type="button"
+        aria-label={`放大预览 ${alt}`}
+        className="max-h-full max-w-full cursor-zoom-in overflow-hidden rounded"
+        onClick={() => setZoomed(true)}
+      >
+        <AuthenticatedImage
+          src={url}
+          alt={alt}
+          className="max-h-64 max-w-full object-contain"
+        />
+      </button>
+      {zoomed && (
+        <div
+          ref={dialogRef}
+          tabIndex={-1}
+          role="dialog"
+          aria-modal="true"
+          aria-label={alt}
+          className="fixed inset-0 z-[80] flex cursor-zoom-out items-center justify-center bg-background/90 p-6 backdrop-blur-sm outline-none"
+          onClick={() => setZoomed(false)}
+        >
+          <AuthenticatedImage
+            src={url}
+            alt={alt}
+            className="max-h-full max-w-full object-contain shadow-2xl"
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ArtifactInlinePreviewCard({
   filepath,
   threadId,
@@ -193,13 +280,15 @@ function ArtifactInlinePreviewCard({
   const { language } = checkCodeFile(displayPath);
   const officeKind = officeArtifactKind(displayPath);
   const isWriteFile = filepath.startsWith("write-file:");
+  const imageFile = isImageArtifact(displayPath);
   const { content, url, isLoading } = useArtifactContent({
     filepath,
     threadId,
     // OfficePreview performs its own authenticated, format-aware fetch.
     // Reading xlsx/pptx/pdf through the text-content hook is both wasteful and
-    // can corrupt the preview by treating a binary file as UTF-8.
-    enabled: !isWriteFile && !officeKind,
+    // can corrupt the preview by treating a binary file as UTF-8. Images only
+    // need the resolved URL for <AuthenticatedImage>.
+    enabled: !isWriteFile && !officeKind && !imageFile,
   });
   const effectiveContent = isWriteFile ? "" : (content ?? "");
 
@@ -254,6 +343,11 @@ function ArtifactInlinePreviewCard({
             filepath={displayPath}
             url={url}
           />
+        ) : imageFile ? (
+          <InlineImagePreview
+            url={url ?? urlOfArtifact({ filepath, threadId })}
+            alt={getFileName(displayPath)}
+          />
         ) : null}
       </div>
     </div>
@@ -280,11 +374,13 @@ export function ArtifactInlinePreview({
   const previewable = useMemo(
     () =>
       (files ?? []).filter((f) => {
-        const lang = checkCodeFile(artifactDisplayPath(f)).language;
+        const display = artifactDisplayPath(f);
+        const lang = checkCodeFile(display).language;
         return (
           lang === "html" ||
           lang === "markdown" ||
-          Boolean(officeArtifactKind(artifactDisplayPath(f)))
+          isImageArtifact(display) ||
+          Boolean(officeArtifactKind(display))
         );
       }),
     [files],

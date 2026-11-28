@@ -1,0 +1,16 @@
+{
+  "schema": "echo.workbench_app.v1",
+  "id": "securities",
+  "name": "证券工作台",
+  "description": "自选、日 K、分时、历史策略信号与 Echo 复盘。",
+  "release_summary": "已授权的同花顺官方日线可在当前会话中查看，标注数据来源与截至日期。",
+  "route": "/workspace/securities",
+  "module_id": "securities",
+  "version": "1.2.0",
+  "host_api": ">=0.2,<0.3",
+  "entry": "dist/index.html",
+  "isolation": "iframe",
+  "permissions": ["host.same_origin", "backend.api", "workspace.storage", "host.assistant", "host.securities.official_daily"],
+  "dependencies": [],
+  "data_paths": []
+}

@@ -10,6 +10,8 @@ import { groupTaskStrategyAfterSubmit } from "@/core/collaboration/group-task-st
 import { writeTaskCollaboratorPreset } from "@/core/collaboration/task-collaborator-preset";
 import type { CoworkRoomMessage } from "@/core/cowork";
 import type { Message } from "@/core/api/types";
+import { useI18n } from "@/core/i18n/hooks";
+import { realtimeRoomCopy } from "@/core/i18n/locales/realtime-room";
 import { classifyModeIntent } from "@/core/modes/intent-classifier";
 import type { PermissionMode } from "@/core/permissions";
 import { taskWorkspaceRoute } from "@/core/router/task-workspace-route";
@@ -86,9 +88,11 @@ export function useRealtimeSubmit({
   setGroupTaskStrategy,
   setReplyTarget,
 }: RealtimeSubmitInput) {
+  const roomCopy = realtimeRoomCopy(useI18n().locale);
   return useCallback(
     (message: {
       text: string;
+      clientMessageId?: string;
       images?: File[];
       files?: File[];
       uploaded?: UploadedFileInfo[];
@@ -97,6 +101,8 @@ export function useRealtimeSubmit({
       // this click reached the mutation boundary. Returning false tells the
       // composer to preserve the complete draft for the recovered session.
       if (!readyForMutations || !canWriteConversation) return false;
+      // Scoped collaboration requests must never be handed off to another chat.
+      if (message.clientMessageId && legacyOnDemandThreadOwnerId) return false;
       const images = message.images ?? [];
       const attachedFiles = message.files ?? [];
       const browserFiles = [...attachedFiles, ...images];
@@ -158,15 +164,14 @@ export function useRealtimeSubmit({
       const autoNewSessionHours = settings.session?.auto_new_session_hours ?? 0;
       if (
         isEchoAssistant &&
+        !message.clientMessageId &&
         autoNewSessionHours > 0 &&
         message.text.trim().length > 0 &&
         browserFiles.length === 0 &&
         isThreadStale(threadIdentityQuery.data?.updated_at, autoNewSessionHours)
       ) {
         writePendingNewSession(message.text);
-        toast.info(
-          `已为你开启新会话（距上次对话已超过 ${autoNewSessionHours} 小时）`,
-        );
+        toast.info(roomCopy.autoNewSession(autoNewSessionHours));
         void navigate(
           taskWorkspaceRoute({ agentId: activeAgentId, prompt: message.text }),
           { replace: false },
@@ -176,7 +181,7 @@ export function useRealtimeSubmit({
 
       markSidebarThreadRunning(threadId);
       if (browserFiles.length === 0) {
-        void sendMessage(threadId, { text: message.text, files: [] });
+        void sendMessage(threadId, { text: message.text, files: [], ...(message.clientMessageId ? { clientMessageId: message.clientMessageId } : {}) });
         setReplyTarget(null);
         if (isGroupConversation) {
           // Task strategy is a one-turn intent. Returning to auto avoids a
@@ -220,6 +225,7 @@ export function useRealtimeSubmit({
       projectAgentMode,
       sendMessage,
       t,
+      roomCopy,
       messages,
       readyForMutations,
       canWriteConversation,
@@ -242,7 +248,7 @@ export function useComposerSettingsHandlers({
   setSettings,
   effectiveMode,
   isAgentRoute,
-  isCodingWorkspaceMode,
+  isCodingWorkspaceMode: _isCodingWorkspaceMode,
   navigate,
   newThreadRouteForMode,
 }: {
@@ -257,16 +263,13 @@ export function useComposerSettingsHandlers({
   const handleModeChange = useCallback(
     (mode: ReasoningMode, draft?: string) => {
       if (mode === effectiveMode) return;
-      if (mode === "code" && !isCodingWorkspaceMode) return;
-      if (!isAgentRoute) return;
       setSettings("context", {
         ...settings.context,
         mode,
       });
       if (
-        mode === "react" ||
-        mode === "deep" ||
-        (isAgentRoute && mode === "chat")
+        isAgentRoute &&
+        (mode === "react" || mode === "deep" || mode === "chat")
       ) {
         void navigate(newThreadRouteForMode(mode, draft), { replace: false });
       }
@@ -274,7 +277,6 @@ export function useComposerSettingsHandlers({
     [
       effectiveMode,
       isAgentRoute,
-      isCodingWorkspaceMode,
       navigate,
       newThreadRouteForMode,
       setSettings,

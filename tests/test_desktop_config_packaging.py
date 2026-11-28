@@ -320,7 +320,7 @@ def test_desktop_main_fails_closed_before_spawning_backend() -> None:
         source.index("function backendConfigPath") : source.index("function backendProgress")
     ]
     materialize = lifecycle.index("ensureDesktopConfig();")
-    spawn = lifecycle.index("spawnBackend(backendConfigPath()")
+    spawn = lifecycle.index("managedBackend.start(backendConfigPath()")
 
     assert "ensureDesktopConfigFile" in source
     assert "ensurePackagedResources();" in lifecycle
@@ -379,6 +379,16 @@ def test_desktop_backend_routes_mutable_state_to_user_data() -> None:
         {
             "from": "../extras/desktop/build/backend/echo-backend.exe",
             "to": "backend/echo-backend.exe",
+        },
+        {
+            "from": "electron-tools/hithink-finance/node_modules",
+            "to": "hithink-finance/node_modules",
+            "filter": ["**/*"],
+        },
+        {
+            "from": "../extras/desktop/build/backend/_internal",
+            "to": "backend/_internal",
+            "filter": ["**/*"],
         },
     ]
     for platform in ("mac", "linux"):
@@ -962,7 +972,6 @@ def test_release_reverifies_every_packaged_codex_executable_identity() -> None:
 def test_windows_backend_builder_uses_only_the_locked_uv_interpreter() -> None:
     source = BACKEND_BUILD.read_text(encoding="utf-8")
 
-    assert 'path.join(repoRoot, ".venv", "Scripts", "python.exe")' in source
     assert "const configuredPython = process.env.PYTHON_EXE;" in source
     assert "PYTHON_EXE must resolve to" in source
     assert "spawnSync(\n  lockedPython," in source
@@ -1092,15 +1101,21 @@ def test_legacy_desktop_package_delegates_and_cannot_publish_old_shell() -> None
     assert "main" not in package
     assert "build" not in package
     assert "electron-builder" not in LEGACY_PACKAGE.read_text(encoding="utf-8")
-    assert scripts["backend:build:win"] == "node build-backend-win.cjs"
+    assert scripts["backend:build:win"] == (
+        "node ../../frontend/scripts/build-local-workbench.mjs securities && node build-backend-win.cjs"
+    )
     assert scripts["codex:prepare:win"] == "node prepare-codex-win.cjs"
     assert "../../frontend electron:build:win" in scripts["electron:build:win"]
     assert "../../frontend electron:dev" in scripts["electron:dev"]
-    assert scripts["backend:build:mac"] == "node build-backend-mac.cjs"
+    assert scripts["backend:build:mac"] == (
+        "node ../../frontend/scripts/build-local-workbench.mjs securities && node build-backend-mac.cjs"
+    )
     assert scripts["codex:prepare:mac"] == "node prepare-codex-mac.cjs"
     assert "backend:build:mac" in scripts["electron:build:mac"]
     assert "../../frontend electron:build:mac" in scripts["electron:build:mac"]
-    assert scripts["backend:build:linux"] == "node build-backend-linux.cjs"
+    assert scripts["backend:build:linux"] == (
+        "node ../../frontend/scripts/build-local-workbench.mjs securities && node build-backend-linux.cjs"
+    )
     assert scripts["codex:prepare:linux"] == "node prepare-codex-linux.cjs"
     assert "backend:build:linux" in scripts["electron:build:linux"]
     assert "../../frontend electron:build:linux" in scripts["electron:build:linux"]

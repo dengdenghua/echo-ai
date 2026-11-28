@@ -31,6 +31,28 @@ def _plugin_hub_roots() -> tuple[Path, Path]:
     )
 
 
+def _load_startup_plugins(hub: Any) -> list[str]:
+    """Settle on-demand plugin state after an upgrade, then load startup plugins.
+
+    Long-tail bundled plugins are installed on demand. The one-time upgrade
+    rule (``optional_plugins``) must run before ``load_all`` so a plugin the
+    user already relied on is loaded on this very start. A failed migration
+    only leaves those plugins available in the store; it never blocks startup.
+    """
+
+    log = logging.getLogger(__name__)
+    migrate = getattr(hub, "migrate_optional_plugins", None)
+    if callable(migrate):
+        try:
+            kept = migrate()
+        except Exception as exc:  # noqa: BLE001 — retried on the next start
+            log.warning("On-demand plugin migration failed: %s", exc)
+        else:
+            if kept:
+                log.info("Kept %d previously used on-demand plugins installed: %s", len(kept), kept)
+    return hub.load_all()
+
+
 def _register_plugin_hub_lifecycle(app: Any, hub: Any) -> None:
     """Start loaded plugins with the app and stop their background work cleanly."""
 
@@ -685,7 +707,7 @@ def mount_routers_b(
         )
         if stack is not None:
             stack.plugin_hub = _hub
-        _loaded = _hub.load_all()
+        _loaded = _load_startup_plugins(_hub)
         if _loaded:
             logging.getLogger(__name__).info(
                 "PluginHub loaded %d startup plugins: %s",
@@ -709,6 +731,78 @@ def mount_routers_b(
         logging.getLogger(__name__).warning(
             "PluginHub failed to initialize: %s",
             _hub_exc,
+        )
+
+    _mount_extension_surfaces(app, state, ctx, stack)
+
+    # 扩展点:消费者(企业版/echo-os/mobile)经 ECHO_APP_EXTENSIONS 在此挂
+    # 自定义路由,无需 fork agent。未配置则 no-op。见 runtime/platform/extensions.py。
+    from runtime.platform.extensions import (
+        AppExtensionContext,
+        load_app_extensions,
+    )
+
+    load_app_extensions(
+        app,
+        AppExtensionContext(
+            identity_store=ctx.identity_store,
+            stack=stack,
+            agent_registry=ctx.agent_registry,
+        ),
+    )
+
+    # Broad compatibility stubs must always be registered last. FastAPI uses
+    # first-match route ordering; placing these catch-alls earlier shadowed
+    # real A2A / Teach & Repeat / extension routes and bypassed their auth
+    # dependencies with a misleading 404.
+    from runtime.sensing.gateway.stub_router import create_stub_router
+
+    app.include_router(
+        create_stub_router(
+            require_auth=ctx.require_auth,
+            jwt_secret=ctx.jwt_secret,
+            jwt_issuer=ctx.jwt_issuer,
+            jwt_audience=ctx.jwt_audience,
+        )
+    )
+
+
+def _mount_extension_surfaces(app: Any, state: Any, ctx: Any, stack: Any) -> None:
+    """Mount securities, workbench package, design studio, A2A, teach-repeat, and Anthropic compat routers."""
+    from runtime.sensing.gateway.securities_simulation_router import (
+        create_securities_simulation_router,
+    )
+
+    app.include_router(
+        create_securities_simulation_router(
+            identity_store=ctx.identity_store,
+            require_auth=ctx.require_auth,
+            jwt_secret=ctx.jwt_secret,
+            jwt_issuer=ctx.jwt_issuer,
+            jwt_audience=ctx.jwt_audience,
+        )
+    )
+
+    # Live orders go through the terminal-side bridge, which owns every risk
+    # limit. A missing bridge only disables these routes; the rest is unaffected.
+    try:
+        from runtime.sensing.gateway.securities_live_router import (
+            create_securities_live_router,
+        )
+
+        app.include_router(
+            create_securities_live_router(
+                identity_store=ctx.identity_store,
+                require_auth=ctx.require_auth,
+                jwt_secret=ctx.jwt_secret,
+                jwt_issuer=ctx.jwt_issuer,
+                jwt_audience=ctx.jwt_audience,
+            )
+        )
+    except Exception as _live_exc:
+        logging.getLogger(__name__).warning(
+            "Securities live-order routes failed to initialize: %s",
+            _live_exc,
         )
 
     # Installed workbench UI packages are independent, versioned assets. The
@@ -758,9 +852,6 @@ def mount_routers_b(
         )
 
     # ─── A2A remote agent registry (a2a-agents-panel) ─────────────
-    # Frontend panel shipped earlier without backend routes; mount the
-    # protocol relay so registered remote agents can be listed, probed,
-    # and delegated tasks over the A2A wire protocol.
     try:
         from runtime.sensing.gateway.a2a_router import create_a2a_router
 
@@ -792,8 +883,6 @@ def mount_routers_b(
 
     from runtime.sensing.gateway.teach_repeat_router import create_teach_repeat_router
 
-    # Wire the live journal + skill registry so REC stop forges a reusable
-    # skill from the conversation's trajectory (active single-demo forge).
     _tr_registry = None
     if stack is not None:
         _tr_registry = getattr(getattr(stack, "executor", None), "registry", None)
@@ -815,17 +904,11 @@ def mount_routers_b(
     )
 
     # ─── Anthropic Managed Agents compat layer ──────────────
-    # Exposes /v1/sessions REST + SSE so the official ``anthropic``
-    # SDK (``client.beta.sessions.*``) can connect to echo-ai
-    # as a self-hosted backend. Beta header required:
-    #   anthropic-beta: managed-agents-2026-04-01
     try:
         from runtime.sensing.gateway.anthropic_compat import (
             create_anthropic_compat_router,
         )
 
-        # Attach the realtime CerebrumRuntime to the stack so the
-        # anthropic compat layer can reuse it without re-instantiating.
         if ctx.realtime_runtime is not None and stack is not None:
             try:  # noqa: SIM105
                 stack._realtime_runtime = ctx.realtime_runtime  # noqa: SLF001
@@ -848,34 +931,3 @@ def mount_routers_b(
             "anthropic compat router failed to mount: %s",
             _anth_exc,
         )
-
-    # 扩展点:消费者(企业版/echo-os/mobile)经 ECHO_APP_EXTENSIONS 在此挂
-    # 自定义路由,无需 fork agent。未配置则 no-op。见 runtime/platform/extensions.py。
-    from runtime.platform.extensions import (
-        AppExtensionContext,
-        load_app_extensions,
-    )
-
-    load_app_extensions(
-        app,
-        AppExtensionContext(
-            identity_store=ctx.identity_store,
-            stack=stack,
-            agent_registry=ctx.agent_registry,
-        ),
-    )
-
-    # Broad compatibility stubs must always be registered last. FastAPI uses
-    # first-match route ordering; placing these catch-alls earlier shadowed
-    # real A2A / Teach & Repeat / extension routes and bypassed their auth
-    # dependencies with a misleading 404.
-    from runtime.sensing.gateway.stub_router import create_stub_router
-
-    app.include_router(
-        create_stub_router(
-            require_auth=ctx.require_auth,
-            jwt_secret=ctx.jwt_secret,
-            jwt_issuer=ctx.jwt_issuer,
-            jwt_audience=ctx.jwt_audience,
-        )
-    )

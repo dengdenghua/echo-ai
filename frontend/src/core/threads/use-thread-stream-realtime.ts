@@ -1,3 +1,6 @@
+import { QueryClientContext } from "@tanstack/react-query";
+import { coderQueryKeys, type CoderModelProfile } from "@/core/coder/api";
+import { useOptionalAuth } from "@/providers/AuthProvider";
 /**
  * Realtime-backed implementation of `useThreadStream`.
  *
@@ -6,7 +9,12 @@
  * live tool events derived from realtime items.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { executionEnginePreference } from "@/core/realtime/execution-policy";
+import { useContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  buildOutboundMetadataContext,
+  stringValue,
+} from "./outbound-context";
 
 import {
   conversationIsLoading,
@@ -46,7 +54,7 @@ import type {
 
 import type { BaseStream } from "@/core/api/use-stream-types";
 import type { LiveToolEvent } from "@/components/workspace/live-tool-timeline";
-import type { AgentThreadState, ReasoningEffort } from "@/core/threads/types";
+import type { AgentThreadState } from "@/core/threads/types";
 import type { ToolEndEvent } from "@/core/threads/hooks";
 import { getStreamErrorMessage } from "@/core/threads/errors";
 import {
@@ -55,21 +63,19 @@ import {
   type NetworkAccessMode,
   type SandboxPolicy,
 } from "@/core/permissions";
+import type { PromptInputMessage } from "@/core/uploads";
 import {
-  promptInputFilePartToFile,
-  uploadFiles,
-  type PromptInputMessage,
-  type UploadedFileInfo,
-} from "@/core/uploads";
+  uploadPromptInputFiles,
+  fallbackFileAttachmentsAsync,
+  extractImageFiles,
+} from "./attachment-upload";
+export { uploadPromptInputFiles } from "./attachment-upload";
 import {
   commandExecutionInput,
   commandExecutionToolName,
 } from "./realtime-tool-compat";
 import { liveEventIsReportLike } from "./report-deliverable";
-import {
-  applyCodexComposerModeContext,
-  parseCodexComposerModeMarker,
-} from "./codex-composer-mode";
+import { parseCodexComposerModeMarker } from "./codex-composer-mode";
 import {
   RETRY_PENDING_MESSAGE_EVENT,
   acknowledgedClientMessageIds,
@@ -94,6 +100,8 @@ type ExposedRealtimeThread = Omit<BaseStream<AgentThreadState>, "stop"> & {
   connectionPhase: ThreadConnectionPhase;
   readyForMutations: boolean;
   lastTurnStatus?: Turn["status"];
+  /** The engine's own usage report (thread/tokenUsage/updated), if any. */
+  tokenUsage?: Record<string, unknown> | null;
 };
 
 type SendMessageFn = (
@@ -154,41 +162,6 @@ export interface UseThreadStreamRealtimeOptions {
   onToolEnd?: (event: ToolEndEvent) => void;
   /** Opaque settings bag surfaced to the server as turn context. */
   context?: unknown;
-}
-
-function reasoningEffortValue(value: unknown): ReasoningEffort | undefined {
-  // `off` is a UI/provider capability value, not a valid public
-  // turn/start effort.  Preserve it in metadata so the selected provider can
-  // disable thinking, but never forward it as the protocol-level `effort`
-  // field (which only accepts concrete reasoning tiers).
-  if (value === "off") return undefined;
-  if (
-    value === "minimal" ||
-    value === "low" ||
-    value === "medium" ||
-    value === "high" ||
-    value === "xhigh" ||
-    value === "max"
-  ) {
-    return value;
-  }
-  return undefined;
-}
-
-function stringValue(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim() ? value.trim() : undefined;
-}
-
-function topologyIdValue(value: Record<string, unknown>): string | undefined {
-  return stringValue(value.topology_id) ?? stringValue(value.topologyId);
-}
-
-function stripUndefinedValues(
-  value: Record<string, unknown>,
-): Record<string, unknown> {
-  return Object.fromEntries(
-    Object.entries(value).filter(([, entry]) => entry !== undefined),
-  );
 }
 
 function activeConversationThreadId(
@@ -1161,6 +1134,9 @@ export function useThreadStreamRealtime(
     onToolEnd,
     context,
   } = opts;
+  const modelControlCache = useContext(QueryClientContext);
+  const modelControlUser = useOptionalAuth()?.user;
+  const modelControlPrincipal = modelControlUser?.actor_id || modelControlUser?.user_id || "local";
   const queuesGroup = queuesGroupInput(context);
   const realtime = useRealtimeThread({ threadId });
   const {
@@ -1359,11 +1335,16 @@ export function useThreadStreamRealtime(
     [mapped.messages],
   );
   useEffect(() => {
+    for (const clientMessageId of acknowledgedOutboundIds) {
+      window.dispatchEvent(new CustomEvent("echo:message-confirmed", {
+        detail: { threadId, clientMessageId },
+      }));
+    }
     updateOptimisticMessages(threadEpoch, {
       type: "acknowledge",
       clientMessageIds: acknowledgedOutboundIds,
     });
-  }, [acknowledgedOutboundIds, threadEpoch, updateOptimisticMessages]);
+  }, [acknowledgedOutboundIds, threadEpoch, threadId, updateOptimisticMessages]);
   const visibleMessages = useMemo(
     () =>
       mergeOptimisticHumanMessages(mapped.messages, pendingOutboundMessages),
@@ -1603,19 +1584,16 @@ export function useThreadStreamRealtime(
       error,
       stop,
       refresh,
-      submit: () => {
-        // ``submit`` is only called by the stream consumer's
-        // internal plumbing; the realtime path routes through
-        // ``sendMessage`` -> ``startTurn`` instead. Providing a no-op
-        // keeps the BaseStream contract satisfied for the few places
-        // that might introspect the shape.
-      },
+      // Realtime sends through ``sendMessage`` -> ``startTurn``; this no-op only
+      // keeps the BaseStream contract for code that introspects the shape.
+      submit: () => {},
       threadId: activeThreadId || null,
       compact,
       vitals,
       connectionPhase,
       readyForMutations,
       lastTurnStatus,
+      tokenUsage: state.tokenUsage,
     }),
     [
       mapped,
@@ -1632,13 +1610,18 @@ export function useThreadStreamRealtime(
       connectionPhase,
       readyForMutations,
       lastTurnStatus,
+      state.tokenUsage,
     ],
   );
+
+  const inFlightDeliveriesRef = useRef<Set<string>>(new Set());
 
   const deliverOutbound = useCallback(
     (outbound: PendingOutboundMessage) => {
       const deliveryEpoch = threadEpoch;
       if (!isCurrentThreadEpoch(deliveryEpoch)) return;
+      if (inFlightDeliveriesRef.current.has(outbound.clientMessageId)) return;
+      inFlightDeliveriesRef.current.add(outbound.clientMessageId);
       const rawText = outbound.message.text.trim();
       const parsedComposerMode = parseCodexComposerModeMarker(rawText);
       const text = parsedComposerMode.text.trim();
@@ -1647,116 +1630,98 @@ export function useThreadStreamRealtime(
       updateOptimisticMessages(deliveryEpoch, {
         type: "set-delivery",
         clientMessageId: outbound.clientMessageId,
-        deliveryState: transportReady ? "sending" : "queued",
+        deliveryState: "sending",
       });
       void (async () => {
-        if (!isCurrentThreadEpoch(deliveryEpoch)) return;
-        setSendErrorForEpoch(deliveryEpoch, null);
-        if (outbound.intent === "steer") {
-          if (!runningTurnId || runningTurnId !== outbound.targetTurnId) {
-            throw new Error(t.conversation.steeringTurnUnavailable);
-          }
-          if (files.length > 0) {
-            throw new Error(
-              "Files cannot be added while the current task is running; send a text correction or stop first.",
-            );
-          }
-          if (!isCurrentThreadEpoch(deliveryEpoch)) return;
-          await steer({ input: text, itemId: outbound.clientMessageId });
-          if (!isCurrentThreadEpoch(deliveryEpoch)) return;
-          window.dispatchEvent(
-            new CustomEvent(STEER_RECEIPT_EVENT, {
-              detail: {
-                threadId: outbound.threadId,
-                clientMessageId: outbound.clientMessageId,
-              },
-            }),
-          );
-          return;
-        }
-        if (isLoading && !queuesGroup) {
-          throw new Error(t.conversation.previousMessagePending);
-        }
-        setUploadingForEpoch(deliveryEpoch, hasFileUploads);
         try {
-          const attachments =
-            outbound.threadId && outbound.threadId !== "new"
-              ? await uploadPromptInputFiles(outbound.threadId, files)
-              : await fallbackFileAttachmentsAsync(files);
-          // Uploads can outlive a route switch. Never let an A upload resume
-          // through useRealtimeThread's now-current B client.
           if (!isCurrentThreadEpoch(deliveryEpoch)) return;
-          // No upload toast here: the composer chip owns that signal now. A
-          // floating "uploaded 1 file" popup fired at send time told the user
-          // about work they had already watched finish, and it appeared
-          // detached from the attachment it described.
-          const rawContext =
-            context && typeof context === "object"
-              ? (context as Record<string, unknown>)
-              : {};
-          const explicitMode = stringValue(rawContext.mode);
-          const selectedMode = explicitMode ?? "code";
-          const explicitCapabilityMode = stringValue(
-            rawContext.capability_mode,
-          );
-          const explicitCodeMode = stringValue(rawContext.code_mode);
-          const shouldDefaultCodeCapability =
-            !explicitMode || selectedMode === "code";
-          const runtimeContext = applyCodexComposerModeContext(
-            stripUndefinedValues({
-              ...rawContext,
-              mode: selectedMode,
-              capability_mode:
-                explicitCapabilityMode ??
-                (shouldDefaultCodeCapability ? "code" : undefined),
-              code_mode:
-                explicitCodeMode ??
-                (shouldDefaultCodeCapability ? "solo" : undefined),
-              permission_mode: permissionRuntime.mode,
-              approvals_reviewer: permissionRuntime.approvalReviewer,
-              sandbox_mode: permissionRuntime.sandbox_mode,
-              execution_environment: permissionRuntime.execution_environment,
-            }),
-            parsedComposerMode.mode,
-          );
-          const reasoningEffort = reasoningEffortValue(
-            rawContext["reasoning_effort"],
-          );
-          const topologyId = topologyIdValue(rawContext);
-          const metadataContext = reasoningEffort
-            ? { ...runtimeContext, reasoning_effort: reasoningEffort }
-            : runtimeContext;
-          const projectCwd = stringValue(metadataContext.workspace_path);
-          setUploadingForEpoch(deliveryEpoch, false);
-          if (!isCurrentThreadEpoch(deliveryEpoch)) return;
-          await startTurn({
-            input: text,
-            executionEngine:
-              rawContext.execution_engine_preference === "codex" ||
-              rawContext.execution_engine_preference === "opencode" ||
-              rawContext.execution_engine_preference === "echo"
-                ? rawContext.execution_engine_preference
-                : "auto",
-            ...(projectCwd ? { cwd: projectCwd } : {}),
-            clientItemId: outbound.clientMessageId,
-            attachments,
-            approvalPolicy: effectiveApprovalPolicy,
-            sandboxPolicy: effectiveSandboxPolicy,
-            ...(permissionRuntime.planningMode ? { planningMode: true } : {}),
-            ...(parsedComposerMode.mode === "plan" ||
-            parsedComposerMode.mode === "spec"
-              ? { planningMode: true }
-              : {}),
-            ...(model ? { model } : {}),
-            ...(reasoningEffort ? { effort: reasoningEffort } : {}),
-            ...(topologyId ? { topologyId } : {}),
-            metadata: {
-              context: metadataContext,
-            },
-          });
-          if (!isCurrentThreadEpoch(deliveryEpoch)) return;
+          setSendErrorForEpoch(deliveryEpoch, null);
+          if (outbound.intent === "steer") {
+            if (!runningTurnId || runningTurnId !== outbound.targetTurnId) {
+              throw new Error(t.conversation.steeringTurnUnavailable);
+            }
+            if (files.length > 0) {
+              throw new Error(
+                "Files cannot be added while the current task is running; send a text correction or stop first.",
+              );
+            }
+            if (!isCurrentThreadEpoch(deliveryEpoch)) return;
+            await steer({ input: text, itemId: outbound.clientMessageId });
+            if (!isCurrentThreadEpoch(deliveryEpoch)) return;
+            window.dispatchEvent(
+              new CustomEvent(STEER_RECEIPT_EVENT, {
+                detail: {
+                  threadId: outbound.threadId,
+                  clientMessageId: outbound.clientMessageId,
+                },
+              }),
+            );
+            return;
+          }
+          if (isLoading && !queuesGroup) {
+            throw new Error(t.conversation.previousMessagePending);
+          }
+          setUploadingForEpoch(deliveryEpoch, hasFileUploads);
+          try {
+            const attachments =
+              outbound.threadId && outbound.threadId !== "new"
+                ? await uploadPromptInputFiles(outbound.threadId, files)
+                : await fallbackFileAttachmentsAsync(files);
+            // Uploads can outlive a route switch. Never let an A upload resume
+            // through useRealtimeThread's now-current B client.
+            if (!isCurrentThreadEpoch(deliveryEpoch)) return;
+            // No upload toast here: the composer chip owns that signal now. A
+            // floating "uploaded 1 file" popup fired at send time told the user
+            // about work they had already watched finish, and it appeared
+            // detached from the attachment it described.
+            const rawContext =
+              context && typeof context === "object"
+                ? (context as Record<string, unknown>)
+                : {};
+            const currentModelProfile = modelControlCache?.getQueryData<CoderModelProfile>(
+              coderQueryKeys(modelControlPrincipal).profile,
+            );
+            const budgetModel =
+              rawContext.model_scope === "task"
+                ? model
+                : currentModelProfile?.effective_model || model;
+            const { metadataContext, reasoningEffort, topologyId, projectCwd } =
+              buildOutboundMetadataContext({
+                rawContext,
+                model,
+                budgetModel,
+                modelControlPrincipal,
+                composerMode: parsedComposerMode.mode,
+                permissionRuntime,
+              });
+            setUploadingForEpoch(deliveryEpoch, false);
+            if (!isCurrentThreadEpoch(deliveryEpoch)) return;
+            await startTurn({
+              input: text,
+              executionEngine: executionEnginePreference(rawContext.execution_engine_preference),
+              ...(projectCwd ? { cwd: projectCwd } : {}),
+              clientItemId: outbound.clientMessageId,
+              attachments,
+              approvalPolicy: effectiveApprovalPolicy,
+              sandboxPolicy: effectiveSandboxPolicy,
+              ...(permissionRuntime.planningMode ? { planningMode: true } : {}),
+              ...(parsedComposerMode.mode === "plan" ||
+              parsedComposerMode.mode === "spec"
+                ? { planningMode: true }
+                : {}),
+              ...(model ? { model } : {}),
+              ...(reasoningEffort ? { effort: reasoningEffort } : {}),
+              ...(topologyId ? { topologyId } : {}),
+              metadata: {
+                context: metadataContext,
+              },
+            });
+            if (!isCurrentThreadEpoch(deliveryEpoch)) return;
+          } finally {
+            setUploadingForEpoch(deliveryEpoch, false);
+          }
         } finally {
-          setUploadingForEpoch(deliveryEpoch, false);
+          inFlightDeliveriesRef.current.delete(outbound.clientMessageId);
         }
       })().catch((err) => {
         if (!isCurrentThreadEpoch(deliveryEpoch)) return;
@@ -1779,7 +1744,7 @@ export function useThreadStreamRealtime(
           error: errorMessage,
         });
         if (hasFileUploads) {
-          toast.error(t.chatInputBox.uploadFailed);
+          toast.error(errorMessage);
         }
         // Keep the failed bubble in the timeline and also hand the original
         // draft back to the composer so the user can edit before retrying.
@@ -1811,16 +1776,12 @@ export function useThreadStreamRealtime(
       effectiveApprovalPolicy,
       effectiveSandboxPolicy,
       model,
+      modelControlPrincipal,
+      modelControlCache,
       context,
       queuesGroup,
       threadEpoch,
-      permissionRuntime.mode,
-      permissionRuntime.approvalReviewer,
-      permissionRuntime.planningMode,
-      permissionRuntime.sandbox_mode,
-      permissionRuntime.execution_environment,
-      transportReady,
-      t.chatInputBox.uploadFailed,
+      permissionRuntime,
       t.conversation.previousMessagePending,
       t.conversation.steeringTurnUnavailable,
       t.streaming?.networkLost,
@@ -1937,6 +1898,7 @@ export function useThreadStreamRealtime(
         message: { text: rawText, files },
         displayText,
         createdAt: new Date().toISOString(),
+        afterMessageId: mapped.messages.at(-1)?.id ?? null,
         deliveryState: transportReady ? "sending" : "queued",
       };
       const currentPending = pendingOutboundRef.current;
@@ -1992,6 +1954,7 @@ export function useThreadStreamRealtime(
       threadId,
       transportReady,
       updateOptimisticMessages,
+      mapped.messages,
     ],
   );
 
@@ -2003,128 +1966,4 @@ export function useThreadStreamRealtime(
     lastTurnToolEvents,
     approvalControls,
   ] as const;
-}
-
-/** Exported for tests: the attach-time-upload reuse path is worth pinning. */
-export async function uploadPromptInputFiles(
-  threadId: string,
-  fileParts: PromptInputMessage["files"],
-): Promise<Record<string, unknown>[]> {
-  if (fileParts.length === 0) return [];
-  const files = (
-    await Promise.all(fileParts.map((part) => promptInputFilePartToFile(part)))
-  ).filter((file): file is File => file instanceof File);
-  if (files.length === 0) return fallbackFileAttachments(fileParts);
-  // The composer now uploads on attach, so by send time the bytes are usually
-  // already on the server. Re-posting them would double the wait and mint a
-  // second artifact for the same picture.
-  const preUploaded = fileParts
-    .map((part) => part.uploaded)
-    .filter((info): info is UploadedFileInfo => !!info);
-  const result =
-    preUploaded.length === files.length
-      ? { files: preUploaded }
-      : await uploadFiles(threadId, files);
-
-  // Hosted upload gives us a server-side path/URL. For image-typed
-  // attachments we ALSO embed a base64 data URL so the backend can
-  // build OpenAI image_url content blocks for vision models without
-  // having to re-fetch the artifact.
-  const fileByName = new Map<string, File>();
-  for (const file of files) fileByName.set(file.name, file);
-  const enriched = await Promise.all(
-    result.files.map(async (uploaded) => {
-      const base = uploadedFileToAttachment(uploaded);
-      const file = fileByName.get(uploaded.filename);
-      if (!file || !isImageMime(file.type)) return base;
-      const dataUrl = await readFileAsDataUrl(file).catch(() => null);
-      return dataUrl
-        ? { ...base, mediaType: file.type, data_url: dataUrl }
-        : base;
-    }),
-  );
-  return enriched;
-}
-
-function uploadedFileToAttachment(
-  file: UploadedFileInfo,
-): Record<string, unknown> {
-  return {
-    filename: file.filename,
-    size: file.size,
-    path: file.path,
-    virtual_path: file.virtual_path,
-    artifact_url: file.artifact_url,
-    extension: file.extension,
-    modified: file.modified,
-    extracted_text: file.extracted_text ?? null,
-  };
-}
-
-function fallbackFileAttachments(
-  fileParts: PromptInputMessage["files"],
-): Record<string, unknown>[] {
-  return fileParts.map((part) => ({
-    filename: part.filename,
-    mediaType: part.mediaType,
-    url: part.url,
-  }));
-}
-
-/**
- * Variant of fallbackFileAttachments used when the runtime hasn't
- * created the thread yet. We can't upload to the artifact store, but
- * we CAN base64-encode any image attachments inline so the model sees
- * them on the very first turn.
- */
-async function fallbackFileAttachmentsAsync(
-  fileParts: PromptInputMessage["files"],
-): Promise<Record<string, unknown>[]> {
-  return Promise.all(
-    fileParts.map(async (part) => {
-      const base: Record<string, unknown> = {
-        filename: part.filename,
-        mediaType: part.mediaType,
-        url: part.url,
-      };
-      if (!isImageMime(part.mediaType)) return base;
-      const file = await promptInputFilePartToFile(part);
-      if (!(file instanceof File)) return base;
-      const dataUrl = await readFileAsDataUrl(file).catch(() => null);
-      return dataUrl ? { ...base, data_url: dataUrl } : base;
-    }),
-  );
-}
-
-function isImageMime(mediaType: string | undefined | null): boolean {
-  return (
-    typeof mediaType === "string" &&
-    mediaType.toLowerCase().startsWith("image/")
-  );
-}
-
-function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = reader.result;
-      if (typeof result === "string") resolve(result);
-      else reject(new Error("FileReader returned non-string"));
-    };
-    reader.onerror = () =>
-      reject(reader.error ?? new Error("FileReader failed"));
-    reader.readAsDataURL(file);
-  });
-}
-
-async function extractImageFiles(
-  fileParts: PromptInputMessage["files"],
-): Promise<File[]> {
-  const recovered = await Promise.all(
-    fileParts.map((part) => promptInputFilePartToFile(part)),
-  );
-  return recovered.filter(
-    (file): file is File =>
-      file instanceof File && isImageMime(file.type || "image/*"),
-  );
 }

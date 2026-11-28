@@ -1,4 +1,5 @@
 import {
+  apiDelete,
   apiGet,
   apiPost,
   apiPut,
@@ -67,11 +68,10 @@ export async function getPlugin(pluginId: string): Promise<PluginInfo> {
 export async function listCapabilities(
   type?: string,
 ): Promise<CapabilityInfo[]> {
-  return untypedApi.get<CapabilityInfo[]>("/api/plugins/capabilities", {
-    reason: "the `type` filter is read from the raw query, not declared",
+  return (await apiGet("/api/plugins/capabilities", {
     query: { type: type || undefined },
     errorMessage: failed("Failed to list capabilities"),
-  });
+  })) as CapabilityInfo[];
 }
 
 export async function fetchPluginSmokeSummary(): Promise<PluginSmokeSummary> {
@@ -197,26 +197,36 @@ export async function hubAutomationDiagnostics(
   );
 }
 
+function lifecycleError(failure: ApiFailure): string {
+  const detail = failureDetail(failure);
+  return typeof detail === "string"
+    ? detail
+    : `Plugin update failed (${failure.status})`;
+}
+
 /** Persist lifecycle changes; factory uninstall keeps user data by default. */
 export async function hubChangeLifecycle(
   name: string,
   action: HubLifecycleAction,
 ): Promise<void> {
   // The success body is intentionally ignored, so read nothing from it.
+  if (action === "uninstall") {
+    // Uninstall is DELETE …/install; without data_policy the data is kept.
+    await apiDelete("/api/plugin-hub/plugins/{name}/install", {
+      path: { name },
+      errorMessage: lifecycleError,
+    });
+    return;
+  }
   await untypedApi.fetch(
     "post",
     `/api/plugin-hub/plugins/${encodeURIComponent(name)}/${action}`,
     {
       reason:
-        "dynamic lifecycle action; POST …/uninstall and the {} bodies sent " +
-        "to enable/disable are not in the OpenAPI snapshot",
+        "dynamic lifecycle action; the {} bodies sent to enable/disable " +
+        "are not in the OpenAPI snapshot",
       body: {},
-      errorMessage: (failure) => {
-        const detail = failureDetail(failure);
-        return typeof detail === "string"
-          ? detail
-          : `Plugin update failed (${failure.status})`;
-      },
+      errorMessage: lifecycleError,
     },
   );
 }
@@ -321,5 +331,28 @@ export async function hubGetPlugin(name: string): Promise<HubPluginInfo> {
       errorMessage: failed("Failed to get plugin detail"),
     }),
     isHubPluginInfo,
+  );
+}
+
+export interface EchoMediaTestResult {
+  ok: boolean;
+  provider?: string;
+  status_code?: number | null;
+  latency_ms?: number;
+  models_found?: number;
+  message?: string;
+}
+
+/** Test Echo Media Studio endpoint connectivity & credentials (non-billed). */
+export async function hubTestEchoMedia(
+  payload?: Record<string, unknown>,
+): Promise<EchoMediaTestResult> {
+  return untypedApi.post<EchoMediaTestResult>(
+    "/api/plugins/echo-media/test",
+    {
+      reason: "Plugin endpoint is not in the generated OpenAPI schema",
+      body: payload ?? {},
+      errorMessage: failed("Failed to test Echo Media connection"),
+    },
   );
 }

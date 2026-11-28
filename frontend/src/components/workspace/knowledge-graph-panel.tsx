@@ -1,12 +1,13 @@
 /* Implementation note. */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   BrainIcon,
   NetworkIcon,
   RefreshCwIcon,
   SearchIcon,
+  XIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -14,99 +15,66 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { authHeaders } from "@/core/auth/api";
 import { useGlobalControlPlaneAccess } from "@/core/auth/use-control-plane-access";
 import { useI18n } from "@/core/i18n/hooks";
+import { knowledgeMapCopy } from "@/core/i18n/locales/knowledge-map";
+import { knowledgeWorkspaceCopy } from "@/core/i18n/locales/knowledge-workspace";
+import { GlobalControlPlaneAccessError } from "@/core/observability/api";
 import {
-  GlobalControlPlaneAccessError,
-  requireGlobalControlPlaneResponse,
-  scopedControlPlaneUrl,
-} from "@/core/observability/api";
-import { KnowledgeGraphView } from "./knowledge-graph-view";
+  useKnowledgeGraph,
+  type KGEntity,
+  type KGRelationship,
+} from "@/core/storage/use-knowledge-graph";
 import { serviceErrorMessage } from "@/core/utils/service-error";
 import { BrandLoadingPanel } from "@/components/brand/brand-progress";
+import { categoricalSlot, categoricalVar } from "@/lib/categorical-palette";
 
-interface KGEntity {
-  id: string;
-  name: string;
-  entity_type: string;
-  description: string;
-}
-
-interface KGRelationship {
-  id: string;
-  source_name: string;
-  target_name: string;
-  relationship_type: string;
-}
-
-interface GraphStats {
-  total_entities: number;
-  total_relationships: number;
-  entity_types: Record<string, number>;
-}
+const LazyKnowledgeGraphView = lazy(() =>
+  import("./knowledge-graph-view").then((m) => ({
+    default: m.KnowledgeGraphView,
+  })),
+);
 
 export function KnowledgeGraphPanel() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const copy = knowledgeMapCopy(locale);
+  const wsCopy = knowledgeWorkspaceCopy(locale).knowledge;
   // With the cross-tenant scope the panel shows everyone's graph; any other
   // account reads its own tenant/owner partition (AI-29).
   const globalView = useGlobalControlPlaneAccess();
-  const [entities, setEntities] = useState<KGEntity[]>([]);
-  const [relationships, setRelationships] = useState<KGRelationship[]>([]);
-  const [stats, setStats] = useState<GraphStats | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [viewMode, setViewMode] = useState<"map" | "graph" | "list">("map");
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const [entitiesRes, statsRes] = await Promise.all([
-        fetch(
-          scopedControlPlaneUrl("/api/knowledge/graph?limit=100", globalView),
-          { headers: authHeaders() },
-        ),
-        fetch(scopedControlPlaneUrl("/api/knowledge/stats", globalView), {
-          headers: authHeaders(),
-        }),
-      ]);
+  const graphQuery = useKnowledgeGraph(globalView);
+  const entities = useMemo(
+    () => graphQuery.data?.entities ?? [],
+    [graphQuery.data?.entities],
+  );
+  const relationships = useMemo(
+    () => graphQuery.data?.relationships ?? [],
+    [graphQuery.data?.relationships],
+  );
+  const stats = graphQuery.data?.stats ?? null;
+  const loading = graphQuery.isLoading;
+  const loadError = graphQuery.error
+    ? graphQuery.error instanceof GlobalControlPlaneAccessError
+      ? t.observabilityPage.crossTenantAdminRequired
+      : serviceErrorMessage(graphQuery.error)
+    : null;
 
-      await requireGlobalControlPlaneResponse(
-        entitiesRes,
-        "Failed to fetch knowledge graph",
-      );
-      await requireGlobalControlPlaneResponse(
-        statsRes,
-        "Failed to fetch knowledge graph stats",
-      );
-
-      const entitiesData = await entitiesRes.json();
-      const statsData = await statsRes.json();
-
-      setEntities(entitiesData.entities || []);
-      setRelationships(entitiesData.relationships || []);
-      setStats(statsData);
-    } catch (err) {
-      const message =
-        err instanceof GlobalControlPlaneAccessError
-          ? t.observabilityPage.crossTenantAdminRequired
-          : serviceErrorMessage(err);
-      setLoadError(message);
-      // A permission gate is expected for ordinary tenant operators. Keep it
-      // as stable panel state instead of producing a toast/error loop.
-      if (!(err instanceof GlobalControlPlaneAccessError)) {
-        toast.error(message);
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, [globalView, t]);
-
+  const toastedErrorRef = useRef<unknown>(null);
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    if (
+      graphQuery.error &&
+      graphQuery.error !== toastedErrorRef.current &&
+      !(graphQuery.error instanceof GlobalControlPlaneAccessError)
+    ) {
+      toastedErrorRef.current = graphQuery.error;
+      toast.error(serviceErrorMessage(graphQuery.error));
+    }
+  }, [graphQuery.error]);
+
+  const loadData = () => graphQuery.refetch();
 
   const trimmedSearchQuery = searchQuery.trim();
   const filteredEntities = useMemo(() => {
@@ -186,19 +154,19 @@ export function KnowledgeGraphPanel() {
   return (
     <div className="space-y-3">
       {/* Implementation note. */}
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
           onClick={() => setViewMode("map")}
-          className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${viewMode === "map" ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted"}`}
+          className={`shrink-0 whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${viewMode === "map" ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted"}`}
         >
           <NetworkIcon className="mr-1 inline size-3.5" />
-          关系视图
+          {copy.mapView}
         </button>
         <button
           type="button"
           onClick={() => setViewMode("graph")}
-          className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${viewMode === "graph" ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted"}`}
+          className={`shrink-0 whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${viewMode === "graph" ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted"}`}
         >
           <NetworkIcon className="mr-1 inline size-3.5" />
           {t.knowledgePanel.graphView}
@@ -206,21 +174,41 @@ export function KnowledgeGraphPanel() {
         <button
           type="button"
           onClick={() => setViewMode("list")}
-          className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${viewMode === "list" ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted"}`}
+          className={`shrink-0 whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${viewMode === "list" ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted"}`}
         >
           <BrainIcon className="mr-1 inline size-3.5" />
           {t.knowledgePanel.listView}
         </button>
+        {stats ? (
+          <div className="hidden items-center gap-1.5 text-micro text-muted-foreground sm:flex">
+            <Badge variant="outline" className="h-5 px-2 font-normal">
+              {wsCopy.entityCount(stats.total_entities)}
+            </Badge>
+            <Badge variant="outline" className="h-5 px-2 font-normal">
+              {wsCopy.relationshipCount(stats.total_relationships)}
+            </Badge>
+          </div>
+        ) : null}
         {viewMode !== "graph" && (
-          <div className="relative ml-auto w-52">
+          <div className="relative order-last w-full sm:order-none sm:ml-auto sm:w-52">
             <SearchIcon className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
-              aria-label="查找知识节点"
-              placeholder="查找节点"
+              aria-label={copy.findNodeLabel}
+              placeholder={copy.findNode}
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
-              className="h-7 rounded-md pl-8 text-xs"
+              className="h-7 rounded-md pl-8 pr-7 text-xs"
             />
+            {searchQuery ? (
+              <button
+                type="button"
+                aria-label={wsCopy.clearSearch}
+                onClick={() => setSearchQuery("")}
+                className="absolute right-1.5 top-1/2 grid size-5 -translate-y-1/2 place-items-center rounded text-muted-foreground hover:text-foreground"
+              >
+                <XIcon className="size-3" />
+              </button>
+            ) : null}
           </div>
         )}
         <Button
@@ -230,7 +218,9 @@ export function KnowledgeGraphPanel() {
           onClick={() => void loadData()}
           aria-label={t.knowledgeGraph.refresh}
         >
-          <RefreshCwIcon className="size-3.5" />
+          <RefreshCwIcon
+            className={`size-3.5 ${graphQuery.isFetching ? "animate-spin" : ""}`}
+          />
         </Button>
       </div>
 
@@ -241,7 +231,17 @@ export function KnowledgeGraphPanel() {
           searchQuery={searchQuery}
         />
       ) : viewMode === "graph" ? (
-        <KnowledgeGraphView />
+        <Suspense
+          fallback={
+            <BrandLoadingPanel
+              label={t.common.loading}
+              hideLabel
+              className="h-64 min-h-0"
+            />
+          }
+        >
+          <LazyKnowledgeGraphView />
+        </Suspense>
       ) : (
         <>
           {/* Implementation note. */}
@@ -375,7 +375,9 @@ function KnowledgeRelationMap({
   relationships: KGRelationship[];
   searchQuery: string;
 }) {
-  const palette = ["#67e8f9", "#a7f3d0", "#f9a8d4", "#fde68a", "#c4b5fd"];
+  const { t, locale } = useI18n();
+  const copy = knowledgeMapCopy(locale);
+  const entityTypeNames: Record<string, string> = t.knowledgePanel.entityTypes;
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [localDepth, setLocalDepth] = useState<0 | 1 | 2>(0);
@@ -497,74 +499,81 @@ function KnowledgeRelationMap({
       .replace(/^https?:\/\//, "")
       .split("/")[0]!
       .slice(0, 14);
-  const typeLabelFor = (type: string) =>
-    ({ object: "对象", subject: "主题" })[type] ?? type;
+  const typeLabelFor = (type: string) => entityTypeNames[type] ?? type;
   return (
-    <div className="relative overflow-hidden rounded-md border border-border bg-[#07101c]">
-      <div className="absolute right-3 top-3 z-10 flex items-center gap-1 rounded-md border border-white/10 bg-black/35 p-1 text-mini text-white/60 backdrop-blur-md">
+    <div className="relative overflow-hidden rounded-md border border-border bg-[var(--echo-surface-sunken)]">
+      <div className="absolute left-3 right-3 top-3 z-10 flex flex-wrap items-center justify-end gap-1 rounded-md sm:left-auto border border-border bg-popover/85 p-1 text-mini text-muted-foreground backdrop-blur-md">
         <select
-          aria-label="按实体类型筛选"
+          aria-label={copy.filterByType}
           value={entityType}
           onChange={(event) => setEntityType(event.target.value)}
-          className="h-6 max-w-28 rounded border-0 bg-white/10 px-1.5 text-mini text-white outline-none"
+          className="h-6 max-w-28 rounded border-0 bg-muted px-1.5 text-mini text-foreground outline-none"
         >
-          <option value="all">全部类型</option>
+          <option value="all">{copy.allTypes}</option>
           {entityTypes.map((type) => (
             <option key={type} value={type}>
               {typeLabelFor(type)}
             </option>
           ))}
         </select>
-        <span className="mx-0.5 h-4 w-px bg-white/10" />
+        <span className="mx-0.5 h-4 w-px bg-border" />
         {(
           [
-            [0, "全局"],
-            [1, "局部 1 层"],
-            [2, "局部 2 层"],
+            [0, copy.depthGlobal],
+            [1, copy.depthLocal(1)],
+            [2, copy.depthLocal(2)],
           ] as const
         ).map(([depth, label]) => (
           <button
             key={depth}
             type="button"
             onClick={() => setLocalDepth(depth)}
-            className={`rounded px-2 py-1 transition-colors ${localDepth === depth ? "bg-white text-black" : "hover:bg-white/10 hover:text-white"}`}
+            className={`whitespace-nowrap rounded px-2 py-1 transition-colors ${localDepth === depth ? "bg-foreground text-background" : "hover:bg-muted hover:text-foreground"}`}
           >
             {label}
           </button>
         ))}
-        <span className="mx-0.5 h-4 w-px bg-white/10" />
+        <span className="mx-0.5 h-4 w-px bg-border" />
         <button
           type="button"
           aria-pressed={hideOrphans}
           onClick={() => setHideOrphans((value) => !value)}
-          className={`rounded px-2 py-1 transition-colors ${hideOrphans ? "bg-white/15 text-white" : "hover:bg-white/10 hover:text-white"}`}
+          className={`whitespace-nowrap rounded px-2 py-1 transition-colors ${hideOrphans ? "bg-muted text-foreground" : "hover:bg-muted hover:text-foreground"}`}
         >
-          隐藏孤立
+          {copy.hideOrphans}
         </button>
         <button
           type="button"
           aria-pressed={showArrows}
           onClick={() => setShowArrows((value) => !value)}
-          className={`rounded px-2 py-1 transition-colors ${showArrows ? "bg-white/15 text-white" : "hover:bg-white/10 hover:text-white"}`}
+          className={`whitespace-nowrap rounded px-2 py-1 transition-colors ${showArrows ? "bg-muted text-foreground" : "hover:bg-muted hover:text-foreground"}`}
         >
-          方向
+          {copy.showDirection}
         </button>
       </div>
       {nodes.length === 0 ? (
         <div className="flex h-72 items-center justify-center text-sm text-muted-foreground">
-          暂无可视化关系
+          {copy.noRelations}
         </div>
       ) : (
         <svg
           viewBox="0 0 1000 560"
           className="h-[min(62vh,560px)] w-full"
           role="img"
-          aria-label="知识关系图"
+          aria-label={copy.mapLabel}
         >
           <defs>
             <radialGradient id="knowledge-map-glow" cx="50%" cy="50%">
-              <stop offset="0%" stopColor="#38bdf8" stopOpacity=".18" />
-              <stop offset="100%" stopColor="#07101c" stopOpacity="0" />
+              <stop
+                offset="0%"
+                style={{ stopColor: "var(--echo-core)" }}
+                stopOpacity=".1"
+              />
+              <stop
+                offset="100%"
+                style={{ stopColor: "var(--echo-core)" }}
+                stopOpacity="0"
+              />
             </radialGradient>
             <filter
               id="knowledge-map-shadow"
@@ -588,28 +597,42 @@ function KnowledgeRelationMap({
               markerHeight="5"
               orient="auto-start-reverse"
             >
-              <path d="M 0 0 L 10 5 L 0 10 z" fill="#93c5fd" fillOpacity=".7" />
+              <path
+                d="M 0 0 L 10 5 L 0 10 z"
+                style={{ fill: "var(--echo-ink-muted)" }}
+                fillOpacity=".7"
+              />
             </marker>
           </defs>
           <rect width="1000" height="560" fill="url(#knowledge-map-glow)" />
-          <circle cx="500" cy="280" r="72" fill="#38bdf8" fillOpacity=".035" />
+          <circle
+            cx="500"
+            cy="280"
+            r="72"
+            style={{ fill: "var(--echo-core)" }}
+            fillOpacity=".035"
+          />
           <circle
             cx="500"
             cy="280"
             r="118"
             fill="none"
-            stroke="#7dd3fc"
-            strokeOpacity=".07"
+            style={{ stroke: "var(--echo-ink-muted)" }}
+            strokeOpacity=".16"
           />
           <circle
             cx="500"
             cy="280"
             r="218"
             fill="none"
-            stroke="#7dd3fc"
-            strokeOpacity=".045"
+            style={{ stroke: "var(--echo-ink-muted)" }}
+            strokeOpacity=".1"
           />
-          <g fill="none" stroke="#93c5fd" strokeWidth="1.2">
+          <g
+            fill="none"
+            style={{ stroke: "var(--echo-ink-muted)" }}
+            strokeWidth="1.2"
+          >
             {visibleRelationships.map((relationship) => {
               const source = positions.get(relationship.source_name);
               const target = positions.get(relationship.target_name);
@@ -634,14 +657,13 @@ function KnowledgeRelationMap({
             })}
           </g>
           {nodePositions.map(({ node, point, rank }) => {
-            const color =
-              palette[
-                Math.abs(
-                  node.entity_type
-                    .split("")
-                    .reduce((sum, char) => sum + char.charCodeAt(0), 0),
-                ) % palette.length
-              ];
+            const color = categoricalVar(
+              node.entity_type === "object"
+                ? 2
+                : node.entity_type === "subject"
+                  ? 1
+                  : categoricalSlot(node.entity_type),
+            );
             const nodeDegree = degree.get(node.name) ?? 0;
             const radius =
               rank === 0 ? 12 : Math.min(8, 4.5 + nodeDegree * 0.7);
@@ -663,13 +685,15 @@ function KnowledgeRelationMap({
               >
                 <circle
                   r={radius * 2.7}
-                  fill={color}
-                  fillOpacity={selected ? ".2" : ".09"}
+                  style={{ fill: color }}
+                  fillOpacity={selected ? ".16" : ".07"}
                 />
                 <circle
                   r={radius}
-                  fill={color}
-                  stroke={selected || active ? "#ffffff" : color}
+                  style={{
+                    fill: color,
+                    stroke: selected || active ? "var(--echo-core)" : color,
+                  }}
                   strokeWidth={selected || active ? 2 : 0}
                 />
                 <rect
@@ -678,24 +702,24 @@ function KnowledgeRelationMap({
                   width="112"
                   height="20"
                   rx="10"
-                  fill="#020617"
-                  fillOpacity={showLabel ? ".78" : ".2"}
+                  style={{ fill: "var(--echo-surface-raised)" }}
+                  fillOpacity={showLabel ? ".9" : ".2"}
                   className={
                     showLabel
                       ? "opacity-100"
-                      : "opacity-0 transition-opacity group-hover:opacity-100"
+                      : "opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
                   }
                 />
                 <text
                   y={-radius - 14}
                   textAnchor="middle"
-                  fill={color}
+                  style={{ fill: "var(--echo-ink)" }}
                   fontSize={rank === 0 ? "13" : "11"}
                   fontWeight="600"
                   className={
                     showLabel
                       ? "opacity-100"
-                      : "opacity-0 transition-opacity group-hover:opacity-100"
+                      : "opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
                   }
                 >
                   {labelFor(node.name)}
@@ -706,16 +730,16 @@ function KnowledgeRelationMap({
         </svg>
       )}
       {selectedNode && (
-        <div className="absolute bottom-3 left-3 max-w-[var(--text-truncate-2xl)] rounded-md border border-white/10 bg-black/45 px-3 py-2 text-white backdrop-blur-md">
+        <div className="absolute bottom-3 left-3 max-w-[var(--text-truncate-2xl)] rounded-md border border-border bg-popover/90 px-3 py-2 text-foreground backdrop-blur-md">
           <div className="truncate text-xs font-semibold">
             {labelFor(selectedNode.name)}
           </div>
-          <div className="mt-1 text-mini text-white/55">
+          <div className="mt-1 text-mini text-muted-foreground">
             {typeLabelFor(selectedNode.entity_type)} ·{" "}
-            {degree.get(selectedNode.name) ?? 0} 条关系
+            {copy.relationCount(degree.get(selectedNode.name) ?? 0)}
           </div>
           {selectedNode.description && (
-            <div className="mt-1 line-clamp-2 text-mini leading-4 text-white/65">
+            <div className="mt-1 line-clamp-2 text-mini leading-4 text-muted-foreground">
               {selectedNode.description}
             </div>
           )}

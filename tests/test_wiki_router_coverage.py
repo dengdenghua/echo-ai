@@ -171,11 +171,24 @@ def test_flat_docs_walks_and_skips_readme(monkeypatch, tmp_path: Path) -> None:
     assert wr._flat_docs() == []
 
 
-def test_validate_user_root(tmp_path: Path) -> None:
+def test_validate_user_root(tmp_path: Path, monkeypatch) -> None:
     assert wr._validate_user_root(None) is None
     assert wr._validate_user_root("") is None
     assert wr._validate_user_root("relative/path") is None
     assert wr._validate_user_root(str(tmp_path / "nope")) is None
+    assert wr._validate_user_root(tmp_path.anchor) is None
+
+    fake_home = tmp_path / "home"
+    ssh_dir = fake_home / ".ssh"
+    ssh_dir.mkdir(parents=True)
+    monkeypatch.setattr(wr.Path, "home", lambda: fake_home)
+    assert wr._validate_user_root(str(ssh_dir)) is None
+
+    for sys_path in wr._system_root_paths():
+        if sys_path.is_dir():
+            assert wr._validate_user_root(str(sys_path)) is None
+            break
+
     p = tmp_path / "dir"
     p.mkdir()
     assert wr._validate_user_root(str(p)) == p.resolve()

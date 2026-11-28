@@ -110,3 +110,56 @@ def test_settings_roundtrip(tmp_path: Path) -> None:
     saved = wg.set_settings(root, autosync=True)
     assert saved.get("autosync") is True
     assert wg.get_settings(root).get("autosync") is True
+
+
+def test_watcher_manager_cancels_timer_on_stop_and_caps_count(tmp_path: Path, monkeypatch) -> None:
+    import sys
+    from types import ModuleType, SimpleNamespace
+
+    fake_events = ModuleType("watchdog.events")
+
+    class _BaseHandler:
+        pass
+
+    fake_events.FileSystemEventHandler = _BaseHandler  # type: ignore[attr-defined]
+    fake_watchdog = ModuleType("watchdog")
+    fake_watchdog.events = fake_events  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "watchdog", fake_watchdog)
+    monkeypatch.setitem(sys.modules, "watchdog.events", fake_events)
+
+    scheduled: list[tuple[object, str]] = []
+    unscheduled: list[object] = []
+
+    class _FakeObserver:
+        def schedule(self, handler, path: str, recursive: bool = True):
+            token = ("watch", len(scheduled))
+            scheduled.append((handler, path))
+            return token
+
+        def unschedule(self, watch) -> None:
+            unscheduled.append(watch)
+
+    mgr = wg._WatcherManager()
+    monkeypatch.setattr(mgr, "_observer", _FakeObserver())
+    monkeypatch.setattr(wg, "_MAX_WATCHERS", 2)
+
+    r1 = tmp_path / "w1"
+    r2 = tmp_path / "w2"
+    r3 = tmp_path / "w3"
+    for d in (r1, r2, r3):
+        d.mkdir()
+
+    assert mgr.start(r1) is True
+    handler = scheduled[0][0]
+    handler.on_any_event(SimpleNamespace(src_path=str(r1 / "app.py")))  # type: ignore[attr-defined]
+    assert handler.timer is not None  # type: ignore[attr-defined]
+    assert mgr.stop(r1) is True
+    assert handler.stopped is True  # type: ignore[attr-defined]
+    assert handler.timer is None  # type: ignore[attr-defined]
+    assert len(unscheduled) == 1
+
+    assert mgr.start(r1) is True
+    assert mgr.start(r2) is True
+    assert mgr.start(r3) is False
+    assert mgr.stop(r1) is True
+    assert mgr.stop(r2) is True

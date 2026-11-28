@@ -1,5 +1,6 @@
 // Build the existing standalone page into the source-checkout marketplace layout.
-import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rename, writeFile, rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build, loadConfigFromFile } from "vite";
@@ -7,6 +8,7 @@ import react from "@vitejs/plugin-react";
 
 const frontend = fileURLToPath(new URL("../", import.meta.url));
 const packages = {
+  securities: { route: "/workspace/securities" },
   projects: {
     name: "项目管理",
     description: "里程碑、风险与项目协作",
@@ -51,8 +53,8 @@ const packages = {
     module: "intelligence",
   },
   community: {
-    name: "发现社区",
-    description: "发现并复用社区工作流",
+    name: "广场",
+    description: "大家分享的玩法、技能与应用",
     route: "/workspace/community",
     module: "community",
   },
@@ -95,6 +97,33 @@ try {
     css: { postcss: frontend },
     build: { outDir: path.join(output, "dist"), emptyOutDir: true },
   });
+  if (packageId === "securities") {
+    // Match the publisher's sha256:path-null-content format. The desktop
+    // backend ships this build record separately from user-installed packages.
+    const hash = createHash("sha256");
+    const files = ["app.json"];
+    async function hashDirectory(relative) {
+      const entries = await readdir(path.join(output, relative), { withFileTypes: true });
+      entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+      for (const entry of entries.filter((item) => item.isFile())) {
+        const filename = path.posix.join(relative, entry.name);
+        files.push(filename);
+        hash.update(filename + "\0").update(await readFile(path.join(output, filename))).update("\0");
+      }
+      for (const entry of entries.filter((item) => item.isDirectory())) {
+        await hashDirectory(path.posix.join(relative, entry.name));
+      }
+    }
+    // The release payload contains the manifest and Vite's dist directory.
+    hash.update("app.json\0").update(await readFile(path.join(output, "app.json"))).update("\0");
+    await hashDirectory("dist");
+    const records = path.resolve(output, "../../workbench-release-records");
+    await mkdir(records, { recursive: true });
+    const record = path.join(records, packageId + ".json");
+    const staged = record + "." + process.pid + ".tmp";
+    await writeFile(staged, JSON.stringify({ id: packageId, version: manifest.version, digest: hash.digest("hex"), files }) + "\n");
+    await rename(staged, record);
+  }
   console.log(`Workbench package ready: ${output}`);
 } finally {
   if (path.dirname(temporary) !== frontend.replace(/[\\/]$/, "")) {

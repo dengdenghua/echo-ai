@@ -298,3 +298,31 @@ class TestWriteSkillsBackwardCompat:
         _, err = _ensure_sandbox(str(fake_home / ".ssh" / "id_rsa"), None)
         assert err is not None
         assert "sensitive" in err
+
+
+class TestWindowsNormalizationHardening:
+    @pytest.mark.skipif(sys.platform != "win32", reason="windows-only path normalization")
+    def test_extended_length_prefix_and_ntfs_ads_blocked(self, monkeypatch, tmp_path):
+        from runtime.safety.auth import check_file_write
+
+        win_ext = r"\\?\C:\Windows\win.ini"
+        assert not check_path(win_ext).allow
+
+        fake_home = tmp_path / "home"
+        (fake_home / ".ssh").mkdir(parents=True)
+        monkeypatch.setattr(
+            os.path,
+            "expanduser",
+            lambda p: str(fake_home) + p[1:] if str(p).startswith("~") else str(p),
+        )
+
+        ssh_ext = "\\\\?\\" + str(fake_home / ".ssh" / "config")
+        assert not check_path(ssh_ext).allow
+        assert not check_file_write(ssh_ext).allow
+
+        ws = tmp_path / "ws"
+        ws.mkdir()
+        assert not check_path(str(ws / ".env::$DATA"), sandbox_dir=ws).allow
+        assert not check_file_write(str(ws / ".env::$DATA")).allow
+        assert not check_file_write(str(ws / ".env.")).allow
+        assert not check_file_write(str(ws / ".env ")).allow

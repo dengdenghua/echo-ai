@@ -42,8 +42,10 @@ export const enUS: Translations = {
     notAvailableInDemoMode: "Not available in demo mode",
     loading: "Loading...",
     error: "Error",
+    skipToMainContent: "Skip to main content",
     copy: "Copy",
     copied: "Copied",
+    tableContents: "Table contents",
     version: "Version",
     lastUpdated: "Last updated",
     code: "Code",
@@ -115,7 +117,7 @@ export const enUS: Translations = {
 
   // Input Box
   inputBox: {
-    placeholder: "How can I assist you today?",
+    placeholder: "Describe what you need — @ to cite a file, / for skills",
     mode: "Mode",
     flashMode: "Chat",
     flashModeDescription: "Fast response",
@@ -1160,8 +1162,7 @@ export const enUS: Translations = {
         "Legacy role chats no longer execute directly. A new task is open; reattach the files before sending.",
       placeholderCode:
         "Describe the project task to modify, debug, or verify...",
-      placeholderNew:
-        "Describe the task to implement, generate, debug, or verify...",
+      placeholderNew: "Describe what you need — @ to cite a file, / for skills",
       placeholderEcho:
         "Just say it: check progress, delegate a task, summarize subscriptions...",
     },
@@ -1963,6 +1964,9 @@ export const enUS: Translations = {
     humanSave: "Save page",
     humanCancel: "Discard changes",
     humanSaved: "Page changes saved",
+    humanSaving: "Saving…",
+    humanSaveUnconfirmed:
+      "Save is unconfirmed. Your edits are retained; check the file before retrying.",
     humanUndo: "Undo last save",
     humanRestored: "Restored the version from before the save",
     humanConflict: "The Agent updated this page; your changes are not saved",
@@ -2039,8 +2043,9 @@ export const enUS: Translations = {
     navIntelligence: "Automation",
     navAssistant: "Assistant",
     navPaperTrading: "Paper Trading",
+    navSecurities: "Securities Workbench",
     navPaperTradingDesc: "Platform margin trading · paper trade plugin",
-    navCommunity: "Discover",
+    navCommunity: "Square",
     navMcp: "MCP",
     navEvolution: "Evolution",
     navMail: "Mail",
@@ -2048,7 +2053,7 @@ export const enUS: Translations = {
     navDesign: "Design Canvas",
     navNarrative: "Narrative Studio",
     navPlugins: "Plugins",
-    navHR: "Agents",
+    navHR: "HUB",
     navDesktopOrganizer: "Desktop Organizer",
     navArchitecture: "Architecture",
     groupTools: "Tools",
@@ -2138,7 +2143,7 @@ export const enUS: Translations = {
     modulePinned: "Always on",
     moduleGroupWorkspace: "Workspace",
     moduleGroupKnowledge: "Knowledge & storage",
-    moduleGroupCommunity: "Community",
+    moduleGroupCommunity: "Square",
     moduleGroupGrowth: "Growth",
     sectionTaskHistory: "Task history",
     noTaskHistory: "No historical tasks",
@@ -3821,7 +3826,7 @@ export const enUS: Translations = {
       gepaDryRunBadge: "dry-run",
       gepaAutoApplyBadge: "auto-apply",
       gepaDryRunHint:
-        "💡 GEPA is in dry-run. Set ECHO_GEPA_AUTO_APPLY=1 to actually update recipe weights.",
+        "GEPA is in dry-run. Set ECHO_GEPA_AUTO_APPLY=1 to actually update recipe weights.",
       notGenerated: "Not generated",
       camouflageTitle: "Camouflage Evolution (LLM-driven)",
       camouflageDescription:
@@ -4240,13 +4245,7 @@ export const enUS: Translations = {
       deleteFailed: "Failed to delete model",
       systemDefault: "System Default",
       setAsDefault: "Set as Default",
-      noOfficialModels: "No official models found",
-      gatewayHosted: "Hosted by the official model gateway",
       accountNotLinked: "Account not linked",
-      gatewayNotEnabled: "Official model gateway not enabled",
-      officialModels: "Official Models",
-      officialModelsHint:
-        "Official models are hosted by the system, no API key required",
       modelCount: (count: number) =>
         `${count} ${count === 1 ? "model" : "models"}`,
       modelList: {
@@ -4310,20 +4309,6 @@ export const enUS: Translations = {
         tencent: "Tencent Cloud · Hunyuan",
         volcengine: "Volcano Engine · Doubao (Ark)",
       },
-    },
-    echoMix: {
-      title: "Echo Mix · multi-model collaboration",
-      description:
-        "Pick 2+ models as proposers (each drafts independently, no tools), then pick one aggregator to merge their answers. Selecting “Echo Mix” in chat routes through this config; if the proposer pool is empty, the default model × count is used instead.",
-      proposersLabel: "Proposers (models that draft)",
-      noCandidates: "No models available",
-      aggregatorLabel: "Aggregator",
-      aggregatorDefault: "Default",
-      nLabel: "Count when pool is empty",
-      saveButton: "Save",
-      saveSuccess: "Echo Mix configuration saved",
-      saveFailed: (status: number) => `Save failed (${status})`,
-      saveFailedFallback: "Save failed",
     },
     dialog: {
       dragToResize: "Drag to resize",
@@ -5161,7 +5146,7 @@ Strategy:
       searchOrUrl: "Search or enter URL",
       siteInfo: "Site Info",
       siteInfoDesc:
-        "Login state, cookies, and local data are retained in the ECHO AI browser and shared across tabs.",
+        "Login state, cookies, and local data are retained in the AI browser and shared across tabs.",
       clearData: "Clear Data",
       openExternally: "Open Externally",
       confirmClearSiteData:
@@ -6981,25 +6966,12 @@ Strategy:
   // Model Picker
   modelPicker: {
     selectModel: "Select Model",
-    tabOfficial: "Official",
     tabCustom: "Custom",
     addModel: "Add Model",
     noCustomModels: "No custom models",
-    openCodeZenEmpty: "OpenCode Zen is not connected. Without a choice, OpenCode uses a free Zen model; connect it to pick more models here.",
+    openCodeZenEmpty: "OpenCode Zen is not connected. Connect it in Settings first (free, needs an API key) to pick its models here.",
     openCodeGoEmpty: "No OpenCode Go plan is connected. Connect one and its models are listed here.",
-    officialEmpty: "No official models are available.",
     connectOpenCode: "Connect OpenCode",
-    officialDisabled:
-      "Official models disabled. Enable the official model service in config.",
-    loginRequired: "Login required",
-    enabling: "Enabling...",
-    clickToEnable: "Disabled · Click to enable",
-    recommended: "Recommended",
-    bindAccountFirst: "Please log in first",
-    bindAccountDesc: "Log in with your phone number to enable official models.",
-    modelEnabled: (name: string) => `${name} enabled`,
-    enableFailed: "Enable failed",
-    enableFailedWithMessage: (msg: string) => `Enable failed: ${msg}`,
     autoModelLabel: "Auto",
     autoModelDescription: "Let the system pick the best model per task",
     autoModelBadge: "Smart",
@@ -7020,6 +6992,9 @@ Strategy:
     privacyUnavailable:
       "Privacy settings could not be read. Retry before making changes.",
     creditsBalance: "Credits Balance",
+    autoLoginTitle: "Sign in automatically at launch",
+    autoLoginDescription:
+      "Open straight into the app with the local account instead of clicking through every time.",
     octAccount: "Official Account",
     available: "Available",
     refreshing: "Refreshing",
@@ -7029,7 +7004,7 @@ Strategy:
     expiredOrFrozen: "Expired / Frozen",
     expired: "Expired",
     creditsDescription:
-      "Credits are managed by the system. Using official models in the chat will deduct credits based on the multiplier.",
+      "Credits are managed by the system.",
     creditsRefreshed: "Credits refreshed",
     refreshFailed: "Refresh failed",
     primaryAccount: "Primary",
@@ -7878,7 +7853,7 @@ Strategy:
     noConcurrentTasksHint:
       "After starting a task that needs parallel collaboration, sub-agent skill calls will appear here in real time.",
     nestedSseNote:
-      "Note: nested sub_tool_start events live inside the chat SSE (within a single turn). What's shown here is the global journal Step event stream.",
+      "Note: detailed nested tool calls appear inside each conversation stream; this view shows the global step timeline.",
     journalEventStream: "Journal event stream",
     // Tab names
     tabRuns: "Runs",
@@ -7952,12 +7927,21 @@ Strategy:
     runReviewMetricTraj: (count) => `${count} traj`,
     runReviewMetricRecipes: (count) => `${count} recipes`,
     // Regeneration panel
+    refresh: "Refresh",
     loading: "Loading…",
     errorPrefix: "Error:",
     crossTenantAdminRequired:
       "Cross-tenant administrator permission is required.",
     trajectoryTotal: "Total trajectories",
     failureCount: "Failure count",
+    strategyLabels: {
+      intel_scan: "Intel scan",
+      react_loop: "Reasoning loop",
+      native_tool_loop: "Native tool loop",
+      swarm: "Swarm collab",
+      computer_use: "Desktop control",
+      default: "Default",
+    },
     regenProducers: {
       skillForge: "SkillForge",
       skillForgeHint: "Reusable skills extracted from successful trajectories",
@@ -7976,7 +7960,7 @@ Strategy:
     latestCompose: "Latest compose",
     noComposeRecords: "No compose records yet",
     noComposeRecordsHint:
-      "Data will appear after planner calls ContextComposer.compose().",
+      "Budget partition usage appears here after running a conversation or task.",
     total: "Total",
     historyPrefix: "History · Last",
     hemolymphTable: {
@@ -8396,9 +8380,9 @@ Strategy:
 
   // Login page
   loginPage: {
-    appSubtitle: "Log in to use agents + official models",
+    appSubtitle: "Log in to use agents",
     checkingProviders: "Checking login methods…",
-    noProvidersTitle: "⚠️ No login methods enabled on the server",
+    noProvidersTitle: "No login methods enabled on the server",
     noProvidersHint: "Enable account login or local auth",
     tabPhone: "📱 Phone",
     tabLocal: "💻 Local",
@@ -8420,7 +8404,7 @@ Strategy:
     loginButton: "Log in",
     spinnerWait: "Please wait",
     localBanner:
-      "⚠️ No password · enter a username to log in · local/intranet only",
+      "No password · enter a username to log in · local/intranet only",
     usernameLabel: "Username",
     displayNameLabel: "Display name (optional)",
     loggingIn: "Logging in…",
@@ -8483,7 +8467,7 @@ Strategy:
         "No registration or login required",
         "Use custom model configurations",
         "Data stored only in local browser",
-        "No credits system or official models",
+        "No credits system",
       ],
     },
     errors: {
@@ -9429,7 +9413,6 @@ Strategy:
     header: {
       workspaceTooltip: "Open Workspace",
       brand: "ECHO AI",
-      accountModels: "Official Models",
       desktopAssistant: "Desktop Assistant",
       desktopCount: (count) => `Desktop ${count || "--"}`,
       market: "Market",

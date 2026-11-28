@@ -15,6 +15,7 @@ make test        # 或 python -m pytest tests/ -q
 ## 提交前硬性要求
 
 - [ ] `python -m pytest tests/` 全绿
+- [ ] `make lint` 全绿 —— 等价于 CI 的 `Lint + Test` job，一次跑完 27 道闸门（清单见 `tools/lint/run_ci_gates.py`；只跑机械闸门用 `make lint-fast`）
 - [ ] `python -m tools.lint.invariant_check runtime/ tests/` 0 issue
 - [ ] 新增/修改的逻辑必须带**测试**（unit 或 integration）
 - [ ] 不引入新强依赖（默认只有 `pydantic`；其他必须走 `[project.optional-dependencies]` 软依赖）
@@ -39,6 +40,10 @@ make test        # 或 python -m pytest tests/ -q
    - 怎么做（方案选择 · 拒绝的 alternative）
    - 怎么测（新增测试数 / 手测场景）
 4. 模块归属规则见 [docs/forklist.md](docs/forklist.md) — 任何从既有代码库引入的模块都需要在文件头注明 `# Provenance: <original repo>, <original path>`，并同步更新该清单
+
+`main` 受分支保护（2026-10-17 起）：只能经 PR 合并，管理员也一样；不要求人工审批，但这些 CI 检查必须全部通过：
+`Lint + Test (Python 3.11.9)`、`Lint + Test (Python 3.12.11)`、`pytest full suite (shard 1/4…4/4)`、`Coverage gate (combined shards)`、`Frontend lint + build`、`Security scan`、`Secret scan (gitleaks)`、`OpenAPI schema + TS types contract gate`。
+改这些 CI job 的名字时，同步更新仓库的分支保护设置，否则 PR 会一直等一个不存在的检查。
 
 ## 架构约束（hard constraints）
 

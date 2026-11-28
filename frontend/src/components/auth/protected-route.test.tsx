@@ -11,17 +11,37 @@ let authState = {
   authStatus: null as { enabled: boolean } | null,
   isAuthenticated: false,
 };
+const desktop = vi.hoisted(() => ({ packaged: false }));
+vi.mock("@/core/backend/desktop-shell", () => ({
+  isPackagedShell: () => desktop.packaged,
+}));
 
 vi.mock("@/providers/AuthProvider", () => ({
   useAuth: () => authState,
 }));
 
 beforeEach(() => {
+  desktop.packaged = false;
   authState = {
     isLoading: true,
     authStatus: null,
     isAuthenticated: false,
   };
+});
+
+it("shows the sign-in surface during desktop startup while keeping protected content unmounted", async () => {
+  desktop.packaged = true;
+  renderWithProviders(
+    <Routes>
+      <Route element={<ProtectedRoute />}>
+        <Route path="/" element={<div>private conversation</div>} />
+      </Route>
+      <Route path="/login" element={<div>登录界面</div>} />
+    </Routes>,
+  );
+  expect(await screen.findByText("登录界面")).toBeVisible();
+  expect(screen.queryByText("private conversation")).toBeNull();
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
 
 function CurrentLocation() {

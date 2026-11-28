@@ -46,6 +46,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useVisibilityPolling } from "@/hooks/use-visibility-polling";
 import { cn } from "@/lib/utils";
 
 import { reflexFetch } from "./api";
@@ -151,11 +152,7 @@ export function VariantPerformancePanel() {
     }
   }, []);
 
-  useEffect(() => {
-    void reload();
-    const tid = window.setInterval(() => void reload(), 10000);
-    return () => window.clearInterval(tid);
-  }, [reload]);
+  useVisibilityPolling(reload, { intervalMs: 10000 });
 
   const toggleAuto = useCallback(async () => {
     setAutoBusy(true);

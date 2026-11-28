@@ -1,7 +1,7 @@
 # Desktop build bridge (legacy shell retired)
 
 `frontend/electron/` is the only supported Electron shell. The former
-`extras/desktop/electron/` implementation remains only as archived source; no
+`extras/desktop/electron/` implementation has been removed; no
 package script or CI workflow publishes it.
 
 ## Two installers

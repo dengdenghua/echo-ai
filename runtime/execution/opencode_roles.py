@@ -13,6 +13,7 @@ import threading
 from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
@@ -73,6 +74,56 @@ async def _hold_state(key: str, interrupted: Callable[[], bool]) -> AsyncIterato
             entry.references -= 1
             if entry.references == 0:
                 del _states[key]
+
+
+@dataclass(frozen=True)
+class SharedModelTurn:
+    """An Echo-routed model's turn: what its Responses proxy serves now."""
+
+    router: Any
+    scope: Any  # CodexResponsesScope
+    trusted_session: Session
+
+    def proxy(self) -> Any:
+        from runtime.execution.codex_backend.turn_bound_proxy import TurnBoundResponsesProxy
+
+        return TurnBoundResponsesProxy(
+            self.router, scope=self.scope, trusted_session=self.trusted_session
+        )
+
+
+def _shared_model_turn(
+    stack: Any, task: Any, model: str, session: Session
+) -> SharedModelTurn | None:
+    if backend.native_model(model)[0] != "echo-shared":
+        return None
+    from runtime.execution.codex_backend.responses_proxy import CodexResponsesScope
+    from runtime.execution.model_services import SharedExecutionRouter, native_model_services
+
+    router, _ = native_model_services(stack)
+    selected = backend.native_model(model)[1]
+    if not SharedExecutionRouter(router).has(selected):
+        raise backend.OpenCodeError("所选共享模型尚未就绪，请检查模型连接。")
+    scope = CodexResponsesScope(
+        tenant_id=task.tenant_id or "local",
+        principal_id=task.actor_id or "local",
+        thread_id=task.thread_id,
+        turn_id=task.task_id,
+        model=selected,
+    )
+    return SharedModelTurn(router, scope, session)
+
+
+def prewarm_shared_turn(stack: Any, scope: TenantScope | None, model: str) -> Any:
+    """The proxy owner for warming an Echo-routed model before any turn."""
+
+    placeholder = SimpleNamespace(
+        tenant_id=scope.tenant_id if scope else None,
+        actor_id=scope.actor_id if scope else None,
+        thread_id="prewarm",
+        task_id="prewarm",
+    )
+    return _shared_model_turn(stack, placeholder, model, None)
 
 
 async def stream_role(
@@ -150,7 +201,7 @@ async def stream_role(
         auto_approve = bool(
             task.server_auto_approve
             and task.permissions.approval_policy == "never"
-            and task.permissions.permission_mode == "bypassPermissions"
+            and task.permissions.permission_mode in {"bypassPermissions", "autoSandbox"}
         )
         provider = task.approval_provider
         if (
@@ -190,6 +241,8 @@ async def stream_role(
         system += (
             "\necho_ 开头的工具来自当前角色的授权目录。文件、终端、浏览器和桌面操作"
             "只能通过实际公布的工具完成。宿主权限、拒绝和审批结论具有最终效力。"
+            "技能文档中的工具简称需对应本轮实际公布的 echo_ 工具名，不能直接调用未公布的简称。"
+            "加载技能说明不代表执行了操作；有原生浏览器或桌面工具时优先使用，不要改走未安装的 CLI。"
             "调研时使用网页工具并附真实来源；无法验证的内容须标明。直接完成需求，不要只给计划。"
         )
         if "call_agent" in broker.catalog.names:
@@ -218,37 +271,7 @@ async def stream_role(
                 connection = (
                     await lifetime.enter_async_context(host_tools.serve()) if host_tools else None
                 )
-                shared_provider = None
                 key = backend.model_key(scope, model)
-                if backend.native_model(model)[0] == "echo-shared":
-                    from runtime.execution.codex_backend.responses_proxy import (
-                        CodexResponsesScope,
-                        ScopedResponsesProxy,
-                    )
-                    from runtime.execution.model_services import (
-                        SharedExecutionRouter,
-                        native_model_services,
-                    )
-
-                    router, _ = native_model_services(stack)
-                    selected = backend.native_model(model)[1]
-                    if not SharedExecutionRouter(router).has(selected):
-                        raise backend.OpenCodeError("所选共享模型尚未就绪，请检查模型连接。")
-                    proxy = ScopedResponsesProxy(
-                        router,
-                        scope=CodexResponsesScope(
-                            tenant_id=task.tenant_id or "local",
-                            principal_id=task.actor_id or "local",
-                            thread_id=task.thread_id,
-                            turn_id=task.task_id,
-                            model=selected,
-                        ),
-                        trusted_session=session,
-                    )
-                    lifetime.push_async_callback(proxy.close)
-                    profile = await proxy.start()
-                    key = profile.scoped_bearer_token
-                    shared_provider = {"base_url": profile.base_url}
                 # Both modes must see the same native session database. MCP
                 # changes process lifetime, not conversation storage identity.
                 # Session coordinates remain isolated by Echo thread.
@@ -260,7 +283,7 @@ async def stream_role(
                         key,
                         model,
                         host_mcp=connection,
-                        **({"shared_provider": shared_provider} if shared_provider else {}),
+                        shared_turn=_shared_model_turn(stack, task, model, session),
                     )
                 )
                 if connection is not None:
@@ -310,7 +333,18 @@ def run_role_sync(
     if on_event is None:
         from runtime.execution.subagents.opencode_progress import progress_emitter
 
-        on_event = progress_emitter(agent.agent_id, context)
+        base_emit = progress_emitter(agent.agent_id, context)
+        extra_emit = context.get("on_member_event")
+        if callable(extra_emit):
+
+            def _combined_event(event: dict[str, Any]) -> None:
+                base_emit(event)
+                with contextlib.suppress(Exception):
+                    extra_emit(event)
+
+            on_event = _combined_event
+        else:
+            on_event = base_emit
     try:
         asyncio.get_running_loop()
     except RuntimeError:  # intentional: No running loop is the required synchronous dispatch state.

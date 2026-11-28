@@ -42,8 +42,10 @@ export const jaJP: Translations = {
     notAvailableInDemoMode: "デモモードでは利用できません",
     loading: "読み込み中...",
     error: "エラー",
+    skipToMainContent: "メインコンテンツへスキップ",
     copy: "コピー",
     copied: "コピーしました",
+    tableContents: "表の内容",
     version: "バージョン",
     lastUpdated: "最終更新",
     code: "コード",
@@ -115,7 +117,7 @@ export const jaJP: Translations = {
 
   // Input Box
   inputBox: {
-    placeholder: "今日はどのようなご用件ですか？",
+    placeholder: "やりたいことを入力 — @ でファイル参照、/ でスキル",
     mode: "モード",
     flashMode: "チャット",
     flashModeDescription: "高速応答",
@@ -1142,7 +1144,7 @@ export const jaJP: Translations = {
       legacyOnDemandAttachments:
         "旧役割の会話では直接実行しません。新しいタスクで添付ファイルを追加し直して送信してください。",
       placeholderCode: "修正、デバッグ、検証するプロジェクトタスクを記述...",
-      placeholderNew: "実装、生成、デバッグ、検証するタスクを記述...",
+      placeholderNew: "やりたいことを入力 — @ でファイル参照、/ でスキル",
       placeholderEcho: "そのまま話す：進捗確認、タスク委任、購読の要約...",
     },
     recorder: {
@@ -1939,6 +1941,9 @@ export const jaJP: Translations = {
     humanSave: "ページを保存",
     humanCancel: "変更を破棄",
     humanSaved: "ページの変更を保存しました",
+    humanSaving: "保存中…",
+    humanSaveUnconfirmed:
+      "保存を確認できませんでした。編集内容は保持されています。ファイルを確認して再試行してください。",
     humanUndo: "前回の保存を元に戻す",
     humanRestored: "保存前のバージョンに復元しました",
     humanConflict: "Agent がページを更新しました。変更は未保存です",
@@ -2015,9 +2020,10 @@ export const jaJP: Translations = {
     navIntelligence: "自動化",
     navAssistant: "アシスタント",
     navPaperTrading: "株式シミュレーション",
+    navSecurities: "証券ワークスペース",
     navPaperTradingDesc:
       "プラットフォーム配資盤 · 模擬取引(ページ付きプラグイン)",
-    navCommunity: "コミュニティ",
+    navCommunity: "広場",
     navMcp: "MCP",
     navEvolution: "自己進化",
     navMail: "メール",
@@ -2025,7 +2031,7 @@ export const jaJP: Translations = {
     navDesign: "デザインキャンバス",
     navNarrative: "物語工房",
     navPlugins: "プラグイン",
-    navHR: "人材",
+    navHR: "HUB",
     navDesktopOrganizer: "デスクトップ整理",
     navArchitecture: "アーキテクチャ",
     groupTools: "ツール",
@@ -2117,7 +2123,7 @@ export const jaJP: Translations = {
     modulePinned: "常時表示",
     moduleGroupWorkspace: "ワークスペース",
     moduleGroupKnowledge: "ナレッジとストレージ",
-    moduleGroupCommunity: "コミュニティ",
+    moduleGroupCommunity: "広場",
     moduleGroupGrowth: "グロース",
     sectionTaskHistory: "タスク履歴",
     noTaskHistory: "過去のタスクはありません",
@@ -3800,7 +3806,7 @@ export const jaJP: Translations = {
       gepaDryRunBadge: "プレビュー",
       gepaAutoApplyBadge: "自動適用",
       gepaDryRunHint:
-        "💡 GEPA は dry-run 中です。ECHO_GEPA_AUTO_APPLY=1 を設定すると、実際に recipe weights が更新されます。",
+        "GEPA は dry-run 中です。ECHO_GEPA_AUTO_APPLY=1 を設定すると、実際に recipe weights が更新されます。",
       notGenerated: "未生成",
       camouflageTitle: "プロンプト進化（モデル駆動）",
       camouflageDescription:
@@ -4219,13 +4225,7 @@ export const jaJP: Translations = {
       deleteFailed: "モデルの削除に失敗しました",
       systemDefault: "システムデフォルト",
       setAsDefault: "デフォルトに設定",
-      noOfficialModels: "公式モデルが見つかりません",
-      gatewayHosted: "公式モデルゲートウェイでホストされています",
       accountNotLinked: "アカウント未連携",
-      gatewayNotEnabled: "公式モデルゲートウェイが有効になっていません",
-      officialModels: "公式モデル",
-      officialModelsHint:
-        "公式モデルはシステム側でホスティングされており、APIキーの設定は不要です",
       modelCount: (count: number) => `${count} 個のモデル`,
       modelList: {
         label: "モデル一覧",
@@ -4287,20 +4287,6 @@ export const jaJP: Translations = {
         tencent: "テンセントクラウド · 混元 (Hunyuan)",
         volcengine: "Volcengine · Doubao (Ark)",
       },
-    },
-    echoMix: {
-      title: "Echo Mix · マルチモデル協調",
-      description:
-        "2 つ以上のモデルを proposer(独立して下書き、ツールなし)として選び、aggregator を 1 つ選んで回答を統合します。チャットで「Echo Mix」を選択するとこの設定が使われ、proposer プールが空の場合はデフォルトモデル × 数量が使われます。",
-      proposersLabel: "Proposers(下書きに参加するモデル)",
-      noCandidates: "選択可能なモデルがありません",
-      aggregatorLabel: "アグリゲーター",
-      aggregatorDefault: "デフォルト",
-      nLabel: "プールなしの時の数",
-      saveButton: "保存",
-      saveSuccess: "Echo Mix 設定を保存しました",
-      saveFailed: (status: number) => `保存に失敗しました (${status})`,
-      saveFailedFallback: "保存に失敗しました",
     },
     dialog: {
       dragToResize: "ドラッグしてサイズ変更",
@@ -5140,7 +5126,7 @@ export const jaJP: Translations = {
       searchOrUrl: "検索または URL を入力",
       siteInfo: "サイト情報",
       siteInfoDesc:
-        "ログイン状態、Cookie、ローカルデータは ECHO AI ブラウザーに保持され、タブ間で共有されます。",
+        "ログイン状態、Cookie、ローカルデータは AI ブラウザーに保持され、タブ間で共有されます。",
       clearData: "データをクリア",
       openExternally: "外部で開く",
       confirmClearSiteData:
@@ -6944,27 +6930,13 @@ export const jaJP: Translations = {
   // Model Picker
   modelPicker: {
     selectModel: "モデルを選択",
-    tabOfficial: "Official",
     tabCustom: "Custom",
     addModel: "モデルを追加",
     noCustomModels: "カスタムモデルなし",
-    openCodeZenEmpty: "OpenCode Zen は未接続です。モデル未選択のときは Zen の無料モデルを使います。接続するとここでほかのモデルを選べます。",
+    openCodeZenEmpty: "OpenCode Zen は未接続です。先に設定で OpenCode Zen を接続すると（無料、API キーが必要）、ここでモデルを選べます。",
     openCodeGoEmpty: "OpenCode Go プランは未接続です。接続すると、プランのモデルがここに表示されます。",
-    officialEmpty: "利用できる公式モデルがありません。",
     connectOpenCode: "OpenCode を接続",
-    officialDisabled:
-      "公式モデルが無効です。設定で公式モデルサービスを有効にしてください。",
-    loginRequired: "ログインが必要です",
-    enabling: "Enabling...",
-    clickToEnable: "無効 · クリックして有効化",
-    recommended: "Recommended",
-    bindAccountFirst: "先にログインしてください",
-    bindAccountDesc:
-      "ログインページで電話番号ログイン後、公式モデルを一键有効化できます。",
-    modelEnabled: (name: string) => `${name} が有効になりました`,
-    enableFailed: "有効化に失敗しました",
-    enableFailedWithMessage: (msg: string) => `有効化失敗：${msg}`,
-    autoModelLabel: "Auto",
+    autoModelLabel: "自動",
     autoModelDescription:
       "タスクタイプに応じてシステムが最適なモデルを自動選択",
     autoModelBadge: "Smart",
@@ -6985,6 +6957,9 @@ export const jaJP: Translations = {
     privacyUnavailable:
       "プライバシー設定を読み取れませんでした。再試行してから変更してください。",
     creditsBalance: "クレジット残高",
+    autoLoginTitle: "起動時にローカルアカウントで自動ログイン",
+    autoLoginDescription:
+      "毎回クリックせず、起動後すぐにローカルアカウントで入ります。",
     octAccount: "公式アカウント",
     available: "利用可能",
     refreshing: "更新中",
@@ -6994,7 +6969,7 @@ export const jaJP: Translations = {
     expiredOrFrozen: "期限切れ / 凍結",
     expired: "期限切れ",
     creditsDescription:
-      "クレジットはシステムによって管理されます。チャットで公式モデルを使用すると、倍率に基づいてクレジットが差し引かれます。",
+      "クレジットはシステムによって管理されます。",
     creditsRefreshed: "クレジットを更新しました",
     refreshFailed: "更新に失敗しました",
     primaryAccount: "プライマリ",
@@ -7845,7 +7820,7 @@ export const jaJP: Translations = {
     noConcurrentTasksHint:
       "並列コラボを必要とするタスクを開始すると、サブ Agent のスキル呼び出しがここにリアルタイム表示されます。",
     nestedSseNote:
-      "注: ネストされた sub_tool_start イベントはチャット SSE 内（単一ターン内）に存在します。ここに表示されるのはグローバルジャーナルの Step イベントストリームです。",
+      "注: ネストされたツール呼び出しの詳細は会話ストリーム内に表示されます。ここには全体のステップ履歴を表示します。",
     journalEventStream: "ジャーナルイベントストリーム",
     // Tab names
     tabRuns: "実行",
@@ -7919,11 +7894,20 @@ export const jaJP: Translations = {
     runReviewMetricTraj: (count) => `${count} 軌跡`,
     runReviewMetricRecipes: (count) => `${count} レシピ`,
     // Regeneration panel
+    refresh: "更新",
     loading: "読み込み中…",
     errorPrefix: "エラー:",
     crossTenantAdminRequired: "テナント横断の管理者権限が必要です。",
     trajectoryTotal: "軌跡総数",
     failureCount: "失敗数",
+    strategyLabels: {
+      intel_scan: "情報スキャン",
+      react_loop: "推論ループ",
+      native_tool_loop: "標準ツールループ",
+      swarm: "マルチ Agent 協調",
+      computer_use: "デスクトップ操作",
+      default: "標準",
+    },
     regenProducers: {
       skillForge: "SkillForge",
       skillForgeHint: "成功軌跡から抽出した再利用可能スキル",
@@ -7943,7 +7927,7 @@ export const jaJP: Translations = {
     latestCompose: "直近のコンテキスト構成",
     noComposeRecords: "まだコンテキスト構成記録がありません",
     noComposeRecordsHint:
-      "planner が ContextComposer.compose() を呼ぶとデータが表示されます。",
+      "会話やタスクを実行すると、各予算区分の使用状況がここに表示されます。",
     total: "合計",
     historyPrefix: "履歴 · 直近",
     hemolymphTable: {
@@ -8364,9 +8348,9 @@ export const jaJP: Translations = {
 
   // Login page
   loginPage: {
-    appSubtitle: "ログインしてエージェント + 公式モデルを利用",
+    appSubtitle: "ログインしてエージェントを利用",
     checkingProviders: "ログイン方法を確認中…",
-    noProvidersTitle: "⚠️ サーバーで有効なログイン方法がありません",
+    noProvidersTitle: "サーバーで有効なログイン方法がありません",
     noProvidersHint: "アカウントログインまたはローカル認証を有効にしてください",
     tabPhone: "📱 電話番号",
     tabLocal: "💻 ローカル",
@@ -8389,7 +8373,7 @@ export const jaJP: Translations = {
     loginButton: "ログイン",
     spinnerWait: "しばらくお待ちください",
     localBanner:
-      "⚠️ パスワードなし · ユーザー名を入力するだけでログイン · 本機/イントラネット専用",
+      "パスワードなし · ユーザー名を入力するだけでログイン · 本機/イントラネット専用",
     usernameLabel: "ユーザー名",
     displayNameLabel: "表示名（任意）",
     loggingIn: "ログイン中…",
@@ -8453,7 +8437,7 @@ export const jaJP: Translations = {
         "登録・ログインは不要です",
         "カスタムモデル設定を利用できます",
         "データはローカルブラウザにのみ保存されます",
-        "クレジット体系や公式モデルは表示されません",
+        "クレジット体系は表示されません",
       ],
     },
     errors: {
@@ -9388,7 +9372,6 @@ export const jaJP: Translations = {
     header: {
       workspaceTooltip: "ワークスペースを開く",
       brand: "ECHO AI",
-      accountModels: "公式モデル",
       desktopAssistant: "デスクトップアシスタント",
       desktopCount: (count) => `デスクトップ ${count || "--"}`,
       market: "マーケット",

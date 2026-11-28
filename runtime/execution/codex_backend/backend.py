@@ -24,9 +24,25 @@ from runtime.safety.sandboxing.sandbox import (
     SandboxViolation,
     SeatbeltBackend,
 )
+from runtime.safety.sandboxing.windows_mxc import WindowsMXCBackend
 
+from . import catalog_state, chat_warm, warm_pool
+from ._app_server_protocol import (
+    _entity_id,
+    _environment_sandbox_refused,
+    _launch_is_wrapped,
+    _notification_matches,
+    _permission_profile,
+    _principal_scoped_tenant,
+    _thread_extra_params,
+    _thread_not_found,
+    _turn_extra_params,
+    _unsupported_api,
+    _validate_codex_request_basics,
+)
 from .approvals import CodexApprovalBroker
 from .client import CodexAppServerClient
+from .models_cache import seed_models_cache, share_models_cache
 from .security import (
     CodexSandboxMode,
     CodexSecurityError,
@@ -47,8 +63,6 @@ from .types import (
 )
 
 _SERVER_AUTHORITY = "server"
-_METHOD_NOT_FOUND = -32601
-_INVALID_REQUEST = -32600
 _NESTED_SEATBELT_BYPASS = "none_due_to_nested_incompatibility"
 
 _logger = logging.getLogger(__name__)
@@ -83,6 +97,8 @@ class CodexExecutionRequest:
     source_codex_home: Path | None = None
     model: str | None = None
     effort: str | None = None
+    auto_compact_token_limit: int | None = None
+    model_context_window: int | None = None
     sandbox_mode: CodexSandboxMode = "workspace-write"
     approval_policy: Literal["on-request", "never"] = "on-request"
     approval_reviewer: Literal["user", "auto_review"] = "user"
@@ -100,46 +116,17 @@ class CodexExecutionRequest:
     host_tools_only: bool = False
 
     def __post_init__(self) -> None:
-        if type(self.tool_free) is not bool:
-            raise ValueError("tool_free must be a boolean")
-        if type(self.host_tools_only) is not bool:
-            raise ValueError("host_tools_only must be a boolean")
-        if self.tool_free and (
-            self.dynamic_tools
-            or self.dynamic_tool_handler is not None
-            or self.selected_app_ids
-            or self.app_mentions
+        _validate_codex_request_basics(self)
+        if self.auto_compact_token_limit is not None and (
+            type(self.auto_compact_token_limit) is not int
+            or not 32000 <= self.auto_compact_token_limit <= 1000000
         ):
-            raise ValueError("tool-free Codex requests cannot expose tools or apps")
-        for field_name in (
-            "outer_thread_id",
-            "outer_turn_id",
-            "realm_id",
-            "tenant_id",
-            "principal_id",
+            raise ValueError("auto_compact_token_limit must be between 32000 and 1000000")
+        if self.model_context_window is not None and (
+            type(self.model_context_window) is not int
+            or not 8192 <= self.model_context_window <= 2000000
         ):
-            value = getattr(self, field_name)
-            if not isinstance(value, str) or not value.strip():
-                raise ValueError(f"{field_name} must be a non-empty string")
-        if not isinstance(self.prompt, str) or not self.prompt.strip():
-            raise ValueError("prompt must be a non-empty string")
-        if self.fresh_thread_prompt is not None and (
-            not isinstance(self.fresh_thread_prompt, str) or not self.fresh_thread_prompt.strip()
-        ):
-            raise ValueError("fresh_thread_prompt must be a non-empty string when supplied")
-        if not isinstance(self.command, tuple) or not self.command:
-            raise ValueError("command must be an explicit non-empty tuple")
-        if any(not isinstance(part, str) or not part or "\x00" in part for part in self.command):
-            raise ValueError("command entries must be non-empty, NUL-free strings")
-        workspace = Path(self.workspace).expanduser()
-        if not workspace.is_absolute():
-            raise ValueError("workspace must be absolute")
-        object.__setattr__(self, "workspace", workspace)
-        if self.source_codex_home is not None:
-            source_home = Path(self.source_codex_home).expanduser()
-            if not source_home.is_absolute():
-                raise ValueError("source_codex_home must be absolute")
-            object.__setattr__(self, "source_codex_home", source_home)
+            raise ValueError("model_context_window must be between 8192 and 2000000")
         for field_name in ("model", "effort"):
             value = getattr(self, field_name)
             if value is not None and (not isinstance(value, str) or not value.strip()):
@@ -231,7 +218,12 @@ class ClientFactory(Protocol):
 
 
 class CodexExecutionSession:
-    """One process, one authenticated outer turn, and one inner Codex turn."""
+    """One authenticated outer turn and one inner Codex turn.
+
+    The App Server process is the conversation's warm one when it has one
+    (see ``warm_pool``); otherwise this turn launches it and offers it to the
+    pool once the inner turn has completed.
+    """
 
     def __init__(
         self,
@@ -242,8 +234,14 @@ class CodexExecutionSession:
         is_interrupted: Callable[[], bool],
         client_factory: ClientFactory = CodexAppServerClient,
         process_backend: BackendChoice | None = None,
+        keep_warm: bool | None = None,
     ) -> None:
         self.request = request
+        # Real launches only by default: a test's fake client never enters
+        # the process-wide pool.
+        self._keep_warm_enabled = (
+            client_factory is CodexAppServerClient if keep_warm is None else keep_warm
+        )
         self._security = security
         self._approval_provider = approval_provider
         self._is_interrupted = is_interrupted
@@ -255,12 +253,19 @@ class CodexExecutionSession:
         self._inner_thread_id: str | None = None
         self._inner_turn_id: str | None = None
         self._turn_started = False
+        self._engine_lease = None
         self._start_attempted = False
         self._closed = False
         self._auth_seeded = False
         self._resumed = False
         self._outer_sandbox = "unresolved"
         self._close_lock = asyncio.Lock()
+        self._warm: warm_pool.WarmProcess | None = None
+        self._warm_key: str | None = None
+        self._handlers = warm_pool.TurnHandlers()
+        self._inner_turn_done = False
+        self._prewarmed = False
+        self._startup_lock: Any = None
 
     async def __aenter__(self) -> Self:
         return await self.start()
@@ -306,95 +311,38 @@ class CodexExecutionSession:
         if self._start_attempted:
             raise CodexBackendStateError("Codex execution session can only be started once")
         self._start_attempted = True
+        from runtime.execution.engine_packages.versions import task_lease
+
+        self._engine_lease = task_lease("codex")
+        self._engine_lease.__enter__()
+        if self._client_factory is CodexAppServerClient:
+            from dataclasses import replace
+
+            from runtime.execution.engine_packages.store import installed_executable
+
+            if managed := installed_executable("codex"):
+                self.request = replace(self.request, command=(managed, *self.request.command[1:]))
         startup_at = time.perf_counter()
         try:
-            process_backend = self._effective_process_backend()
-            context = self._security.prepare(
-                # Keep tool-free conversations in a separate private state
-                # namespace. Resuming a task after a chat reply must not retain
-                # the earlier empty execution-environment selection.
-                realm_id=(self.request.realm_id + "/codex-tool-free-v1")
-                if self.request.tool_free
-                else self.request.realm_id,
-                tenant_id=_principal_scoped_tenant(
-                    self.request.tenant_id,
-                    self.request.principal_id,
-                ),
-                thread_id=self.request.outer_thread_id,
-                task_id=self.request.outer_turn_id,
-                workspace=self.request.workspace,
-                sandbox_mode=self.request.sandbox_mode,
-                approval_reviewer=self.request.approval_reviewer,
-                provider_profile=self.request.provider_profile,
-                selected_app_ids=self.request.selected_app_ids,
-                # Locks off newer default-on features only where this build
-                # defines them; see feature_support.
-                codex_executable=self.request.command[0],
-                # This attestation is derived from the effective BackendChoice
-                # that will actually wrap the process, never from a
-                # caller-owned bool or a bypassed nested-incompatible backend.
-                # Full enforcement and a successful transform are checked
-                # below before the process can start.
-                outer_hard_sandbox_active=bool(
-                    process_backend is not None and process_backend.hard
-                ),
-                host_env=self.request.host_env,
-            )
-            self._context = context
-            prepared_at = time.perf_counter()
-            if self.request.source_codex_home is not None:
-                self._auth_seeded = self._security.seed_auth_from_codex_home(
-                    context,
-                    source_codex_home=self.request.source_codex_home,
-                    authority=_SERVER_AUTHORITY,
-                )
-
-            broker = CodexApprovalBroker(
-                self._approval_provider,
-                outer_thread_id=self.request.outer_thread_id,
-                outer_turn_id=self.request.outer_turn_id,
-                workspace=context.workspace,
-                selected_app_ids=self.request.selected_app_ids,
-                is_interrupted=self._is_interrupted,
-            )
-            self._approval_broker = broker
-            launch_env = context.launch_env()
-            launch_command, launch_env, launch_cwd = self._transform_process_launch(
-                context,
-                launch_env,
-                process_backend=process_backend,
-            )
-            config = CodexAppServerConfig(
-                command=launch_command,
-                cwd=str(launch_cwd),
-                env_allowlist=frozenset(launch_env),
-                env_overrides=launch_env,
-                source_environment={},
-                experimental_api=True,
-            )
-            client_kwargs: dict[str, Any] = {"approval_handler": broker}
-            if self.request.dynamic_tool_handler is not None:
-                client_kwargs["dynamic_tool_handler"] = self.request.dynamic_tool_handler
-            self._client = self._client_factory(config, **client_kwargs)
-            await self._start_client()
-            client_ready_at = time.perf_counter()
-
-            config_response = await self._request_pre_turn(
-                "config/read",
-                {"cwd": str(context.workspace), "includeLayers": False},
-            )
-            if not isinstance(config_response, Mapping):
-                raise ProtocolError("config/read response must be a JSON object")
-            context.validate_effective_config(cast(Mapping[str, object], config_response))
+            prepared_at, client_ready_at = await self._open_process()
+            context = self._require_context()
+            broker = self._require_approval_broker()
             config_ready_at = time.perf_counter()
 
             binding = self._security.read_server_binding(
                 context,
                 authority=_SERVER_AUTHORITY,
             )
-            inner_thread_id = await self._restore_or_create_thread(context, binding)
+            inner_thread_id = await warm_pool.restore_writer(
+                self._require_client(),
+                binding,
+                lambda: self._restore_or_create_thread(context, binding),
+            )
             self._inner_thread_id = inner_thread_id
+            chat_warm.release_startup(self._startup_lock)
+            self._startup_lock = None
             thread_ready_at = time.perf_counter()
+            share_models_cache(context)
 
             turn_params = _turn_extra_params(context.turn_start_security_overrides())
             if self.request.tool_free or self.request.host_tools_only:
@@ -405,9 +353,7 @@ class CodexExecutionSession:
             if self.request.effort is not None:
                 turn_params["effort"] = self.request.effort
 
-            # Setting this immediately before invoking turn/start is
-            # deliberate: after this point a lost/malformed response cannot
-            # prove that the model did not run or tools did not execute.
+            # After turn/start, a lost response cannot prove no tools ran.
             self._turn_started = True
             prompt = (
                 self.request.fresh_thread_prompt
@@ -438,8 +384,8 @@ class CodexExecutionSession:
                 bind_dynamic_scope(thread_id=inner_thread_id, turn_id=inner_turn_id)
             turn_ready_at = time.perf_counter()
             _logger.info(
-                "Codex startup timing thread_id=%s turn_id=%s prepare_ms=%.1f "
-                "client_ms=%.1f config_ms=%.1f thread_ms=%.1f turn_ms=%.1f total_ms=%.1f",
+                "Codex startup timing thread_id=%s turn_id=%s prepare_ms=%.1f client_ms=%.1f "
+                "config_ms=%.1f thread_ms=%.1f turn_ms=%.1f total_ms=%.1f warm=%s",
                 self.request.outer_thread_id,
                 self.request.outer_turn_id,
                 (prepared_at - startup_at) * 1000,
@@ -448,11 +394,158 @@ class CodexExecutionSession:
                 (thread_ready_at - config_ready_at) * 1000,
                 (turn_ready_at - thread_ready_at) * 1000,
                 (turn_ready_at - startup_at) * 1000,
+                self._warm is not None,
             )
             return self
         except BaseException:
             await self._release(suppress_errors=True)
             raise
+
+    async def _open_process(self) -> tuple[float, float]:
+        """Provision the sidecar and take or launch a config-checked App Server.
+
+        Returns when provisioning and the client finished. A turn that shares
+        a CODEX_HOME holds its startup slot until its thread is bound.
+        """
+
+        process_backend = self._effective_process_backend()
+        tenant_id = _principal_scoped_tenant(self.request.tenant_id, self.request.principal_id)
+        # Tool-free chats use separate state and a principal-shared CODEX_HOME.
+        # v2 bindings exclude old homes that cannot contain these threads.
+        realm_id = (
+            self.request.realm_id + "/codex-tool-free-v2"
+            if self.request.tool_free
+            else self.request.realm_id
+        )
+        home_scope = chat_warm.home_scope(self.request)
+        self._startup_lock = await chat_warm.acquire_startup(
+            None
+            if home_scope is None
+            else "\0".join((str(self._security.policy.state_root), realm_id, tenant_id, home_scope))
+        )
+        context = self._security.prepare(
+            realm_id=realm_id,
+            tenant_id=tenant_id,
+            thread_id=self.request.outer_thread_id,
+            task_id=self.request.outer_turn_id,
+            workspace=self.request.workspace,
+            sandbox_mode=self.request.sandbox_mode,
+            approval_reviewer=self.request.approval_reviewer,
+            provider_profile=self.request.provider_profile,
+            selected_app_ids=self.request.selected_app_ids,
+            # Locks off newer default-on features only where this build
+            # defines them; see feature_support.
+            codex_executable=self.request.command[0],
+            # Attest the actual wrapping backend; transform is checked before launch.
+            outer_hard_sandbox_active=bool(process_backend is not None and process_backend.hard),
+            host_env=self.request.host_env,
+            codex_home_scope=home_scope,
+        )
+        self._context = context
+        # Model metadata is resolved when the app-server starts. Thread-level
+        # overrides alone do not update its synthesized provider catalog.
+        startup_controls = {}
+        if self.request.model_context_window is not None:
+            startup_controls["model_context_window"] = self.request.model_context_window
+        if self.request.auto_compact_token_limit is not None:
+            startup_controls["model_auto_compact_token_limit"] = (
+                self.request.auto_compact_token_limit
+            )
+        if startup_controls:
+            original_config = context.config_path.read_text(encoding="utf-8")
+            context.config_path.write_text(
+                "".join(f"{key} = {value}\n" for key, value in startup_controls.items())
+                + original_config,
+                encoding="utf-8",
+            )
+        prepared_at = time.perf_counter()
+        if self.request.source_codex_home is not None:
+            self._auth_seeded = self._security.seed_auth_from_codex_home(
+                context,
+                source_codex_home=self.request.source_codex_home,
+                authority=_SERVER_AUTHORITY,
+            )
+        from .proxy_catalog import configure_proxy_catalog
+
+        configure_proxy_catalog(context, self.request)
+        seed_models_cache(context, fallback_home=self.request.source_codex_home)
+
+        self._approval_broker = CodexApprovalBroker(
+            self._approval_provider,
+            outer_thread_id=self.request.outer_thread_id,
+            outer_turn_id=self.request.outer_turn_id,
+            workspace=context.workspace,
+            selected_app_ids=self.request.selected_app_ids,
+            is_interrupted=self._is_interrupted,
+        )
+        self._warm_key = (
+            warm_pool.key_for(
+                self.request,
+                context,
+                wrapped=_launch_is_wrapped(process_backend)
+                or self._security.policy.outer_hard_sandbox_required,
+            )
+            if self._keep_warm_enabled
+            else None
+        )
+        self._warm = warm_pool.take(self._warm_key)
+        if self._warm is not None:
+            self._handlers = self._warm.handlers
+            self._client = self._warm.client
+        else:
+            await self._launch_client(context, process_backend)
+        self._handlers.approval = self._approval_broker
+        self._handlers.dynamic_tool = self.request.dynamic_tool_handler
+        client_ready_at = time.perf_counter()
+
+        config_response = await self._request_pre_turn(
+            "config/read",
+            {"cwd": str(context.workspace), "includeLayers": False},
+        )
+        if not isinstance(config_response, Mapping):
+            raise ProtocolError("config/read response must be a JSON object")
+        context.validate_effective_config(cast(Mapping[str, object], config_response))
+        return prepared_at, client_ready_at
+
+    async def prewarm(self) -> bool:
+        """Start, or find, the warm App Server this request's turns will take.
+
+        No thread or turn is created. ``close`` then keeps the process in the
+        warm pool for the next matching turn; ``False`` means this launch can
+        never be kept (an outer sandbox wrapper, a turn-scoped credential).
+        """
+
+        if self._start_attempted:
+            raise CodexBackendStateError("Codex execution session can only be started once")
+        self._start_attempted = True
+        from runtime.execution.engine_packages.versions import task_lease
+
+        self._engine_lease = task_lease("codex")
+        self._engine_lease.__enter__()
+        if self._client_factory is CodexAppServerClient:
+            from dataclasses import replace
+
+            from runtime.execution.engine_packages.store import installed_executable
+
+            if managed := installed_executable("codex"):
+                self.request = replace(self.request, command=(managed, *self.request.command[1:]))
+        try:
+            await self._open_process()
+        finally:
+            chat_warm.release_startup(self._startup_lock)
+            self._startup_lock = None
+        self._prewarmed = self._warm_key is not None
+        return self._prewarmed
+
+    def _require_context(self) -> CodexSidecarContext:
+        if self._context is None:
+            raise CodexBackendStateError("Codex sidecar context is not prepared")
+        return self._context
+
+    def _require_approval_broker(self) -> CodexApprovalBroker:
+        if self._approval_broker is None:
+            raise CodexBackendStateError("Codex approval broker is not prepared")
+        return self._approval_broker
 
     async def notifications(self) -> AsyncIterator[Notification]:
         """Yield only notifications scoped to this exact inner turn."""
@@ -460,6 +553,7 @@ class CodexExecutionSession:
         thread_id, turn_id = self._require_inner_scope()
         async for notification in self._require_client().notifications():
             if _notification_matches(notification, thread_id=thread_id, turn_id=turn_id):
+                self._inner_turn_done |= notification.method == "turn/completed"
                 yield notification
 
     async def next_notification(self, *, timeout_s: float | None = None) -> Notification:
@@ -476,6 +570,7 @@ class CodexExecutionSession:
                 )
             notification = await self._require_client().next_notification(timeout_s=remaining)
             if _notification_matches(notification, thread_id=thread_id, turn_id=turn_id):
+                self._inner_turn_done |= notification.method == "turn/completed"
                 return notification
 
     async def interrupt(self, *, timeout_s: float | None = None) -> None:
@@ -503,9 +598,42 @@ class CodexExecutionSession:
             raise ProtocolError("turn/steer response did not confirm the active turn")
 
     async def close(self) -> None:
-        """Kill the App Server process tree, then remove task-scoped scratch."""
+        """Keep or kill the App Server, then remove task-scoped scratch."""
 
         await self._release(suppress_errors=False)
+
+    async def _launch_client(
+        self, context: CodexSidecarContext, process_backend: BackendChoice | None
+    ) -> None:
+        launch_command, launch_env, launch_cwd = self._transform_process_launch(
+            context,
+            context.launch_env(),
+            process_backend=process_backend,
+        )
+        config = CodexAppServerConfig(
+            command=launch_command,
+            cwd=str(launch_cwd),
+            env_allowlist=frozenset(launch_env),
+            env_overrides=launch_env,
+            source_environment={},
+            experimental_api=True,
+        )
+        client_kwargs: dict[str, Any] = {"approval_handler": self._handlers.approve}
+        if self.request.dynamic_tool_handler is not None:
+            client_kwargs["dynamic_tool_handler"] = self._handlers.run_dynamic_tool
+        self._client = self._client_factory(config, **client_kwargs)
+        await self._start_client()
+
+    def _keep_warm(self) -> bool:
+        """Offer the process for the conversation's next turn."""
+
+        if not (self._inner_turn_done or self._prewarmed) or self._client is None:
+            return False
+        if self._warm is not None:
+            warm_pool.keep(self._warm)
+            return True
+        self._warm = warm_pool.adopt(self._warm_key, self._client, self._handlers, self._context)
+        return self._warm is not None
 
     async def _start_client(self) -> None:
         try:
@@ -539,6 +667,8 @@ class CodexExecutionSession:
         binding: CodexThreadBinding | None,
     ) -> str:
         if binding is not None:
+            if not catalog_state.matches(context, binding, self.request):
+                return await self._create_thread(context, replace_binding=True)
             try:
                 thread = await self._resume_thread(context, binding.inner_thread_id)
             except RemoteError as exc:
@@ -577,12 +707,22 @@ class CodexExecutionSession:
         overrides = context.thread_start_security_overrides()
         permissions = _permission_profile(overrides)
         params = _thread_extra_params(overrides, resume=True)
-        # ``thread/resume`` can otherwise restore a stale App Server catalog.
-        # Reassert the exact current-turn catalog, including an explicit empty
-        # list when Echo revoked every tool since the previous turn.
-        params["dynamicTools"] = [dict(spec) for spec in self.request.dynamic_tools]
-        if self.request.tool_free or self.request.host_tools_only:
-            params["environments"] = []
+        if self.request.auto_compact_token_limit is not None:
+            params["config"] = {
+                "model_auto_compact_token_limit": self.request.auto_compact_token_limit
+            }
+        if self.request.model_context_window is not None:
+            params.setdefault("config", {})["model_context_window"] = (
+                self.request.model_context_window
+            )
+        _logger.info(
+            "Codex thread controls model=%s effort=%s config=%s",
+            self.request.model,
+            self.request.effort,
+            params.get("config", {}),
+        )
+        # App Server accepts dynamicTools only on thread/start. Catalog changes
+        # start a fresh inner thread and replay the outer conversation instead.
         if self.request.developer_instructions is not None:
             params["developerInstructions"] = self.request.developer_instructions
         return await self._require_client().resume_thread(
@@ -605,6 +745,20 @@ class CodexExecutionSession:
         overrides = context.thread_start_security_overrides()
         permissions = _permission_profile(overrides)
         params = _thread_extra_params(overrides, resume=False)
+        if self.request.auto_compact_token_limit is not None:
+            params["config"] = {
+                "model_auto_compact_token_limit": self.request.auto_compact_token_limit
+            }
+        if self.request.model_context_window is not None:
+            params.setdefault("config", {})["model_context_window"] = (
+                self.request.model_context_window
+            )
+        _logger.info(
+            "Codex thread controls model=%s effort=%s config=%s",
+            self.request.model,
+            self.request.effort,
+            params.get("config", {}),
+        )
         params["dynamicTools"] = [dict(spec) for spec in self.request.dynamic_tools]
         if self.request.tool_free or self.request.host_tools_only:
             params["environments"] = []
@@ -633,6 +787,7 @@ class CodexExecutionSession:
             authority=_SERVER_AUTHORITY,
             replace=replace_binding,
         )
+        catalog_state.remember(context, inner_thread_id, self.request)
         return inner_thread_id
 
     def _require_client(self) -> CodexAppServerClient:
@@ -651,17 +806,27 @@ class CodexExecutionSession:
                 return
             self._closed = True
             first_error: BaseException | None = None
-            if self._client is not None:
+            chat_warm.release_startup(self._startup_lock)
+            self._startup_lock = None
+            kept = self._keep_warm()
+            if self._client is not None and not kept:
                 try:
                     await self._client.close()
                 except BaseException as exc:  # noqa: BLE001 - cleanup must continue
                     first_error = exc
-            if self._context is not None:
+                if self._warm is not None:
+                    warm_pool.discard(self._warm)
+                    await warm_pool.retire(self._warm)
+            owns_launch_dirs = kept and self._warm is not None and self._warm.owner is self._context
+            if self._context is not None and not owns_launch_dirs:
                 try:
                     self._context.cleanup()
                 except BaseException as exc:  # noqa: BLE001 - preserve first cleanup failure
                     if first_error is None:
                         first_error = exc
+            if self._engine_lease is not None:
+                self._engine_lease.__exit__(None, None, None)
+                self._engine_lease = None
             if first_error is not None and not suppress_errors:
                 raise first_error
 
@@ -744,6 +909,8 @@ class CodexExecutionSession:
         if choice is None:
             self._outer_sandbox = "none_configured"
             return None
+        if isinstance(choice.backend, WindowsMXCBackend):
+            return self._windows_control_plane_backend(choice)
         if not isinstance(choice.backend, SeatbeltBackend):
             self._outer_sandbox = choice.name
             return choice
@@ -771,111 +938,25 @@ class CodexExecutionSession:
         )
         return None
 
+    def _windows_control_plane_backend(self, choice: BackendChoice) -> None:
+        """Keep local model authentication outside task-command isolation.
 
-def _principal_scoped_tenant(tenant_id: str, principal_id: str) -> str:
-    """Prevent two principals in one tenant from sharing a Codex home."""
-
-    return f"tenant:{len(tenant_id)}:{tenant_id}\x1fprincipal:{len(principal_id)}:{principal_id}"
-
-
-def _thread_extra_params(
-    overrides: Mapping[str, object],
-    *,
-    resume: bool,
-) -> dict[str, object]:
-    """Remove fields owned by the client's typed thread convenience API."""
-
-    reserved = {
-        "cwd",
-        "model",
-        "approvalPolicy",
-        "approvalsReviewer",
-        "sandbox",
-        "permissions",
-        "ephemeral",
-    }
-    # Resume must reassert every mutable capability selector.  Otherwise the
-    # App Server may retain the previous turn's dynamic tool allowlist.
-    supported_extras = {
-        "runtimeWorkspaceRoots",
-        "dynamicTools",
-        "selectedCapabilityRoots",
-        "developerInstructions",
-    }
-    return {
-        key: value
-        for key, value in overrides.items()
-        if key not in reserved and key in supported_extras
-    }
-
-
-def _turn_extra_params(overrides: Mapping[str, object]) -> dict[str, object]:
-    """Allow only local named-profile fields on ``turn/start``.
-
-    In particular, never forward ``environments``. App Server treats an empty
-    list as disabling the local execution environment and a non-empty list as
-    an explicit environment selection; neither is caller-controlled here.
-    """
-
-    supported = {
-        "cwd",
-        "runtimeWorkspaceRoots",
-        "approvalPolicy",
-        "approvalsReviewer",
-        "permissions",
-    }
-    return {key: value for key, value in overrides.items() if key in supported}
-
-
-def _permission_profile(overrides: Mapping[str, object]) -> str:
-    value = overrides.get("permissions")
-    if not isinstance(value, str) or not value.strip():
-        raise ProtocolError("security context did not provide a named permissions profile")
-    return value
-
-
-def _entity_id(
-    payload: Mapping[str, JsonValue],
-    *,
-    entity: str,
-    operation: str,
-) -> str:
-    nested = payload.get(entity)
-    value = nested.get("id") if isinstance(nested, Mapping) else None
-    if not isinstance(value, str) or not value.strip():
-        raise ProtocolError(f"{operation} response {entity} is missing a non-empty id")
-    return value
-
-
-def _unsupported_api(error: RemoteError) -> bool:
-    return error.code == _METHOD_NOT_FOUND
-
-
-def _thread_not_found(error: RemoteError, thread_id: str) -> bool:
-    return error.code == _INVALID_REQUEST and error.message == f"thread not found: {thread_id}"
-
-
-def _environment_sandbox_refused(error: RemoteError) -> bool:
-    """Resume failed only because the default local environment's sandbox could not start."""
-    return "failed to prepare fs sandbox" in error.message
-
-
-def _notification_matches(
-    notification: Notification,
-    *,
-    thread_id: str,
-    turn_id: str,
-) -> bool:
-    params = notification.params
-    event_thread_id = params.get("threadId")
-    if notification.method == "thread/tokenUsage/updated":
-        return event_thread_id == thread_id
-    event_turn_id = params.get("turnId")
-    if event_turn_id is None:
-        raw_turn = params.get("turn")
-        if isinstance(raw_turn, Mapping):
-            event_turn_id = raw_turn.get("id")
-    return event_thread_id == thread_id and event_turn_id == turn_id
+        App Server needs its private CODEX_HOME, scoped credentials and network.
+        The generic MXC command launcher deliberately denies its own home and
+        cannot launch this control plane. Windows task commands still go through
+        the host broker's independently selected MXC backend; native tools keep
+        their separately validated named profile. Required outer isolation never
+        takes this local compatibility path.
+        """
+        if choice.strict or self._security.policy.outer_hard_sandbox_required:
+            self._outer_sandbox = "rejected_due_to_control_plane_incompatibility"
+            raise CodexSecurityError(
+                "required outer Windows MXC cannot host the Codex account control plane; "
+                "refusing to start the App Server"
+            )
+        self._outer_sandbox = "host_control_plane"
+        _logger.info("Codex outer_sandbox=host_control_plane; task commands retain Windows MXC")
+        return
 
 
 __all__ = [

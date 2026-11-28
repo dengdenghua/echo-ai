@@ -13,6 +13,7 @@ import json
 import shutil
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 import pytest
@@ -391,6 +392,10 @@ class TestHttpMCPClientBearerInjection:
             raise RuntimeError("not actually connecting")
 
         monkeypatch.setattr(
+            "runtime.adapters.mcp_client.client.check_url",
+            lambda *_args, **_kwargs: SimpleNamespace(allow=True, reason="test"),
+        )
+        monkeypatch.setattr(
             "mcp.client.streamable_http.streamable_http_client",
             _fake_streamable,
         )
@@ -428,6 +433,10 @@ class TestHttpMCPClientBearerInjection:
             raise RuntimeError("not actually connecting")
 
         monkeypatch.setattr(
+            "runtime.adapters.mcp_client.client.check_url",
+            lambda *_args, **_kwargs: SimpleNamespace(allow=True, reason="test"),
+        )
+        monkeypatch.setattr(
             "mcp.client.streamable_http.streamable_http_client",
             _fake_streamable,
         )
@@ -457,6 +466,10 @@ class TestHttpMCPClientBearerInjection:
             captured["http_client"] = http_client
             raise RuntimeError("not actually connecting")
 
+        monkeypatch.setattr(
+            "runtime.adapters.mcp_client.client.check_url",
+            lambda *_args, **_kwargs: SimpleNamespace(allow=True, reason="test"),
+        )
         monkeypatch.setattr(
             "mcp.client.streamable_http.streamable_http_client",
             _fake_streamable,

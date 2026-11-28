@@ -44,6 +44,7 @@ Tool contracts are available without constructing the executor import graph.
 
 | Module | Summary |
 | --- | --- |
+| `_executor_dispatch.py` | Dispatch, pre-flight safety, terminal canonicalization, and post-write helpers for ToolExecutor. |
 | `_executor_fileops.py` | — |
 | `_executor_helpers.py` | — |
 | `coordination_guard.py` | Host-wide exclusion for declared device resources, including direct tools. |
@@ -53,6 +54,7 @@ Tool contracts are available without constructing the executor import graph.
 | `host_mcp.py` | Ephemeral, authenticated MCP transport for one Echo turn's host tools. |
 | `host_tool_broker.py` | Shared Echo tools for external execution engines. |
 | `native_tool_execution.py` | Execute a model-native tool call through the Echo executor boundary. |
+| `native_visual_results.py` | Turn-local image handoff for the native tool-result protocol. |
 | `redis_effect_store.py` | Redis-backed, cross-host tool-effect receipts. |
 | `role_instructions.py` | Shared role, mode, memory and explicit Skill instructions for execution engines. |
 | `session_metadata.py` | Project caller context into the metadata trusted by tool sessions. |
@@ -60,12 +62,13 @@ Tool contracts are available without constructing the executor import graph.
 | `session_reference.py` | Echo Native cross-session reference resolver. |
 | `session_reference_uri.py` | Canonical Echo session URI and inline mention encoding. |
 | `skill_gate.py` | Shared pre-execution safety gate for direct skill dispatch. |
-| `tool_images.py` | Bounded screenshot observations for external engines; never fetch remote URLs. |
+| `tool_images.py` | Bounded visual observations for external engines; never fetch remote URLs. |
 | `tool_output_pruner.py` | Deterministic head/middle/tail pruning for over-budget tool results. |
 | `tool_output_spill.py` | Session-scoped spill storage for oversized plain-text tool results. |
 | `tool_protocol.py` | — |
 | `tool_shadow_price.py` | Shadow-price accounting for tool-result pruning. |
 | `tool_taxonomy.py` | Unified tool identity layer · stable taxonomy for audit & grouping. |
+| `visual_review.py` | Shared evidence requirements for visual deliverables. |
 
 ## Key classes & functions
 
@@ -140,6 +143,13 @@ Tool contracts are available without constructing the executor import graph.
 | --- | --- | --- |
 | func | `def execute_native_tool_call(stack, call, max_chars, prune_middle, spill_oversized, task_id, step_id, arm_id, budget, image_items)` | Run one native tool request through the normal executor chokepoint. |
 
+### `native_visual_results.py`
+
+| Kind | Symbol | Doc |
+| --- | --- | --- |
+| func | `def remember_tool_images(call_id, images)` |  |
+| func | `def visual_tool_results(blocks, session)` |  |
+
 ### `redis_effect_store.py`
 
 | Kind | Symbol | Doc |
@@ -202,6 +212,9 @@ Tool contracts are available without constructing the executor import graph.
 
 | Kind | Symbol | Doc |
 | --- | --- | --- |
+| class | `class SubagentDispatchScope` | Propagated sub-agent boundaries across nested meta-skill dispatches. |
+| func | `def read_only_dispatch_scope(read_only)` | Carry a verifier's read-only boundary through nested meta-tools. |
+| func | `def subagent_dispatch_scope(allowed_tools, locked_write_root, deny_memory_skills)` | Carry sub-agent allowlist, memory isolation, and worktree confinement. |
 | func | `def current_trust_engine()` |  |
 | func | `def use_trust_engine(engine)` | Bind ``engine`` as the ambient trust engine for the dynamic extent of the ``with`` block (and any nested meta-skill dispatch within it). |
 | func | `def canonical_tool_path(args)` |  |
@@ -210,8 +223,11 @@ Tool contracts are available without constructing the executor import graph.
 | class | `class GateBlock` | A definitive block verdict from :func:`gate_inner_dispatch`. |
 | func | `def gate_inner_dispatch(skill, args, caller, defer_taint_if_handled)` | Apply the executor's pre-execution safety gates to a skill that a meta-skill is about to dispatch DIRECTLY (``use_capability``, a forged com |
 | class | `class PreparedInnerDispatch` | Result of :func:`prepare_inner_dispatch`. |
+| func | `def current_execution_policy()` | Read the turn's governance policy from ambient session metadata. |
 | func | `def inner_dispatch_risk(skill, args)` | Approval risk for an inner action a meta-skill is about to run. |
 | func | `def prepare_inner_dispatch(skill, args, caller, require_approval)` | Run the executor's pre-execution pipeline for a meta-skill's inner call. |
+| func | `def fence_and_taint_inner_observation(skill_name, affinity, args, output)` | Scan/taint and fence untrusted inner skill outputs before returning to caller. |
+| func | `def execute_prepared_inner_skill(skill, call_args, caller)` | Invoke a gate-prepared inner skill with file leases, read tracking, and output fencing. |
 
 ### `tool_images.py`
 
@@ -219,6 +235,7 @@ Tool contracts are available without constructing the executor import graph.
 | --- | --- | --- |
 | func | `def valid_inline_image(value)` |  |
 | func | `def screenshot_observation(tool_name, output, images)` | Detach image bytes before text pruning, keeping coordinate metadata. |
+| func | `def image_observation(tool_name, output, images)` | Promote authorized file reads and MCP image blocks before text pruning. |
 
 ### `tool_output_pruner.py`
 
@@ -284,7 +301,7 @@ Tool contracts are available without constructing the executor import graph.
 
 ## Who imports this
 
-**36** file(s) reference this package:
+**44** file(s) reference this package:
 
 - **`runtime/cli_core.py/`** · 1 file(s)
   - `runtime/cli_core.py`
@@ -292,20 +309,20 @@ Tool contracts are available without constructing the executor import graph.
   - `runtime/cli_execution.py`
 - **`runtime/cli_run.py/`** · 1 file(s)
   - `runtime/cli_run.py`
-- **`runtime/core/`** · 8 file(s)
+- **`runtime/core/`** · 9 file(s)
   - `runtime/core/cerebrum/_react_execution_dispatch.py`
   - `runtime/core/cerebrum/_react_execution_phase6d.py`
   - `runtime/core/cerebrum/_react_execution_results.py`
   - `runtime/core/cerebrum/design_capabilities.py`
   - `runtime/core/cerebrum/react_action_outcomes.py`
-  - _… and 3 more_
-- **`runtime/execution/`** · 12 file(s)
+  - _… and 4 more_
+- **`runtime/execution/`** · 19 file(s)
+  - `runtime/execution/acp_custom_roles.py`
+  - `runtime/execution/antigravity_roles.py`
+  - `runtime/execution/codebuddy_events.py`
+  - `runtime/execution/codebuddy_roles.py`
   - `runtime/execution/codex_backend/dynamic_tools.py`
-  - `runtime/execution/codex_backend/role_context.py`
-  - `runtime/execution/graph_planning.py`
-  - `runtime/execution/opencode_roles.py`
-  - `runtime/execution/subagents/bridge.py`
-  - _… and 7 more_
+  - _… and 14 more_
 - **`runtime/platform/`** · 1 file(s)
   - `runtime/platform/config/builder.py`
 - **`runtime/safety/`** · 2 file(s)
@@ -316,6 +333,6 @@ Tool contracts are available without constructing the executor import graph.
   - `runtime/sensing/gateway/_realtime_react_stream_helpers.py`
   - `runtime/sensing/gateway/_team_stream_topology.py`
   - `runtime/sensing/gateway/_tool_bridge_exec.py`
-  - `runtime/sensing/gateway/_tool_bridge_policy.py`
+  - `runtime/sensing/gateway/_tool_bridge_loop_results.py`
   - _… and 5 more_
 

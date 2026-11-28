@@ -1,6 +1,24 @@
 import { isAIMessage, isToolMessage, type Message } from "@/core/api/types";
 import { isObjectLike } from "@/core/utils/guards";
 
+import {
+  extractContentFromMessage as extractContentUncached,
+  extractTextFromMessage,
+  splitInlineReasoning,
+} from "./visible-content";
+
+export {
+  extractTextFromMessage,
+  extractURLFromImageURLContent,
+  isLegacyInternalAgentError,
+  sanitizeLegacyGuardDiagnostic,
+  sanitizeLegacyInternalAgentError,
+  stripInternalToolProtocol,
+  stripLeakedRendererMarkup,
+} from "./visible-content";
+export type { FileInMessage } from "./uploaded-files";
+export { parseUploadedFiles, stripUploadedFilesTag } from "./uploaded-files";
+
 interface GenericMessageGroup<T = string> {
   type: T;
   id: string | undefined;
@@ -33,18 +51,57 @@ function normalizedNarrativeText(value: unknown): string {
     : "";
 }
 
+// Message objects are immutable and reference-stable for untouched realtime
+// items. Cache the expensive content extraction and classification once per
+// object so a token delta only reparses the one message that changed.
+const contentTextCache = new WeakMap<Message, string>();
+const narrativeTextCache = new WeakMap<Message, string>();
+const narrativeCandidatesCache = new WeakMap<Message, string[]>();
+const likelyFinalAnswerCache = new WeakMap<Message, boolean>();
+const processPreludeCache = new WeakMap<Message, boolean>();
+const reasoningCache = new WeakMap<Message, boolean>();
+
+function contentTextOf(message: Message): string {
+  const cached = contentTextCache.get(message);
+  if (cached !== undefined) return cached;
+  const text = extractContentUncached(message);
+  contentTextCache.set(message, text);
+  return text;
+}
+
+/**
+ * Public cached form of the visible-content extractor. Messages are immutable
+ * and reference-stable between realtime deltas, so every row/header/grouper
+ * can share one parse instead of re-walking the same content.
+ */
+export function extractContentFromMessage(message: Message): string {
+  return contentTextOf(message);
+}
+
+function narrativeTextOf(message: Message): string {
+  const cached = narrativeTextCache.get(message);
+  if (cached !== undefined) return cached;
+  const narrative = normalizedNarrativeText(contentTextOf(message));
+  narrativeTextCache.set(message, narrative);
+  return narrative;
+}
+
 function publicNarrativeCandidates(message: Message): string[] {
   if (message.type !== "ai") return [];
+  const cached = narrativeCandidatesCache.get(message);
+  if (cached) return cached;
   const additional = message.additional_kwargs;
   const echoField = additional?.echo;
   const echo = isObjectLike(echoField) ? echoField : null;
-  return [
-    extractContentFromMessage(message),
+  const candidates = [
+    contentTextOf(message),
     additional?.public_reasoning_summary,
     echo?.public_reasoning_summary,
   ]
     .map(normalizedNarrativeText)
     .filter(Boolean);
+  narrativeCandidatesCache.set(message, candidates);
+  return candidates;
 }
 
 const PROCESS_PRELUDE_NARRATIVE_RE =
@@ -59,13 +116,17 @@ const TERMINAL_OUTCOME_NARRATIVE_RE =
  * observable prelude shape so it does not become a premature answer bubble.
  */
 function hasProcessPreludeNarrative(message: Message): boolean {
-  const narrative = normalizedNarrativeText(extractContentFromMessage(message));
-  return Boolean(
+  const cached = processPreludeCache.get(message);
+  if (cached !== undefined) return cached;
+  const narrative = narrativeTextOf(message);
+  const result = Boolean(
     narrative &&
     narrative.length <= 480 &&
     PROCESS_PRELUDE_NARRATIVE_RE.test(narrative) &&
     !TERMINAL_OUTCOME_NARRATIVE_RE.test(narrative),
   );
+  processPreludeCache.set(message, result);
+  return result;
 }
 
 /**
@@ -166,9 +227,7 @@ function indexFutureMessageSignals(messages: Message[]): FutureMessageSignals {
     hasLaterProcessMessage[index] = laterProcessMessage;
     if (message.type !== "ai") continue;
 
-    const narrative = normalizedNarrativeText(
-      extractContentFromMessage(message),
-    );
+    const narrative = narrativeTextOf(message);
     hasLaterDuplicateNarrative[index] = Boolean(
       narrative && laterProcessNarratives.has(narrative),
     );
@@ -386,11 +445,13 @@ export function groupMessages<T>(
             messages: [message],
           });
         }
-      } else if (message.additional_kwargs?.response_state === "interrupted") {
-        // The final draft is intentionally blank in the transcript, but the
-        // turn still needs a small terminal receipt. Keep this as an ordinary
-        // assistant group so MessageListItem can render that status without
-        // inventing user-visible answer text.
+      } else if (
+        message.additional_kwargs?.response_state === "interrupted" ||
+        message.additional_kwargs?.response_state === "cancelled" ||
+        message.additional_kwargs?.response_state === "paused"
+      ) {
+        // Keep terminal receipts in the assistant lane even before the first
+        // answer token. Process folding must not hide status or recovery.
         groups.push({ id: message.id, type: "assistant", messages: [message] });
       } else if (
         message.additional_kwargs?.response_state === "failed" ||
@@ -433,365 +494,6 @@ export function groupMessages<T>(
     .filter((result) => result !== undefined && result !== null);
 }
 
-export function extractTextFromMessage(message: Message) {
-  if (typeof message.content === "string") {
-    const content =
-      splitInlineReasoningFromAIMessage(message)?.content ??
-      message.content.trim();
-    return message.type === "ai" ? visibleAIContent(content) : content;
-  }
-  if (Array.isArray(message.content)) {
-    return message.content
-      .map((content) =>
-        content.type === "text"
-          ? message.type === "ai"
-            ? visibleAIContent(content.text)
-            : content.text.trim()
-          : "",
-      )
-      .join("\n")
-      .trim();
-  }
-  return "";
-}
-
-const THINK_TAG_RE = /<think>\s*([\s\S]*?)\s*<\/think>/g;
-
-function splitInlineReasoning(content: string) {
-  const reasoningParts: string[] = [];
-  const cleaned = content
-    .replace(THINK_TAG_RE, (_, reasoning: string) => {
-      const normalized = reasoning.trim();
-      if (normalized) {
-        reasoningParts.push(normalized);
-      }
-      return "";
-    })
-    .trim();
-
-  return {
-    content: cleaned,
-    reasoning: reasoningParts.length > 0 ? reasoningParts.join("\n\n") : null,
-  };
-}
-
-function splitInlineReasoningFromAIMessage(message: Message) {
-  if (message.type !== "ai" || typeof message.content !== "string") {
-    return null;
-  }
-  return splitInlineReasoning(message.content);
-}
-
-const INTERNAL_TOOL_FENCE_RE =
-  /```(?:tool|tools?|tool_call|echo-tool)\b[\s\S]*?(?:```|$)/gi;
-const JSON_COMMAND_TOOL_FENCE_RE =
-  /(?:\*\*Task:[^\n]*\*\*\s*)?```json\s*\{\s*"command"\s*:\s*"(?:fs_writer|fs_writen|fs_written|write_file|write_text_file|edit_text_file|str_replace|apply_patch)"[\s\S]*?(?:```|$)/gi;
-/** Tool-call protocol emitted as a ``json`` fence whose payload is an ARRAY of
- * ``{"tool": ..., "args": ...}`` entries (batched calls), or a single such
- * object. ``JSON_COMMAND_TOOL_FENCE_RE`` only covers ``{"command": <writer>}``,
- * so batched array payloads used to leak verbatim into the public narrative —
- * a model that narrates its plan as ```json [{"tool": "list_cwd"}, ...]``` had
- * the whole protocol block rendered as chat copy. */
-const JSON_TOOL_ARRAY_FENCE_RE =
-  /```(?:json|jsonc|json5)?\s*\n?\s*[[{][\s\S]*?"(?:tool|tool_name)"\s*:\s*"[^"]+"[\s\S]*?(?:```|$)/gi;
-const BARE_INTERNAL_TOOL_PAYLOAD_RE =
-  /^\s*(?:fs_writer|fs_writen|fs_written|write_file|write_text_file|edit_file|edit_text_file|str_replace|apply_patch|todo_write|todo_update|exec_shell|shell_command|run_command|web_search|fetch_url|web_fetch|read_file|read_text_file|glob_files|find_files|grep_text|list_cwd|search_capabilities|query_skill|browser_open|browser_get_content|artifact|present_files)\s*(?:\n|\()\s*[\s\S]*$/i;
-const XML_TOOL_CALL_RE = /<tool_call>[\s\S]*?(?:<\/tool_call>|$)/gi;
-const SEED_TOOL_CALL_RE =
-  /<seed:tool_call\b[^>]*>[\s\S]*?(?:<\/seed:tool_call>|$)/gi;
-const XML_TOOL_INVOCATION_RE =
-  /<tool_invocation\b[^>]*(?:\/>|>[\s\S]*?(?:<\/tool_invocation>|$))/gi;
-const XML_GENERIC_FUNCTION_CALL_RE =
-  /<function(?:=[^>\s]+|\b[^>]*)>[\s\S]*?(?:<\/function>|$)/gi;
-const XML_FUNCTION_CALL_RE =
-  /<function=(?:fs_writer|fs_writen|fs_written|write_file|write_text_file|edit_text_file|str_replace|apply_patch|deep_research|web_search|search)>[\s\S]*?(?:<\/function>|$)/gi;
-const INTERNAL_PROMPT_ENVELOPE_NAMES = [
-  "original-user-request",
-  "just-completed-evidence",
-  "next-public-scope",
-  "bounded-read-evidence",
-] as const;
-const INTERNAL_CONTROL_TAG_LINE_RE =
-  /^\s*(?:<read_only>\s*<\/read_only>|<\/?read_only>)\s*$/i;
-const INTERNAL_CONTROL_TAG_INLINE_RE =
-  /<read_only>\s*<\/read_only>|<\/?read_only>/gi;
-const INTERNAL_RENDERER_COMPONENT_TAG_INLINE_RE =
-  /`?<\/?(?:TextBlock|ReasoningBlock|ToolCallBlock|ToolResultBlock|ThinkingBlock|ExecutionBlock)\b[^<>`]*>`?/g;
-const REACT_ACTION_BLOCK_RE =
-  /^\s*Action:\s*(?!(?:none|null|n\/a)\s*$).*?(?=\n\s*(?:Thought|Action|Observation|Final Answer):|\s*$)/gims;
-const REACT_OBSERVATION_BLOCK_RE =
-  /^\s*Observation:\s*[\s\S]*?(?=\n\s*(?:Thought|Action|Observation|Final Answer):|\s*$)/gim;
-const SENSITIVE_ASSIGNMENT_RE =
-  /\b(token|secret|api[_-]?key|password|authorization)\s*[:=]\s*([^\s,;]+)/gi;
-const ROLE_NO_OUTPUT_PLACEHOLDER_RE =
-  /^\s*\[[^\]\n]{1,80}\]\s*\((?:no output|no visible output|empty output)\)\s*$/i;
-const NO_OUTPUT_PLACEHOLDER_RE =
-  /^\s*\((?:no output|no visible output|empty output)\)\s*$/i;
-const TEAM_ROLE_START_RE =
-  /^\s*\[(?:planner|researcher|critic|arbiter|synthesizer|writer|reviewer|analyst|coder|designer|executor|tester)\]\s*starting\s*(?:[·•-]|\u00b7)\s*agent=[^\n]*\n*/i;
-const TEAM_ROLE_PREFIX_RE =
-  /^\s*\[(?:planner|researcher|critic|arbiter|synthesizer|writer|reviewer|analyst|coder|designer|executor|tester)\]\s*/i;
-const NULLISH_PLACEHOLDER_RE = /^\s*(?:null|undefined|none|n\/a)\s*$/i;
-const REPEATED_NULL_PLACEHOLDER_RE = /^\s*(?:null\s*)+$/i;
-
-function stripLeakedTeamRoleNoise(content: string): string {
-  return content
-    .replace(TEAM_ROLE_START_RE, "")
-    .replace(TEAM_ROLE_PREFIX_RE, "")
-    .trim();
-}
-
-/**
- * Remove model-facing prompt envelopes that a provider echoed into public
- * assistant text. Process fenced code separately so documentation and code
- * examples remain literal. A dangling opening tag consumes the rest of that
- * non-code segment: truncated provider output must not expose half an internal
- * request or evidence packet while it is still streaming.
- */
-function stripInternalPromptEnvelopes(content: string): string {
-  const hadPromptEnvelope = new RegExp(
-    `\\[(?:${INTERNAL_PROMPT_ENVELOPE_NAMES.join("|")})\\]`,
-    "i",
-  ).test(content);
-  const cleanedContent = content
-    .split(/(```[\s\S]*?(?:```|$))/g)
-    .map((segment) => {
-      if (segment.startsWith("```")) return segment;
-      let cleaned = segment;
-      for (const name of INTERNAL_PROMPT_ENVELOPE_NAMES) {
-        const paired = new RegExp(
-          `\\[${name}\\][\\s\\S]*?\\[\\/${name}\\]`,
-          "gi",
-        );
-        const dangling = new RegExp(`\\[${name}\\][\\s\\S]*$`, "gi");
-        const closing = new RegExp(`\\[\\/${name}\\]`, "gi");
-        cleaned = cleaned
-          .replace(paired, "")
-          .replace(dangling, "")
-          .replace(closing, "");
-      }
-      return cleaned.replace(
-        /^\s*\[explicit-read-scope\][^\n]*(?:\n|$)/gim,
-        "",
-      );
-    })
-    .join("");
-  // If removing an echoed packet leaves only a short provider label such as
-  // "mock-echo:" or "Answer:", suppress the row entirely. Rendering that
-  // shell creates an empty assistant bubble above the actual answer.
-  if (
-    hadPromptEnvelope &&
-    /^[\p{L}\p{N}_ -]{0,40}[:：-]?\s*$/u.test(cleanedContent)
-  ) {
-    return "";
-  }
-  return cleanedContent;
-}
-
-export function stripLeakedRendererMarkup(
-  content: string,
-  options: { trim?: boolean } = {},
-): string {
-  let insideFence = false;
-  const lines: string[] = [];
-  for (const line of content.split(/\r?\n/)) {
-    if (/^\s*```/.test(line)) {
-      insideFence = !insideFence;
-      lines.push(line);
-      continue;
-    }
-    if (!insideFence && INTERNAL_CONTROL_TAG_LINE_RE.test(line)) continue;
-    lines.push(
-      insideFence
-        ? line
-        : line
-            .replace(INTERNAL_CONTROL_TAG_INLINE_RE, "")
-            .replace(INTERNAL_RENDERER_COMPONENT_TAG_INLINE_RE, "")
-            .replace(/[ \t]{2,}/g, " ")
-            .replace(/\s+([，。！？；：,.!?;:])/g, "$1"),
-    );
-  }
-  const stripped = lines.join("\n").replace(/^\n+/, "");
-  return options.trim === false ? stripped : stripped.trim();
-}
-
-/**
- * Repair failure prose persisted before terminal diagnostics were separated
- * from model-facing guard feedback.  Keep this deliberately narrow: ordinary
- * discussions of guards (for example in a code review) must remain intact.
- */
-export function sanitizeLegacyGuardDiagnostic(content: string): string {
-  const text = content.trim();
-  const guardMatch = text.match(
-    /(?:「|\b)([a-z][a-z0-9-]*(?:[ -][a-z0-9-]+)* guard)(?:」|\b)/i,
-  );
-  const isFailureDiagnostic =
-    /任务未(?:能|完成)|这轮任务没有完成|质量提示|未通过证据门禁|最后一次拦截原因/i.test(
-      text,
-    ) ||
-    (/(?:系统|system).{0,120}(?:拦截|阻止|拒绝|blocked|rejected)/i.test(text) &&
-      /(?:我.{0,80}(?:回复|最终答案|收尾)|my final answer)/i.test(text));
-  const leakedCompletenessReason =
-    /The proposed Final Answer (?:only announces|only promises|is empty)|Execute the stated (?:read|search)|not a completed answer/i.test(
-      text,
-    );
-  if ((!guardMatch && !leakedCompletenessReason) || !isFailureDiagnostic) {
-    return content;
-  }
-
-  const label = guardMatch?.[1]?.toLowerCase() ?? "";
-  const reason =
-    label.includes("final-answer completeness") || leakedCompletenessReason
-      ? "收尾内容仍像进行中说明，尚未形成可交付结果。"
-      : label.includes("todo-protocol")
-        ? "任务清单状态与实际执行结果没有同步。"
-        : label.includes("code-mode")
-          ? "代码任务缺少可确认的修改或验证结果。"
-          : "系统未能确认本轮已经形成可交付结果。";
-
-  return [
-    "这轮任务没有完成。我已停止重复尝试，并保留了当前进度。",
-    `原因：${reason}`,
-    "可以点击重试继续；如果仍失败，请补充必要的信息、权限或换一种执行方式。",
-  ].join("\n\n");
-}
-
-const LEGACY_INTERNAL_AGENT_ERROR_RE =
-  /^\s*(?:`{1,3})?\[(?:planner|runner|subagent) error\]/i;
-
-/**
- * Old group-fanout turns persisted model-runner diagnostics as ordinary chat
- * text and sometimes marked the corresponding member lane completed. Keep the
- * immutable event log intact for audit, but never expose that internal parser
- * protocol in the conversation UI.
- */
-export function isLegacyInternalAgentError(content: unknown): boolean {
-  return (
-    typeof content === "string" && LEGACY_INTERNAL_AGENT_ERROR_RE.test(content)
-  );
-}
-
-export function sanitizeLegacyInternalAgentError(content: string): string {
-  return isLegacyInternalAgentError(content)
-    ? "⚠️ 该成员当时未能生成有效回复。"
-    : content;
-}
-
-function stripReactProtocol(content: string): string {
-  let cleaned = content
-    .replace(REACT_ACTION_BLOCK_RE, "")
-    .replace(REACT_OBSERVATION_BLOCK_RE, "")
-    .trim();
-  const finalAnswer = cleaned.match(/(?:^|\n)Final Answer:\s*([\s\S]*)$/i);
-  if (finalAnswer?.[1]?.trim()) {
-    cleaned = finalAnswer[1].trim();
-  }
-  // Context compaction can prompt a model to emit an internal continuation
-  // hand-off. It is useful for recovery, but it is not a user-facing answer
-  // and often contains paths, iteration counters, or protocol vocabulary.
-  cleaned = cleaned
-    .replace(
-      /(^|[\n。！？.!?])\s*(?:\*\*|__)?\s*(?:resume\s+state|continuation\s+note|恢复状态|恢复摘要)\s*:\s*(?:\*\*|__)?\s*[\s\S]*?(?=\n\s*\n|$)/im,
-      "$1",
-    )
-    .trim();
-  return cleaned
-    .replace(
-      /^\s*Thought:\s*[\s\S]*?(?=\n\s*Final Answer:|\n\s*Action:|$)/gim,
-      "",
-    )
-    .replace(/^\s*Final Answer:\s*/gim, "")
-    .replace(SENSITIVE_ASSIGNMENT_RE, "$1=[redacted]")
-    .trim();
-}
-
-export function stripInternalToolProtocol(content: string): string {
-  const cleaned = stripInternalPromptEnvelopes(content)
-    .replace(INTERNAL_TOOL_FENCE_RE, "")
-    .replace(JSON_COMMAND_TOOL_FENCE_RE, "")
-    .replace(JSON_TOOL_ARRAY_FENCE_RE, "")
-    .replace(SEED_TOOL_CALL_RE, "")
-    .replace(XML_TOOL_CALL_RE, "")
-    .replace(XML_TOOL_INVOCATION_RE, "")
-    .replace(XML_GENERIC_FUNCTION_CALL_RE, "")
-    .replace(XML_FUNCTION_CALL_RE, "")
-    .replace(BARE_INTERNAL_TOOL_PAYLOAD_RE, "")
-    .trim();
-  const reactCleaned = stripReactProtocol(cleaned);
-  if (!reactCleaned.startsWith("{")) return reactCleaned;
-
-  try {
-    const payload: unknown = JSON.parse(reactCleaned);
-    if (
-      payload &&
-      typeof payload === "object" &&
-      "command" in payload &&
-      typeof payload.command === "string" &&
-      /^(?:fs_writer|fs_writen|fs_written|write_file|write_text_file|edit_text_file|str_replace|apply_patch)$/i.test(
-        payload.command,
-      )
-    ) {
-      return "";
-    }
-  } catch {
-    return reactCleaned;
-  }
-
-  return reactCleaned;
-}
-
-function visibleAIContent(content: string): string {
-  const visible = stripLeakedTeamRoleNoise(
-    stripLeakedRendererMarkup(stripInternalToolProtocol(content.trim())),
-  );
-  return ROLE_NO_OUTPUT_PLACEHOLDER_RE.test(visible) ||
-    NO_OUTPUT_PLACEHOLDER_RE.test(visible) ||
-    NULLISH_PLACEHOLDER_RE.test(visible) ||
-    REPEATED_NULL_PLACEHOLDER_RE.test(visible)
-    ? ""
-    : visible;
-}
-
-export function extractContentFromMessage(message: Message) {
-  if (typeof message.content === "string") {
-    const content =
-      splitInlineReasoningFromAIMessage(message)?.content ??
-      message.content.trim();
-    return message.type === "ai" ? visibleAIContent(content) : content;
-  }
-  if (Array.isArray(message.content)) {
-    return message.content
-      .map((content) => {
-        switch (content.type) {
-          case "text":
-            return message.type === "ai"
-              ? visibleAIContent(content.text)
-              : content.text.trim();
-          case "image_url":
-            const imageURL = extractURLFromImageURLContent(content.image_url);
-            return `![image](${imageURL})`;
-          // Extended-thinking blocks ("我将先检查…" style outward-facing
-          // narration) render as normal body text when the grouping layer
-          // decides they are user-facing, not collapsible inner thought.
-          case "thinking": {
-            const thinking =
-              typeof content.thinking === "string"
-                ? content.thinking
-                : typeof content.text === "string"
-                  ? content.text
-                  : "";
-            return thinking.trim();
-          }
-          default:
-            return "";
-        }
-      })
-      .join("\n")
-      .trim();
-  }
-  return "";
-}
-
 export function isSettledAssistantAnswer(
   message: Message,
   {
@@ -817,7 +519,7 @@ export function isSettledAssistantAnswer(
     return false;
   }
   if (!allowToolCalls && hasToolCalls(message)) return false;
-  return extractContentFromMessage(message).trim().length >= minTextLength;
+  return contentTextOf(message).trim().length >= minTextLength;
 }
 
 export type AssistantTerminalState =
@@ -871,9 +573,7 @@ export function assistantAnswerRequestsUserInput(messages: Message[]): boolean {
     ) {
       continue;
     }
-    const content = extractContentFromMessage(message)
-      .replace(/\s+/g, " ")
-      .trim();
+    const content = contentTextOf(message).replace(/\s+/g, " ").trim();
     if (!content) continue;
     return /(?:请|麻烦)(?:你)?(?:确认|提供|告诉|选择|回复|上传|授权|补充)|(?:需要|还需要)(?:你|您)(?:来)?(?:确认|提供|告诉|选择|回复|上传|授权|补充)|等待(?:你|您|用户)(?:的)?(?:输入|确认|回复)|(?:please|could you|can you)\s+(?:confirm|provide|tell|choose|reply|upload|authorize|share)|(?:i|we)\s+need\s+you\s+to\s+(?:confirm|provide|tell|choose|reply|upload|authorize|share)/i.test(
       content,
@@ -911,66 +611,66 @@ export function removeReasoningContentFromMessage(message: Message) {
   delete message.additional_kwargs.reasoning_content;
 }
 
-export function extractURLFromImageURLContent(
-  content:
-    | string
-    | {
-        url: string;
-      },
-) {
-  if (typeof content === "string") {
-    return content;
-  }
-  return content.url;
-}
-
 export function hasContent(message: Message) {
   if (typeof message.content === "string") {
-    return extractContentFromMessage(message).length > 0;
+    return contentTextOf(message).length > 0;
   }
   if (Array.isArray(message.content)) {
-    return extractContentFromMessage(message).length > 0;
+    return contentTextOf(message).length > 0;
   }
   return false;
 }
 
 export function isLikelyFinalAnswerContent(message: Message) {
+  const cached = likelyFinalAnswerCache.get(message);
+  if (cached !== undefined) return cached;
   const messageKind = message.additional_kwargs?.message_kind;
   // Realtime protocol semantics are authoritative. This keeps a short answer
   // in one stable lane from its first streamed token and prevents commentary
   // from being promoted merely because it contains a heading or grows long.
-  if (messageKind === "answer") return hasContent(message);
-  if (messageKind === "commentary") return false;
+  if (messageKind === "answer") {
+    const result = hasContent(message);
+    likelyFinalAnswerCache.set(message, result);
+    return result;
+  }
+  if (messageKind === "commentary") {
+    likelyFinalAnswerCache.set(message, false);
+    return false;
+  }
 
   // Compatibility only for legacy/API messages that predate messageKind.
-  const text = extractContentFromMessage(message);
-  if (!text) return false;
-  if (text.length > 320) return true;
-  if (/^#{1,3}\s+\S+/m.test(text)) return true;
-  if (/^\s*[一二三四五六七八九十]+[、.．]\s*\S+/m.test(text)) return true;
-  if (/^\s*\d+[.)、]\s+\S+/m.test(text) && text.split(/\n+/).length >= 4) {
-    return true;
+  const text = contentTextOf(message);
+  let result = false;
+  if (text) {
+    result =
+      text.length > 320 ||
+      /^#{1,3}\s+\S+/m.test(text) ||
+      /^\s*[一二三四五六七八九十]+[、.．]\s*\S+/m.test(text) ||
+      (/^\s*\d+[.)、]\s+\S+/m.test(text) && text.split(/\n+/).length >= 4) ||
+      (/\|.+\|/.test(text) && /-{3,}/.test(text));
   }
-  if (/\|.+\|/.test(text) && /-{3,}/.test(text)) return true;
-  return false;
+  likelyFinalAnswerCache.set(message, result);
+  return result;
 }
 
 export function hasReasoning(message: Message) {
   if (message.type !== "ai") {
     return false;
   }
+  const cached = reasoningCache.get(message);
+  if (cached !== undefined) return cached;
+  let result = false;
   if (typeof message.additional_kwargs?.reasoning_content === "string") {
-    return true;
-  }
-  if (Array.isArray(message.content)) {
+    result = true;
+  } else if (Array.isArray(message.content)) {
     const part = message.content[0];
     // Compatible with the Anthropic gateway
-    return part?.type === "thinking";
+    result = part?.type === "thinking";
+  } else if (typeof message.content === "string") {
+    result = splitInlineReasoning(message.content).reasoning !== null;
   }
-  if (typeof message.content === "string") {
-    return splitInlineReasoning(message.content).reasoning !== null;
-  }
-  return false;
+  reasoningCache.set(message, result);
+  return result;
 }
 
 export function hasToolCalls(message: Message) {
@@ -1050,68 +750,4 @@ function isSupersededApprovalTimeoutMessage(
     return false;
   }
   return hasLaterSuccessfulAssistant;
-}
-
-/**
- * Represents a file stored in message additional_kwargs.files.
- * Used for optimistic UI (uploading state) and structured file metadata.
- */
-export interface FileInMessage {
-  filename: string;
-  size: number; // bytes
-  path?: string; // virtual path, may not be set during upload
-  status?: "uploading" | "uploaded";
-}
-
-/**
- * Strip <uploaded_files> tag from message content.
- * Returns the content with the tag removed.
- */
-export function stripUploadedFilesTag(content: string): string {
-  return content
-    .replace(/<uploaded_files>[\s\S]*?<\/uploaded_files>/g, "")
-    .trim();
-}
-
-export function parseUploadedFiles(content: string): FileInMessage[] {
-  // Match <uploaded_files>...</uploaded_files> tag
-  const uploadedFilesRegex = /<uploaded_files>([\s\S]*?)<\/uploaded_files>/;
-
-  const match = content.match(uploadedFilesRegex);
-
-  if (!match) {
-    return [];
-  }
-
-  const uploadedFilesContent = match[1];
-
-  // Check if it's "No files have been uploaded yet."
-  if (uploadedFilesContent?.includes("No files have been uploaded yet.")) {
-    return [];
-  }
-
-  // Check if the backend reported no new files were uploaded in this message
-  if (uploadedFilesContent?.includes("(empty)")) {
-    return [];
-  }
-
-  // Parse file list
-  // Format: - filename (size)\n  Path: /path/to/file
-  const fileRegex = /- ([^\n(]+)\s*\(([^)]+)\)\s*\n\s*Path:\s*([^\n]+)/g;
-  const files: FileInMessage[] = [];
-  let fileMatch;
-
-  while ((fileMatch = fileRegex.exec(uploadedFilesContent ?? "")) !== null) {
-    const name = fileMatch[1]?.trim();
-    const sizeRaw = fileMatch[2]?.trim();
-    const path = fileMatch[3]?.trim();
-    if (!name || !path) continue;
-    files.push({
-      filename: name,
-      size: parseInt(sizeRaw ?? "", 10) || 0,
-      path,
-    });
-  }
-
-  return files;
 }

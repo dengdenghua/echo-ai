@@ -38,11 +38,9 @@ import { FileReferenceScope } from "@/core/navigation/file-reference";
 import { AutomationPreviewHost } from "@/components/workspace/automation-preview-host";
 import { PlanPanel } from "@/components/workspace/plan-panel";
 import { StreamingDebugger } from "@/components/workspace/streaming-debugger";
-import { ContextCompressionIndicator } from "@/components/workspace/context-compression-indicator";
 import { TeamWelcomeCard } from "@/components/workspace/team-welcome-card";
 import {
   usePlanActionHandler,
-  useRegenerateHandler,
 } from "@/components/workspace/use-thread-page";
 import { SubtasksProvider } from "@/core/tasks/context";
 import { useDeferredRouteCommit } from "@/core/router/use-deferred-route-commit";
@@ -155,7 +153,7 @@ import {
   useWorkDirSelection,
 } from "./use-thread-workspace";
 import {
-  useDirectTurnSenders,
+  useConversationTurnSenders,
   useNetworkAuthorizationRegen,
   useNewThreadRoutePromotion,
   usePendingNewSessionSend,
@@ -173,12 +171,8 @@ import {
   useWorkbenchSurfaceState,
 } from "./use-workbench-surface";
 
-/**
- * Plain chat workspace. Mirrors the team / code page architecture
- * (`ThreadProviders → ChatBox → ChatPageLayout`) so headers, message
- * list, composer, and Welcome state all share the same Echo-style
- * design. No file tree, no team-mode picker — just the conversation.
- */
+/** Plain chat workspace: `ThreadProviders → ChatBox → ChatPageLayout`, sharing
+ * the team/code header, list and composer architecture. */
 export default function RealtimePage() {
   const chatState = useThreadChat();
 
@@ -430,14 +424,14 @@ function RealtimePageContent({
   // persona. Runtime focus events still take precedence by marking the tab as
   // touched before this passive defaulting effect can run.
   useEffect(() => {
-    if (boundProjectQuery.isPending || agentWorkbenchTabTouched) return;
+    if (boundProjectQuery.isLoading || agentWorkbenchTabTouched) return;
     setAgentWorkbenchTab(
       preferredWorkbenchTab(effectiveAgentId, Boolean(boundProjectQuery.data)),
     );
   }, [
     agentWorkbenchTabTouched,
     boundProjectQuery.data,
-    boundProjectQuery.isPending,
+    boundProjectQuery.isLoading,
     effectiveAgentId,
     setAgentWorkbenchTab,
     threadId,
@@ -693,9 +687,9 @@ function RealtimePageContent({
       undefined,
     principal: user?.actor_id || user?.user_id || "local",
     roleBackend: perspectiveDisplayAgent?.capabilities?.execution_backend,
-    // General/Design and directory scope do not determine task intent.
-    // Automatic selection is resolved by the host from the submitted request.
+    // General/Design and directory scope do not imply task intent: the host decides.
     codingTask: false,
+    modelName: settings.context.model_name,
     orchestrated: collaborationEnabled,
     nativeTopology: collaborationEnabled && teamModeIntent === "cluster",
     enabled: !embeddedDesignChat && !authLoading,
@@ -963,6 +957,7 @@ function RealtimePageContent({
     maxContextTokens,
     contextTokens,
     contextSegments,
+    sessionContext,
     handleCompressContext,
   } = useContextWindow({
     threadId,
@@ -984,7 +979,6 @@ function RealtimePageContent({
     commitThreadRoute,
   });
 
-  useRegenerateHandler(thread, sendMessage, threadId);
   usePlanActionHandler(sendMessage, threadId);
 
   const { pendingNetworkRegen, handleAuthorizeNetwork } =
@@ -1180,7 +1174,7 @@ function RealtimePageContent({
   };
   usePendingNewSessionSend({ ...turnSenderInput, isNewThread });
   const { handleSendFollowUp, handleRetryTask } =
-    useDirectTurnSenders(turnSenderInput);
+    useConversationTurnSenders({ ...turnSenderInput, thread });
   const {
     handleModeChange,
     handleModelChange,
@@ -1246,6 +1240,7 @@ function RealtimePageContent({
     selectArtifact,
   });
   const openFinalArtifactPanel = useArtifactOpenRequests({
+    threadId,
     openWorkbenchArtifact,
     finalArtifactEntries,
   });
@@ -1403,6 +1398,10 @@ function RealtimePageContent({
                     }
                     rightPanelMenu={
                       <RightPanelMenu
+                        key={`right-panel:${threadId}`}
+                        threadId={threadId}
+                        workbenchTab={agentWorkbenchTab}
+                        onRestoreWorkbench={selectAgentWorkbenchTab}
                         activePage={activeRightPanel}
                         artifactCount={artifactCount}
                         hasAgentWorkbench={canOpenAgentWorkbench}
@@ -1419,7 +1418,6 @@ function RealtimePageContent({
                         onOpenResearchHistory={openResearchHistoryPanel}
                       />
                     }
-                    activeRightPanel={activeRightPanel}
                     recorderPluginEnabled={recorderPluginEnabled}
                     recIsRecording={recIsRecording}
                     setRecOverlayOpen={setRecOverlayOpen}
@@ -1439,6 +1437,10 @@ function RealtimePageContent({
                     lastTurnUserInput={lastTurnUserInput}
                     onOpenDiff={handleOpenDiff}
                     openWorkbenchArtifact={openWorkbenchArtifact}
+                    openArtifactsPanel={openArtifactsPanel}
+                    workLocation={workLocation}
+                    executionSelection={executionSelection}
+                    sessionContext={sessionContext}
                     connectedChannels={connectedChannels}
                     showAutomationPanel={showAutomationPanel}
                     toggleAutomationPanel={toggleAutomationPanel}
@@ -1561,7 +1563,7 @@ function RealtimePageContent({
                     modelName={settings.context.model_name}
                     selectedExecutionEngine={selectedExecutionEngine}
                     isStopping={isStopping}
-                    handleSubmit={handleSubmit}
+                    handleSubmit={handleSubmit} onPrefillTemplate={setComposerSeed}
                     chatInput={
                       <RealtimeChatInput
                         threadId={threadId}
@@ -1718,7 +1720,7 @@ function RealtimePageContent({
                       isGroupConversation={isGroupConversation}
                       collaborationTeamName={collaborationTeamName}
                       headerThreadTitle={headerThreadTitle}
-                      handleRetryTask={handleRetryTask}
+                      onProjectCommand={handleSendFollowUp}
                       canManageHumanInvites={canManageHumanInvites}
                       handleOpenHumanInvite={handleOpenHumanInvite}
                       closeAgentWorkbenchPanel={closeAgentWorkbenchPanel}
@@ -1758,13 +1760,6 @@ function RealtimePageContent({
 
         {/* 流式调试面板 */}
         <StreamingDebugger events={allToolEvents} />
-
-        {/* 上下文压缩进度指示器 */}
-        <ContextCompressionIndicator
-          isCompressing={isCompressingContext}
-          contextTokens={contextTokens}
-          maxContextTokens={maxContextTokens}
-        />
         </FileReferenceScope.Provider>
       </ThreadProviders>
     </SubtasksProvider>

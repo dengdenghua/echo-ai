@@ -31,8 +31,22 @@ export interface ExecutionEngineCopy {
   legacyNotice: string;
   autoDescription: (current?: string) => string;
   opencodeDescription: string;
+  codebuddyDescription: string;
+  codebuddyCheckSetup: string;
+  codebuddyModelUnavailable: string;
+  antigravityDescription: string;
+  antigravityCheckSetup: string;
+  antigravityModelUnavailable: string;
+  dshDescription: string;
+  dshCheckSetup: string;
+  dshModelUnavailable: string;
+  acpDescription: string;
+  acpCheckSetup: string;
+  acpModelUnavailable: string;
   codexDescription: string;
   executedBy: (engine: string) => string;
+  /** The quiet label under an answer, so an engine never reads as a name. */
+  engineBadge: (engine: string) => string;
   /** Freshness of the engine's last real chat call (engineVerificationLabel). */
   verification: { verified: string; failed: string; configured: string };
   /** A sent message the selected engine could not start (turn error
@@ -46,6 +60,26 @@ export interface ExecutionEngineCopy {
 }
 
 const zhCN: ExecutionEngineCopy = {
+  codebuddyModelUnavailable: "当前配置不可用，请重新选择模型",
+  codebuddyDescription:
+    "使用 CodeBuddy 中国站官方账号与积分，工具与审批由 Echo 管理。",
+  codebuddyCheckSetup: "请先在终端安装 CodeBuddy CLI 并登录。",
+  antigravityDescription:
+    "使用 Google Antigravity CLI (agy) 调用 Gemini 4 / 3.8 模型，工具与审批由 Echo 管理。",
+  antigravityCheckSetup:
+    "请先安装 Antigravity CLI（agy），并在终端运行 agy 完成登录。",
+  antigravityModelUnavailable:
+    "当前 Antigravity 模型不可用，请重新选择或切换默认模型",
+  dshDescription:
+    "使用 DeepSeek 官方 Harness (dsh) ACP 内核运行 DeepSeek 模型，工具与审批由 Echo 管理。",
+  dshCheckSetup:
+    "请先在 HUB 安装 DeepSeek Harness (dsh)，并在设置中配置 API Key 或完成登录。",
+  dshModelUnavailable: "当前 DeepSeek Harness 模型不可用，请重新选择模型",
+  acpDescription:
+    "使用 HUB 中接入的自定义标准 ACP Agent（如 Claude Code、Gemini CLI 等），由 Echo 托管工具与审批。",
+  acpCheckSetup:
+    "请先在 HUB「应用 → 执行引擎 → 自定义 ACP 引擎」中添加并启用至少一个可用的 ACP Agent。",
+  acpModelUnavailable: "当前自定义 ACP 引擎不可用，请在 HUB 检查配置与连通性",
   title: "执行引擎",
   auto: "自动",
   legacyNative: "原生兼容模式",
@@ -68,9 +102,11 @@ const zhCN: ExecutionEngineCopy = {
   legacyNotice: "此会话保留了旧版原生配置，可切换到下方执行引擎。",
   autoDescription: (current) =>
     `按任务自动选择${current ? ` · 当前 ${current}` : ""}`,
-  opencodeDescription: "使用 OpenCode 身份，支持官方免费模型",
+  opencodeDescription:
+    "使用 OpenCode 身份，支持免费模型（需连接 OpenCode Zen 并填入 API Key）",
   codexDescription: "使用 Codex 身份执行当前任务",
   executedBy: (engine) => `实际执行引擎：${engine}`,
+  engineBadge: (engine) => `${engine} 引擎`,
   verification: {
     verified: "最近会话调用通过",
     failed: "最近会话调用失败，可重试",
@@ -93,12 +129,37 @@ const zhCN: ExecutionEngineCopy = {
       configuration_unavailable: "暂时无法读取 Codex 配置，请稍后重试。",
     },
     codexFallback: "Codex 暂时无法运行这条消息。",
-    switchEngine: "也可以把执行引擎换成 OpenCode，用它的免费模型继续。",
+    switchEngine:
+      "也可以把执行引擎换成 OpenCode，用免费模型继续（需连接 OpenCode Zen 并填入 API Key）。",
     opencode: "OpenCode 暂时无法运行这条消息，请检查 OpenCode 安装和模型配置。",
   },
 };
 
 const enUS: ExecutionEngineCopy = {
+  codebuddyModelUnavailable:
+    "Unavailable in this configuration; choose another model",
+  codebuddyDescription:
+    "Use the official CodeBuddy China account and credits with Echo tools and approvals.",
+  codebuddyCheckSetup:
+    "Install CodeBuddy CLI and sign in from a terminal first.",
+  antigravityDescription:
+    "Use Google Antigravity CLI (agy) with Gemini 4 / 3.8 models and Echo host approvals.",
+  antigravityCheckSetup:
+    "Install Antigravity CLI (agy) and run agy in a terminal to sign in first.",
+  antigravityModelUnavailable:
+    "Unavailable in this configuration; choose another Antigravity model",
+  dshDescription:
+    "Use official DeepSeek Harness (dsh) over ACP with Echo host tools and approvals.",
+  dshCheckSetup:
+    "Install DeepSeek Harness (dsh) in HUB and configure an API key or sign in under Settings.",
+  dshModelUnavailable:
+    "Unavailable in this configuration; choose another DeepSeek Harness model",
+  acpDescription:
+    "Run a custom stdio ACP agent configured in HUB (Claude Code, Gemini CLI, etc.) with Echo host tools and approvals.",
+  acpCheckSetup:
+    "Add and enable at least one custom ACP agent in HUB Applications -> Execution engines first.",
+  acpModelUnavailable:
+    "Selected custom ACP engine is unavailable; check its setup in HUB.",
   title: "Execution engine",
   auto: "Auto",
   legacyNative: "Legacy native mode",
@@ -124,9 +185,10 @@ const enUS: ExecutionEngineCopy = {
   autoDescription: (current) =>
     `Choose per task${current ? ` · currently ${current}` : ""}`,
   opencodeDescription:
-    "Use the OpenCode identity with official free or connected Zen models",
+    "Use the OpenCode identity with free models (connect OpenCode Zen and enter an API key)",
   codexDescription: "Run this task with the Codex identity",
   executedBy: (engine) => `Executed by ${engine}`,
+  engineBadge: (engine) => `${engine} engine`,
   verification: {
     verified: "Recent session call verified",
     failed: "Recent session call failed; retry available",
@@ -154,13 +216,37 @@ const enUS: ExecutionEngineCopy = {
     },
     codexFallback: "Codex cannot run this message right now.",
     switchEngine:
-      " You can also switch the execution engine to OpenCode and continue with its free models.",
+      " You can also switch the execution engine to OpenCode and continue with its free models (connect OpenCode Zen and enter an API key).",
     opencode:
       "OpenCode cannot run this message right now. Check the OpenCode installation and model configuration.",
   },
 };
 
 const jaJP: ExecutionEngineCopy = {
+  codebuddyModelUnavailable:
+    "現在の設定では利用できません。モデルを選び直してください",
+  codebuddyDescription:
+    "CodeBuddy 中国版の公式アカウントとクレジットを使用し、ツールと承認は Echo が管理します。",
+  codebuddyCheckSetup:
+    "CodeBuddy CLI をインストールし、ターミナルでログインしてください。",
+  antigravityDescription:
+    "Google Antigravity CLI (agy) で Gemini 4 / 3.8 モデルを使用し、ツールと承認は Echo が管理します。",
+  antigravityCheckSetup:
+    "Antigravity CLI (agy) をインストールし、ターミナルで agy を実行してログインしてください。",
+  antigravityModelUnavailable:
+    "現在の設定では利用できません。Antigravity モデルを選び直してください",
+  dshDescription:
+    "DeepSeek 公式 Harness (dsh) を ACP 経由で実行し、ツールと承認は Echo が管理します。",
+  dshCheckSetup:
+    "HUB から DeepSeek Harness (dsh) をインストールし、設定で API キーまたはログインを設定してください。",
+  dshModelUnavailable:
+    "現在の設定では利用できません。DeepSeek Harness モデルを選び直してください",
+  acpDescription:
+    "HUB に登録されたカスタム ACP エージェント（Claude Code / Gemini CLI など）を Echo のツールと承認管理で実行します。",
+  acpCheckSetup:
+    "先に HUB「アプリ → 実行エンジン」からカスタム ACP エンジンを追加・有効化してください。",
+  acpModelUnavailable:
+    "選択中のカスタム ACP エンジンは利用できません。HUB で設定を確認してください",
   title: "実行エンジン",
   auto: "自動",
   legacyNative: "旧ネイティブ互換モード",
@@ -185,9 +271,11 @@ const jaJP: ExecutionEngineCopy = {
     "このセッションには旧ネイティブ設定が残っています。下の実行エンジンに切り替えられます。",
   autoDescription: (current) =>
     `タスクごとに自動選択${current ? ` · 現在 ${current}` : ""}`,
-  opencodeDescription: "OpenCode の ID で実行します。公式の無料モデルに対応",
+  opencodeDescription:
+    "OpenCode の ID で実行します。無料モデルに対応（OpenCode Zen の接続と API キーが必要）",
   codexDescription: "このタスクを Codex の ID で実行します",
   executedBy: (engine) => `実行エンジン：${engine}`,
+  engineBadge: (engine) => `${engine} エンジン`,
   verification: {
     verified: "最近のセッション呼び出しは成功しました",
     failed: "最近のセッション呼び出しは失敗しました。再試行できます",
@@ -215,13 +303,36 @@ const jaJP: ExecutionEngineCopy = {
     },
     codexFallback: "Codex は現在このメッセージを実行できません。",
     switchEngine:
-      "実行エンジンを OpenCode に切り替えて、無料モデルで続けることもできます。",
+      "実行エンジンを OpenCode に切り替えて、無料モデルで続けることもできます（OpenCode Zen の接続と API キーが必要）。",
     opencode:
       "OpenCode は現在このメッセージを実行できません。OpenCode のインストールとモデル設定を確認してください。",
   },
 };
 
 const koKR: ExecutionEngineCopy = {
+  codebuddyModelUnavailable:
+    "현재 구성에서 사용할 수 없습니다. 모델을 다시 선택하세요",
+  codebuddyDescription:
+    "CodeBuddy 중국 공식 계정과 크레딧을 사용하며 도구와 승인은 Echo에서 관리합니다.",
+  codebuddyCheckSetup: "CodeBuddy CLI를 설치하고 터미널에서 로그인하세요.",
+  antigravityDescription:
+    "Google Antigravity CLI(agy)로 Gemini 4 / 3.8 모델을 사용하며 도구와 승인은 Echo에서 관리합니다.",
+  antigravityCheckSetup:
+    "Antigravity CLI(agy)를 설치하고 터미널에서 agy를 실행해 로그인하세요.",
+  antigravityModelUnavailable:
+    "현재 구성에서 사용할 수 없습니다. Antigravity 모델을 다시 선택하세요",
+  dshDescription:
+    "DeepSeek 공식 Harness(dsh)를 ACP로 실행하며 도구와 승인은 Echo에서 관리합니다.",
+  dshCheckSetup:
+    "HUB에서 DeepSeek Harness(dsh)를 설치하고 설정에서 API 키를 입력하거나 로그인하세요.",
+  dshModelUnavailable:
+    "현재 구성에서 사용할 수 없습니다. DeepSeek Harness 모델을 다시 선택하세요",
+  acpDescription:
+    "HUB에 등록된 사용자 정의 ACP 에이전트(Claude Code, Gemini CLI 등)를 Echo 도구 및 승인 제어와 함께 실행합니다.",
+  acpCheckSetup:
+    "먼저 HUB '앱 -> 실행 엔진'에서 사용자 정의 ACP 에이전트를 추가하고 활성화하세요.",
+  acpModelUnavailable:
+    "선택한 사용자 정의 ACP 엔진을 사용할 수 없습니다. HUB에서 구성을 확인하세요",
   title: "실행 엔진",
   auto: "자동",
   legacyNative: "기존 네이티브 호환 모드",
@@ -245,9 +356,11 @@ const koKR: ExecutionEngineCopy = {
     "이 세션에는 기존 네이티브 설정이 남아 있습니다. 아래 실행 엔진으로 전환할 수 있습니다.",
   autoDescription: (current) =>
     `작업마다 자동 선택${current ? ` · 현재 ${current}` : ""}`,
-  opencodeDescription: "OpenCode ID로 실행하며 공식 무료 모델을 지원합니다",
+  opencodeDescription:
+    "OpenCode ID로 실행하며 무료 모델을 지원합니다(OpenCode Zen 연결과 API 키 필요)",
   codexDescription: "이 작업을 Codex ID로 실행합니다",
   executedBy: (engine) => `실행 엔진: ${engine}`,
+  engineBadge: (engine) => `${engine} 엔진`,
   verification: {
     verified: "최근 세션 호출 성공",
     failed: "최근 세션 호출 실패, 다시 시도할 수 있음",
@@ -275,7 +388,7 @@ const koKR: ExecutionEngineCopy = {
     },
     codexFallback: "Codex가 지금 이 메시지를 실행할 수 없습니다.",
     switchEngine:
-      " 실행 엔진을 OpenCode로 바꿔 무료 모델로 계속할 수도 있습니다.",
+      " 실행 엔진을 OpenCode로 바꿔 무료 모델로 계속할 수도 있습니다(OpenCode Zen 연결과 API 키 필요).",
     opencode:
       "OpenCode가 지금 이 메시지를 실행할 수 없습니다. OpenCode 설치와 모델 구성을 확인하세요.",
   },
@@ -299,6 +412,10 @@ export function engineSelectionFailureMessage(
   reason: string | undefined,
   detail: string,
 ): string {
+  if (engine === "codebuddy") return detail || copy.codebuddyCheckSetup;
+  if (engine === "antigravity") return detail || copy.antigravityCheckSetup;
+  if (engine === "dsh") return detail || copy.dshCheckSetup;
+  if (engine === "acp") return detail || copy.acpCheckSetup;
   if (engine === "opencode") {
     // OpenCode readiness reasons are already written for people (Chinese).
     return /\p{Script=Han}/u.test(detail) ? detail : copy.turnBlocked.opencode;

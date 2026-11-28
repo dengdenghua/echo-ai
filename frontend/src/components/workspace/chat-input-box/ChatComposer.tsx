@@ -1,26 +1,24 @@
+import { isBackgroundResumeMessageId, isBackgroundResumePrompt } from "@/core/threads/background-resume";
+import { ComposerModelControl } from "./ComposerModelControl";
 import { getLocalSettings } from "@/core/settings/local";
-import { StreamingSendActions } from "./StreamingSendActions";
+import { ConnectionStatusBanner, StreamingSendActions } from "./StreamingSendActions";
 import { queueFollowup } from "@/core/threads/task-interaction";
 import {
+  AtSignIcon,
   BookOpenIcon,
-  ExternalLinkIcon,
-  FileIcon,
   FlagIcon,
-  FolderKanbanIcon,
+  TargetIcon,
   ImageIcon,
   ListTodoIcon,
   Loader2Icon,
+  Maximize2Icon,
+  Minimize2Icon,
   MonitorIcon,
   PuzzleIcon,
-  SearchIcon,
-  SendHorizontalIcon,
-  Settings2Icon,
-  WifiOffIcon,
-  ZapIcon,
+  ArrowUpIcon,
+  SparklesIcon,
   MapIcon,
   PaperclipIcon,
-  PlusIcon,
-  SlidersHorizontalIcon,
   SquareIcon,
   PlayIcon,
   XIcon,
@@ -38,12 +36,14 @@ import { toast } from "sonner";
 import { useMentionAutocomplete } from "../mention-autocomplete";
 
 import { swallow } from "@/core/utils/log";
-import { currentActorId } from "@/core/auth/api";
+import { currentActorId, currentActorScope } from "@/core/auth/api";
 import {
   consumeComposerImageEntries,
   rememberLastComposerTarget,
 } from "@/core/composer-image-inbox";
 import { useI18n } from "@/core/i18n/hooks";
+import { composerActionsCopy } from "@/core/i18n/locales/composer-actions";
+import { workbenchUxCopy } from "@/core/i18n/locales/workbench-ux";
 import { useModels } from "@/core/models/hooks";
 import { usePlugins } from "@/core/plugins/hooks";
 import { useSkills } from "@/core/skills/hooks";
@@ -52,23 +52,11 @@ import {
   saveComposerDraft,
 } from "@/core/threads/composer-draft";
 import { EvolutionIndicator } from "../evolution-indicator";
-import { ModelPicker, type PickerModel } from "../model-picker";
-import { CoderEngineControl } from "../coder-engine-control";
+import { type PickerModel } from "../model-picker";
 import { PreviewRefreshIndicator } from "../preview-refresh-indicator";
 import { tryLocalSlash } from "../local-slash-dispatch";
 import { useSlashTypeahead } from "../use-slash-typeahead";
 import { PermissionIndicator } from "../permission-indicator";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { useEvent } from "@/core/events/event-bus";
 import { normalizePermissionMode } from "@/core/permissions";
@@ -103,9 +91,8 @@ import {
 } from "./helpers";
 import { MentionPicker } from "./MentionPicker";
 import { FileAttachment } from "./FileAttachment";
+import { ComposerToolsMenu } from "./ComposerToolsMenu";
 import { ResearchSourcePicker } from "./ResearchSourcePicker";
-import { AutomationTargetControl } from "./AutomationTargetControl";
-import { FileTree } from "../file-tree";
 
 /**
  * The main chat composer card: textarea + file attachments + deep-research
@@ -142,7 +129,7 @@ export function ChatComposer({
   permissionMode,
   reasoningEffort,
   modelProfileControl = false,
-  executionEngine = "echo",
+  executionEngine = "echo", executionEngineReady, onExecutionEngineChange,
   executionEngineControl,
   onPermissionModeChange,
   onReasoningEffortChange,
@@ -158,33 +145,32 @@ export function ChatComposer({
   isUploading = false,
   className,
 }: ChatInputBoxProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const uxCopy = workbenchUxCopy(locale);
   const { models } = useModels();
   // Async attachment work must never outlive the conversation that started
   // it. Replace the scope during the route commit so abandoned concurrent
   // renders cannot invalidate the still-visible conversation.
-  const composerThreadScopeRef = useRef({ threadId, generation: 0 });
+  const composerThreadScopeRef = useRef({ threadId, generation: 0, actorScope: currentActorScope() });
   useLayoutEffect(() => {
     if (Object.is(composerThreadScopeRef.current.threadId, threadId)) return;
-    composerThreadScopeRef.current = {
-      threadId,
-      generation: composerThreadScopeRef.current.generation + 1,
-    };
+    const previous = composerThreadScopeRef.current;
+    composerThreadScopeRef.current = { ...previous, threadId, generation: previous.generation + 1 };
   }, [threadId]);
   const [draft, setDraft] = useState(
     () =>
       // A per-thread draft survives thread switches and reloads. defaultValue
       // (external injection, e.g. "retry this message") wins when present.
-      defaultValue || (loadComposerDraft(draftStorageKey) ?? ""),
+      defaultValue || (loadComposerDraft(draftStorageKey, composerThreadScopeRef.current.actorScope) ?? ""),
   );
   const quoteStorageKey = `quote:${draftStorageKey ?? "__new__"}`;
   const [quoteState, setQuoteState] = useState(() => ({
-    key: quoteStorageKey, text: loadComposerDraft(quoteStorageKey) ?? "",
+    key: quoteStorageKey, text: loadComposerDraft(quoteStorageKey, composerThreadScopeRef.current.actorScope) ?? "",
   }));
   const quoteText = quoteState.key === quoteStorageKey
-    ? quoteState.text : (loadComposerDraft(quoteStorageKey) ?? "");
+    ? quoteState.text : (loadComposerDraft(quoteStorageKey, composerThreadScopeRef.current.actorScope) ?? "");
   const setQuoteText = useCallback((text: string) => {
-    saveComposerDraft(quoteStorageKey, text);
+    saveComposerDraft(quoteStorageKey, text, composerThreadScopeRef.current.actorScope);
     setQuoteState({ key: quoteStorageKey, text });
   }, [quoteStorageKey]);
   // Restore the stored draft when the composer moves to a different thread
@@ -195,14 +181,14 @@ export function ChatComposer({
     // The debounced persistence effect is cancelled by navigation. Flush the
     // old value synchronously before restoring the destination thread so a
     // quick switch cannot lose the user's last 300 ms of typing.
-    saveComposerDraft(prevDraftThreadRef.current, draft);
+    saveComposerDraft(prevDraftThreadRef.current, draft, composerThreadScopeRef.current.actorScope);
     prevDraftThreadRef.current = draftStorageKey;
-    setDraft(loadComposerDraft(draftStorageKey) ?? "");
+    setDraft(loadComposerDraft(draftStorageKey, composerThreadScopeRef.current.actorScope) ?? "");
   }, [draft, draftStorageKey]);
   // Persist the draft (debounced) so a reload never loses half-typed text.
   useEffect(() => {
     const timer = setTimeout(
-      () => saveComposerDraft(draftStorageKey, draft),
+      () => saveComposerDraft(draftStorageKey, draft, composerThreadScopeRef.current.actorScope),
       300,
     );
     return () => clearTimeout(timer);
@@ -216,7 +202,7 @@ export function ChatComposer({
     // Flush the latest committed value, including an empty draft after Send.
     const flush = () => {
       const current = committedDraftRef.current;
-      saveComposerDraft(current.threadId, current.draft);
+      saveComposerDraft(current.threadId, current.draft, composerThreadScopeRef.current.actorScope);
     };
     window.addEventListener("pagehide", flush);
     return () => {
@@ -240,10 +226,18 @@ export function ChatComposer({
   const [researchConfigOpen, setResearchConfigOpen] = useState(false);
   const submitLockRef = useRef(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  useLayoutEffect(() => {
+    if (!autoFocus) return;
+    // Lazy conversation loading must not dismiss an application menu that
+    // the user already opened while waiting for the composer.
+    if (document.activeElement?.closest('[role="dialog"], [role="menu"], [role="listbox"]')) return;
+    textareaRef.current?.focus();
+  }, [autoFocus]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
   const [skillSearch, setSkillSearch] = useState("");
+  const [editorExpanded, setEditorExpanded] = useState(false);
   // Images attached to the next message via paste / drop / file-picker.
   // Stored separately from research materials so they ride the
   // multimodal `images` channel into sendMessage rather than going
@@ -303,6 +297,7 @@ export function ChatComposer({
     setUploadingMaterials(false);
     setCapturingAppshot(false);
     setMaterialError(null);
+    setEditorExpanded(false);
     resetAttachmentUploads();
     if (fileInputRef.current) fileInputRef.current.value = "";
     if (contextFileInputRef.current) contextFileInputRef.current.value = "";
@@ -349,6 +344,35 @@ export function ChatComposer({
       const len = textareaRef.current?.value.length ?? 0;
       textareaRef.current?.setSelectionRange(len, len);
     }, 10);
+  });
+
+  const cardDrafts = useRef(new Map<string, { threadId: string; original: string; recovery: string }>());
+  useEffect(() => { cardDrafts.current.clear(); }, [threadId]);
+  useEvent("composer:request-settled", ({ threadId: target, clientMessageId, result }) => {
+    const saved = cardDrafts.current.get(clientMessageId);
+    cardDrafts.current.delete(clientMessageId);
+    if (result === "confirmed" && saved && target === threadId && saved.threadId === threadId) {
+      setDraft((current) => current === saved.recovery ? saved.original : current);
+    }
+  });
+  useEvent("composer:submit-request", (request) => {
+    if (request.threadId !== threadId) return;
+    // Retain the existing draft and attachments. A card action submits only
+    // its own text and keeps it recoverable until a server receipt arrives.
+    const original = draft;
+    const parsed = parseComposerDraft(original);
+    const recovery = serializeComposerDraft({ ...parsed, body: parsed.body.trimEnd().endsWith(request.text) ? parsed.body : [parsed.body, request.text].filter(Boolean).join("\n\n") });
+    cardDrafts.current.set(request.clientMessageId, { threadId: request.threadId, original, recovery });
+    setDraft(recovery);
+    if (disabled || !readyForMutations || !onSubmit) {
+      request.onResult("failed");
+      return;
+    }
+    try {
+      if (onSubmit({ text: request.text, clientMessageId: request.clientMessageId }) === false) request.onResult("failed");
+    } catch {
+      request.onResult("failed");
+    }
   });
 
   useEffect(() => {
@@ -457,13 +481,12 @@ export function ChatComposer({
   // Attachments have to land before the message can go: sending mid-transfer
   // is what produced a picture the model never received. A failed attachment
   // blocks too — silently dropping it is worse than making the user decide.
-  const isBusy =
-    disabled ||
+  const isPending =
     isStopping ||
     uploadingMaterials ||
     isUploading ||
-    attachmentUploads.isUploading ||
-    attachmentUploads.hasFailed;
+    attachmentUploads.isUploading;
+  const isBusy = disabled || isPending || attachmentUploads.hasFailed;
   const submissionBlocked = !readyForMutations;
   const [connectionWaitVisible, setConnectionWaitVisible] = useState(false);
   useEffect(() => {
@@ -582,14 +605,22 @@ export function ChatComposer({
   // empty — if the user already started retyping, theirs wins.
   useEffect(() => {
     const handler = (
-      event: CustomEvent<{ threadId?: string | null; text?: string | null }>,
+      event: CustomEvent<{
+        threadId?: string | null;
+        text?: string | null;
+        clientMessageId?: string | null;
+      }>,
     ) => {
       const detail = event.detail;
       if (detail?.threadId && threadId && detail.threadId !== threadId) {
         return;
       }
       const lostText = detail?.text ?? "";
-      if (!lostText) return;
+      if (
+        !lostText ||
+        isBackgroundResumeMessageId(detail?.clientMessageId) ||
+        isBackgroundResumePrompt(lostText)
+      ) return;
       setDraft((current) => (current.trim() ? current : lostText));
       setTimeout(() => textareaRef.current?.focus(), 0);
     };
@@ -679,6 +710,7 @@ export function ChatComposer({
       })
     ) {
       setDraft("");
+      setEditorExpanded(false);
       releaseSubmitLock();
       return;
     }
@@ -763,6 +795,7 @@ export function ChatComposer({
             : "",
         );
         setPendingFiles([]);
+        setEditorExpanded(false);
       }
       return;
     }
@@ -797,6 +830,7 @@ export function ChatComposer({
           })
         : "",
     );
+    setEditorExpanded(false);
     attachmentUploads.reset();
     if (pendingFiles.length > 0) {
       setPendingFiles([]);
@@ -966,6 +1000,40 @@ export function ChatComposer({
     window.setTimeout(() => textareaRef.current?.focus(), 0);
   }, []);
 
+  const handleQuickMention = useCallback(() => {
+    setDraft((current) => {
+      const parsed = parseComposerDraft(current);
+      const body = parsed.body;
+      const nextBody = !body || /\s$/.test(body) ? `${body}@` : `${body} @`;
+      return serializeComposerDraft({ ...parsed, body: nextBody });
+    });
+    window.setTimeout(() => {
+      const input = textareaRef.current;
+      if (!input) return;
+      input.focus();
+      const len = input.value.length;
+      input.setSelectionRange(len, len);
+    }, 0);
+  }, []);
+
+  const handleQuickSlash = useCallback(() => {
+    if (visibleDraft.trim()) {
+      setToolsMenuOpen(true);
+      return;
+    }
+    setVisibleDraft("/");
+    window.setTimeout(() => {
+      const input = textareaRef.current;
+      if (!input) return;
+      input.focus();
+      const len = input.value.length;
+      input.setSelectionRange(len, len);
+    }, 0);
+  }, [setVisibleDraft, visibleDraft]);
+
+  const showExpandToggle =
+    editorExpanded || visibleDraft.length > 140 || visibleDraft.includes("\n");
+
   const openHubCatalog = useCallback(
     (tab: "plugins" | "skills", view?: "installed" | "all") => {
       const params = new URLSearchParams({ surface: "chat", tab });
@@ -1002,7 +1070,7 @@ export function ChatComposer({
         file.type.toLowerCase().startsWith("image/"),
       );
       if (arr.length === 0) return;
-      const sourceLabel = options?.sourceLabel?.trim() || "图片";
+      const sourceLabel = options?.sourceLabel?.trim() || composerActionsCopy(locale).imageAttachment;
       // Being in the composer *is* being uploaded: start the transfer now so
       // the chip can show real progress and send can wait on it.
       attachmentUploads.start(
@@ -1038,7 +1106,7 @@ export function ChatComposer({
         return next;
       });
     },
-    [attachmentUploads],
+    [attachmentUploads, locale],
   );
   const removePendingImage = useCallback((index: number) => {
     setPendingImages((current) => {
@@ -1183,7 +1251,7 @@ export function ChatComposer({
     void Promise.all(
       queued.map(async (entry) => ({
         file: await dataUrlToFile(entry.dataUrl, entry.filename),
-        sourceLabel: entry.sourceLabel?.trim() || "浏览器截图",
+        sourceLabel: entry.sourceLabel?.trim() || composerActionsCopy(locale).browserScreenshot,
       })),
     ).then((entries) => {
       if (cancelled || composerThreadScopeRef.current !== threadScope) {
@@ -1196,13 +1264,13 @@ export function ChatComposer({
       addPendingImages(files, {
         sourceLabel:
           entries.find((entry) => entry.file instanceof File)?.sourceLabel ||
-          "浏览器截图",
+          composerActionsCopy(locale).browserScreenshot,
       });
     });
     return () => {
       cancelled = true;
     };
-  }, [addPendingImages, threadId]);
+  }, [addPendingImages, locale, threadId]);
   // Same recovery path for failed image-only sends: if the turn never
   // started, hand the images back to the composer so the user doesn't
   // have to paste or pick the screenshot again. We also expose the
@@ -1222,7 +1290,7 @@ export function ChatComposer({
           : "";
       if (images.length > 0) {
         addPendingImages(images, {
-          sourceLabel: detail?.sourceLabel?.trim() || "浏览器截图",
+          sourceLabel: detail?.sourceLabel?.trim() || composerActionsCopy(locale).browserScreenshot,
         });
       }
       if (contextText) {
@@ -1248,7 +1316,7 @@ export function ChatComposer({
         handler as EventListener,
       );
     };
-  }, [addPendingImages, threadId]);
+  }, [addPendingImages, locale, threadId]);
   const handlePasteImages = useCallback(
     (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
       const items = event.clipboardData?.items;
@@ -1397,52 +1465,19 @@ export function ChatComposer({
       data-testid="chat-composer"
       className={cn(
         "group relative",
-        "rounded-2xl border border-border bg-card shadow-[var(--shadow-xs)]",
+        "rounded-2xl border border-border/85 bg-card/90 backdrop-blur-md shadow-[0_2px_12px_-4px_rgba(0,0,0,0.06)]",
         "transition-[background-color,border-color,box-shadow] duration-base ease-out",
         "hover:border-border-default",
-        "focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/15 focus-within:shadow-[var(--shadow-elevated)]",
+        "focus-within:border-primary/45 focus-within:bg-card focus-within:ring-2 focus-within:ring-primary/15 focus-within:shadow-[0_6px_24px_-8px_rgba(0,0,0,0.10)]",
         className,
       )}
     >
       {showConnectionStatus ? (
-        <div
-          data-testid="chat-connection-status"
-          role="status"
-          aria-live="polite"
-          aria-atomic="true"
-          className={cn(
-            "mx-2 mt-2 flex min-h-7 items-center gap-2 rounded-lg px-2 py-1 text-xs",
-            connectionPhase === "recovery_error"
-              ? "bg-destructive/8 text-destructive"
-              : "bg-muted/50 text-muted-foreground",
-          )}
-        >
-          {connectionPhase === "recovery_error" ? (
-            <WifiOffIcon className="size-3.5 shrink-0" aria-hidden="true" />
-          ) : (
-            <Loader2Icon
-              className="size-3.5 shrink-0 animate-spin"
-              aria-hidden="true"
-            />
-          )}
-          <span className="min-w-0 flex-1">{connectionBlockedLabel}</span>
-          {connectionPhase === "recovery_error" && onRetryConnection ? (
-            <button
-              type="button"
-              data-testid="chat-connection-retry"
-              className="shrink-0 rounded-md px-1.5 py-0.5 font-medium underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current/30"
-              onClick={() => {
-                try {
-                  void Promise.resolve(onRetryConnection()).catch(swallow);
-                } catch (error) {
-                  swallow(error);
-                }
-              }}
-            >
-              {t.chatInputBox.retryConnection}
-            </button>
-          ) : null}
-        </div>
+        <ConnectionStatusBanner
+          connectionPhase={connectionPhase}
+          connectionBlockedLabel={connectionBlockedLabel}
+          onRetryConnection={onRetryConnection}
+        />
       ) : null}
       <div className="relative">
         {slashPicker}
@@ -1520,9 +1555,7 @@ export function ChatComposer({
             {activeComposerMode === "project" ? (
               <FlagIcon className="size-4" />
             ) : activeComposerMode === "goal" ? (
-              <span className="text-[15px] leading-none" aria-hidden="true">
-                🎯
-              </span>
+              <TargetIcon className="size-4" aria-hidden="true" />
             ) : activeComposerMode === "plan" ? (
               <MapIcon className="size-4" />
             ) : (
@@ -1537,13 +1570,32 @@ export function ChatComposer({
                   : "Spec"}
           </span>
         ) : null}
+        {showExpandToggle ? (
+          <button
+            type="button"
+            data-testid="composer-expand-toggle"
+            aria-pressed={editorExpanded}
+            aria-label={editorExpanded ? uxCopy.collapseEditor : uxCopy.expandEditor}
+            title={editorExpanded ? uxCopy.collapseEditor : uxCopy.expandEditor}
+            onClick={() => {
+              setEditorExpanded((prev) => !prev);
+              window.setTimeout(() => textareaRef.current?.focus(), 0);
+            }}
+            className="absolute top-2 right-2 z-10 flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+          >
+            {editorExpanded ? (
+              <Minimize2Icon className="size-3.5" aria-hidden="true" />
+            ) : (
+              <Maximize2Icon className="size-3.5" aria-hidden="true" />
+            )}
+          </button>
+        ) : null}
         <textarea
           key={`${activeComposerMode ?? "plain"}:${composerRefs
             .map((ref) => `${ref.type}:${ref.id}`)
             .join(",")}`}
           data-testid="chat-composer-input"
           ref={textareaRef}
-          autoFocus={autoFocus}
           disabled={isBusy}
           placeholder={composerRefs.length > 0 ? "" : (placeholder ?? t.inputBox.placeholder)}
           aria-label={placeholder ?? t.inputBox.placeholder}
@@ -1557,12 +1609,16 @@ export function ChatComposer({
           }}
           rows={1}
           className={cn(
-            "min-h-14 max-h-40 w-full resize-none overflow-y-auto bg-transparent pb-2 pt-3 text-ui-body leading-relaxed outline-none [field-sizing:content] placeholder:text-muted-foreground disabled:opacity-60",
+            "min-h-14 w-full resize-none overflow-y-auto bg-transparent pb-2 pt-3 text-ui-body leading-relaxed outline-none [field-sizing:content] placeholder:text-muted-foreground disabled:opacity-60",
+            editorExpanded ? "min-h-48 max-h-[45vh]" : "max-h-56",
             activeComposerMode === "project"
-              ? "pl-[7.5rem] pr-3"
+              ? "pl-[7.5rem]"
               : activeComposerMode
-                ? "pl-[5.25rem] pr-3"
-                : composerRefs.length > 0 ? "pl-1.5 pr-3" : "px-3",
+                ? "pl-[5.25rem]"
+                : composerRefs.length > 0
+                  ? "pl-1.5"
+                  : "pl-3",
+            showExpandToggle ? "pr-9" : "pr-3",
           )}
         />
       </div>
@@ -1645,375 +1701,104 @@ export function ChatComposer({
       />
       <div className="composer-footer flex min-h-10 flex-wrap items-center justify-between gap-1 px-2 pb-2 pt-1 sm:gap-2">
         <div className="flex min-w-0 max-w-full flex-wrap items-center gap-0.5">
-          <DropdownMenu
+          <ComposerToolsMenu
             open={toolsMenuOpen}
             onOpenChange={(open) => {
               setToolsMenuOpen(open);
               if (!open) setSkillSearch("");
             }}
-          >
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                data-testid="chat-tools-trigger"
-                disabled={isBusy || status === "streaming"}
-                className="relative flex size-[42px] items-center justify-center rounded-lg text-muted-foreground outline-none transition-all duration-base hover:bg-muted/60 hover:text-foreground focus-visible:bg-muted/60 focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-45 sm:size-8 active:scale-95"
-                title={toolsMenuTitle}
-                aria-label={toolsMenuLabel}
-              >
-                <PlusIcon className="size-4" />
-                {automationTarget ? (
-                  <span
-                    data-testid="automation-target-active-indicator"
-                    className="absolute top-1 right-1 size-1.5 rounded-full bg-primary ring-2 ring-background sm:top-0.5 sm:right-0.5"
-                  />
-                ) : null}
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              data-testid="chat-tools-menu"
-              align="start"
-              side="top"
-              sideOffset={8}
-              aria-label={toolsMenuLabel}
-              className="w-60 rounded-lg border-border-default p-1.5 shadow-[var(--shadow-xs)]"
+            disabled={isBusy || status === "streaming"}
+            toolsMenuTitle={toolsMenuTitle}
+            toolsMenuLabel={toolsMenuLabel}
+            automationTarget={automationTarget}
+            onAutomationTargetChange={onAutomationTargetChange}
+            capturingAppshot={capturingAppshot}
+            onAddCurrentWindowAppshot={() => void addCurrentWindowAppshot()}
+            onTriggerUploadImages={() => imageInputRef.current?.click()}
+            onTriggerUploadDeviceFiles={() => contextFileInputRef.current?.click()}
+            workDir={workDir}
+            workspaceLabel={workspaceLabel}
+            threadId={threadId}
+            onSelectWorkspaceFile={addPendingWorkspaceFile}
+            onInsertCommandMode={insertCommandModeMarker}
+            onInsertBrowserSurface={insertBrowserSurface}
+            onInsertChromeSurface={insertChromeSurface}
+            pluginsLoading={pluginsLoading}
+            pluginsError={pluginsError}
+            enabledPlugins={enabledPlugins}
+            skillsLoading={skillsLoading}
+            skillsError={skillsError}
+            enabledSkills={enabledSkills}
+            skillSearch={skillSearch}
+            onSkillSearchChange={setSkillSearch}
+            onInsertCapabilityRef={insertCapabilityRef}
+            onOpenHubCatalog={openHubCatalog}
+            isGroupConversation={isGroupConversation}
+            projectCapabilityEnabled={projectCapabilityEnabled}
+            onProjectCapabilityAction={onProjectCapabilityAction}
+            groupTaskStrategy={groupTaskStrategy}
+            onClearGroupTaskStrategy={() => onGroupTaskStrategyChange?.("auto")}
+            canUseDeepResearch={canUseDeepResearch}
+            onToggleResearchConfig={() => setResearchConfigOpen((open) => !open)}
+          />
+          <div className="composer-footer__secondary contents">
+            <button
+              type="button"
+              data-testid="composer-quick-attach"
+              disabled={isBusy || status === "streaming"}
+              onClick={() => contextFileInputRef.current?.click()}
+              title={uxCopy.quickAttachFile}
+              aria-label={uxCopy.quickAttachFile}
+              className="flex size-[42px] shrink-0 items-center justify-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-45 sm:size-8"
             >
-              <DropdownMenuItem
-                data-testid="chat-upload-images"
-                onSelect={() => imageInputRef.current?.click()}
-                className="gap-2 rounded-lg text-sm"
-              >
-                <ImageIcon className="size-4" />
-                {t.chatInputBox.uploadImages}
-              </DropdownMenuItem>
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger
-                  data-testid="chat-project-files-submenu"
-                  className="gap-2 rounded-lg text-sm"
-                >
-                  <FileIcon className="size-4" />
-                  <span className="min-w-0 flex-1 truncate">
-                    {workspaceLabel
-                      ? t.chatInputBox.workspaceFiles(workspaceLabel)
-                      : t.chatInputBox.projectFiles}
-                  </span>
-                </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent className="w-80 overflow-hidden p-1.5">
-                  {workDir?.trim() ? (
-                    <>
-                      <DropdownMenuLabel className="px-2 py-1 text-xs text-muted-foreground">
-                        {workspaceLabel}
-                      </DropdownMenuLabel>
-                      <FileTree
-                        workDir={workDir.trim()}
-                        threadId={threadId}
-                        className="max-h-72 overflow-y-auto rounded-lg border border-border-subtle bg-muted/10"
-                        onFileClick={(path) => {
-                          addPendingWorkspaceFile({
-                            path,
-                            workDir: workDir.trim(),
-                            threadId,
-                            sourceLabel: workspaceLabel,
-                          });
-                          setToolsMenuOpen(false);
-                        }}
-                      />
-                      <DropdownMenuSeparator />
-                    </>
-                  ) : (
-                    <DropdownMenuLabel className="px-2 py-2 text-xs font-normal text-muted-foreground">
-                      {t.chatInputBox.noWorkspaceFiles}
-                    </DropdownMenuLabel>
-                  )}
-                  <DropdownMenuItem
-                    data-testid="chat-upload-device-files"
-                    onSelect={() => contextFileInputRef.current?.click()}
-                    className="gap-2 rounded-lg text-sm"
-                  >
-                    <PaperclipIcon className="size-4" />
-                    {t.chatInputBox.uploadDeviceFiles}
-                  </DropdownMenuItem>
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
-              {onAutomationTargetChange ? (
-                <AutomationTargetControl
-                  placement="submenu"
-                  value={automationTarget}
-                  onChange={onAutomationTargetChange}
-                  onAddCurrentWindow={() => void addCurrentWindowAppshot()}
-                  capturingCurrentWindow={capturingAppshot}
-                  disabled={isBusy || status === "streaming"}
-                />
-              ) : (
-                <DropdownMenuItem
-                  data-testid="chat-add-appshot"
-                  disabled={capturingAppshot}
-                  onSelect={() => void addCurrentWindowAppshot()}
-                  className="gap-2 rounded-lg text-sm"
-                >
-                  {capturingAppshot ? (
-                    <Loader2Icon className="size-4 animate-spin" />
-                  ) : (
-                    <MonitorIcon className="size-4" />
-                  )}
-                  {capturingAppshot
-                    ? t.chatInputBox.capturingAppshot
-                    : t.chatInputBox.addAppshot}
-                </DropdownMenuItem>
-              )}
-              <DropdownMenuSeparator />
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger
-                  data-testid="chat-commands-submenu"
-                  className="gap-2 rounded-lg text-sm"
-                >
-                  <ZapIcon className="size-4" />
-                  {t.chatInputBox.commands}
-                </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent className="w-56 p-1.5">
-                  <DropdownMenuItem
-                    data-testid="chat-insert-codex-spec"
-                    onSelect={() => insertCommandModeMarker("spec")}
-                    className="gap-2 rounded-lg text-sm"
-                  >
-                    <ListTodoIcon className="size-4" />
-                    Spec
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    data-testid="chat-insert-codex-plan"
-                    onSelect={() => insertCommandModeMarker("plan")}
-                    className="gap-2 rounded-lg text-sm"
-                  >
-                    <MapIcon className="size-4" />
-                    Plan
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    data-testid="chat-insert-codex-goal"
-                    onSelect={() => insertCommandModeMarker("goal")}
-                    className="gap-2 rounded-lg text-sm"
-                  >
-                    <span
-                      className="text-[15px] leading-none grayscale opacity-70"
-                      aria-hidden="true"
-                    >
-                      🎯
-                    </span>
-                    Goal
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    data-testid="chat-insert-project-mode"
-                    onSelect={() => insertCommandModeMarker("project")}
-                    className="gap-2 rounded-lg text-sm"
-                  >
-                    <FlagIcon className="size-4" />
-                    Milestone
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    data-testid="chat-insert-browser-surface"
-                    onSelect={insertBrowserSurface}
-                    className="gap-2 rounded-lg text-sm"
-                  >
-                    <MonitorIcon className="size-4" />
-                    Browser
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    data-testid="chat-insert-chrome-surface"
-                    onSelect={insertChromeSurface}
-                    className="gap-2 rounded-lg text-sm"
-                  >
-                    <MonitorIcon className="size-4" />
-                    Chrome
-                  </DropdownMenuItem>
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger
-                  data-testid="chat-plugins-submenu"
-                  className="gap-2 rounded-lg text-sm"
-                >
-                  <PuzzleIcon className="size-4" />
-                  {t.chatInputBox.plugins}
-                </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent className="max-h-[min(70vh,32rem)] w-80 overflow-y-auto p-1.5">
-                  <DropdownMenuLabel className="px-2 py-1 text-xs text-muted-foreground">
-                    {t.chatInputBox.availablePlugins}
-                  </DropdownMenuLabel>
-                  {pluginsLoading ? (
-                    <DropdownMenuItem disabled>
-                      <Loader2Icon className="size-4 animate-spin" />
-                      {t.common.loading}
-                    </DropdownMenuItem>
-                  ) : pluginsError ? (
-                    <DropdownMenuItem disabled>
-                      {t.chatInputBox.capabilityLoadFailed}
-                    </DropdownMenuItem>
-                  ) : enabledPlugins.length === 0 ? (
-                    <DropdownMenuItem disabled>
-                      {t.chatInputBox.noAvailablePlugins}
-                    </DropdownMenuItem>
-                  ) : (
-                    enabledPlugins.map((plugin) => (
-                      <DropdownMenuItem
-                        key={plugin.id}
-                        data-testid={`chat-plugin-${plugin.id}`}
-                        onSelect={() =>
-                          insertCapabilityRef({
-                            type: "plugin",
-                            id: plugin.id,
-                          })
-                        }
-                        className="items-start gap-2 rounded-lg py-2 text-sm"
-                      >
-                        <PuzzleIcon className="mt-0.5 size-4 text-muted-foreground" />
-                        <span className="min-w-0">
-                          <span className="block truncate font-medium">
-                            {plugin.name}
-                          </span>
-                          {plugin.description ? (
-                            <span className="block truncate text-xs text-muted-foreground">
-                              {plugin.description}
-                            </span>
-                          ) : null}
-                        </span>
-                      </DropdownMenuItem>
-                    ))
-                  )}
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    data-testid="chat-manage-plugins"
-                    onSelect={() => openHubCatalog("plugins", "installed")}
-                    className="gap-2 rounded-lg text-sm"
-                  >
-                    <Settings2Icon className="size-4" />
-                    {t.chatInputBox.managePlugins}
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    data-testid="chat-explore-plugins"
-                    onSelect={() => openHubCatalog("plugins", "all")}
-                    className="gap-2 rounded-lg text-sm"
-                  >
-                    <ExternalLinkIcon className="size-4" />
-                    {t.chatInputBox.explorePlugins}
-                  </DropdownMenuItem>
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger
-                  data-testid="chat-skills-submenu"
-                  className="gap-2 rounded-lg text-sm"
-                >
-                  <BookOpenIcon className="size-4" />
-                  {t.chatInputBox.skills}
-                </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent className="max-h-[min(72vh,36rem)] w-96 overflow-y-auto p-1.5">
-                  <div className="sticky top-0 z-10 bg-popover px-1 pb-1">
-                    <div className="flex h-9 items-center gap-2 rounded-lg border border-border-default bg-background px-2">
-                      <SearchIcon className="size-4 text-muted-foreground" />
-                      <input
-                        data-testid="chat-skill-search"
-                        value={skillSearch}
-                        onChange={(event) => setSkillSearch(event.target.value)}
-                        onKeyDown={(event) => event.stopPropagation()}
-                        placeholder={t.chatInputBox.searchSkills}
-                        aria-label={t.chatInputBox.searchSkills}
-                        className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-                      />
-                    </div>
-                  </div>
-                  {skillsLoading ? (
-                    <DropdownMenuItem disabled>
-                      <Loader2Icon className="size-4 animate-spin" />
-                      {t.common.loading}
-                    </DropdownMenuItem>
-                  ) : skillsError ? (
-                    <DropdownMenuItem disabled>
-                      {t.chatInputBox.capabilityLoadFailed}
-                    </DropdownMenuItem>
-                  ) : enabledSkills.length === 0 ? (
-                    <DropdownMenuItem disabled>
-                      {t.chatInputBox.noAvailableSkills}
-                    </DropdownMenuItem>
-                  ) : (
-                    enabledSkills.map((skill) => (
-                      <DropdownMenuItem
-                        key={skill.name}
-                        data-testid={`chat-skill-${skill.name}`}
-                        onSelect={() =>
-                          insertCapabilityRef({
-                            type: "skill",
-                            id: skill.name,
-                          })
-                        }
-                        className="items-start gap-2 rounded-lg py-2 text-sm"
-                      >
-                        <BookOpenIcon className="mt-0.5 size-4 text-muted-foreground" />
-                        <span className="min-w-0">
-                          <span className="block truncate font-medium">
-                            {skill.name}
-                          </span>
-                          {skill.description ? (
-                            <span className="block truncate text-xs text-muted-foreground">
-                              {skill.description}
-                            </span>
-                          ) : null}
-                        </span>
-                      </DropdownMenuItem>
-                    ))
-                  )}
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    data-testid="chat-manage-skills"
-                    onSelect={() => openHubCatalog("skills")}
-                    className="gap-2 rounded-lg text-sm"
-                  >
-                    <Settings2Icon className="size-4" />
-                    {t.chatInputBox.manageSkills}
-                  </DropdownMenuItem>
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
-              {(isGroupConversation || canUseDeepResearch) && (
-                <DropdownMenuSeparator />
-              )}
-              {isGroupConversation && onProjectCapabilityAction ? (
-                <DropdownMenuItem
-                  data-testid="group-project-capability-action"
-                  onSelect={onProjectCapabilityAction}
-                  className="gap-2 rounded-lg text-sm"
-                >
-                  <FolderKanbanIcon className="size-4" />
-                  {projectCapabilityEnabled
-                    ? t.projectCapability.openWorkbench
-                    : t.projectCapability.startPlan}
-                </DropdownMenuItem>
-              ) : null}
-              {isGroupConversation && groupTaskStrategy !== "auto" ? (
-                <DropdownMenuItem
-                  data-testid="group-task-clear-action"
-                  onSelect={() => onGroupTaskStrategyChange?.("auto")}
-                  className="gap-2 rounded-lg text-sm"
-                >
-                  <ListTodoIcon className="size-4" />
-                  {t.chatInputBox.groupTaskClear}
-                </DropdownMenuItem>
-              ) : null}
-              {canUseDeepResearch && (
-                <DropdownMenuItem
-                  onSelect={() => setResearchConfigOpen((open) => !open)}
-                  className="gap-2 rounded-lg text-sm"
-                >
-                  <SlidersHorizontalIcon className="size-4" />
-                  {t.chatInputBox.deepResearchConfig}
-                </DropdownMenuItem>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
+              <PaperclipIcon className="size-4" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              data-testid="composer-quick-image"
+              disabled={isBusy || status === "streaming"}
+              onClick={() => imageInputRef.current?.click()}
+              title={uxCopy.quickUploadImage}
+              aria-label={uxCopy.quickUploadImage}
+              className="flex size-[42px] shrink-0 items-center justify-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-45 sm:size-8"
+            >
+              <ImageIcon className="size-4" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              data-testid="composer-quick-mention"
+              disabled={isBusy || status === "streaming"}
+              onClick={handleQuickMention}
+              title={uxCopy.quickMentionFile}
+              aria-label={uxCopy.quickMentionFile}
+              className="flex size-[42px] shrink-0 items-center justify-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-45 sm:size-8"
+            >
+              <AtSignIcon className="size-4" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              data-testid="composer-quick-slash"
+              disabled={isBusy || status === "streaming"}
+              onClick={handleQuickSlash}
+              title={uxCopy.quickSlashSkill}
+              aria-label={uxCopy.quickSlashSkill}
+              className="flex size-[42px] shrink-0 items-center justify-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-45 sm:size-8"
+            >
+              <SparklesIcon className="size-4" aria-hidden="true" />
+            </button>
+          </div>
           <div className="composer-footer__secondary contents">
             <PreviewRefreshIndicator />
           </div>
           {(!isGroupConversation || resolvedPermissionMode !== "default") && (
             <div className="composer-footer__secondary contents">
+              <span
+                className="mx-0.5 h-3.5 w-px shrink-0 bg-border/60"
+                aria-hidden="true"
+              />
               <PermissionIndicator
                 mode={resolvedPermissionMode}
+                activeTask={status === "streaming" || status === "submitted"}
                 onModeChange={(nextMode) => onPermissionModeChange?.(nextMode)}
                 disabled={disabled || status === "streaming"}
                 compact
@@ -2028,22 +1813,17 @@ export function ChatComposer({
               className="flex size-[42px] shrink-0 items-center justify-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/35 sm:size-8"
               title={
                 activeLongTaskMode === "goal"
-                  ? "Goal 模式 · 点击退出"
-                  : "里程碑模式 · 点击退出"
+                  ? composerActionsCopy(locale).goalModeExit
+                  : composerActionsCopy(locale).milestoneModeExit
               }
               aria-label={
                 activeLongTaskMode === "goal"
-                  ? "Goal 模式 · 点击退出"
-                  : "里程碑模式 · 点击退出"
+                  ? composerActionsCopy(locale).goalModeExit
+                  : composerActionsCopy(locale).milestoneModeExit
               }
             >
               {activeLongTaskMode === "goal" ? (
-                <span
-                  className="text-[15px] leading-none grayscale opacity-70"
-                  aria-hidden="true"
-                >
-                  🎯
-                </span>
+                <TargetIcon className="size-4" aria-hidden="true" />
               ) : (
                 <FlagIcon className="size-4" />
               )}
@@ -2061,7 +1841,8 @@ export function ChatComposer({
           </div>
           <div
             data-testid="composer-runtime-controls"
-            className="flex min-w-0 max-w-[min(58vw,20rem)] items-center"
+            // Engine and model read as one segmented control: two "自动"s side by side looked like duplicates.
+            className={cn("flex min-w-0 max-w-[min(66vw,26rem)] items-center", executionEngineControl && "rounded-lg border border-border-default/70 bg-muted/25")}
           >
             {executionEngineControl}
             {executionEngineControl ? (
@@ -2070,41 +1851,13 @@ export function ChatComposer({
                 aria-hidden="true"
               />
             ) : null}
-            {modelProfileControl && executionEngine !== "opencode" ? (
-              <div className="composer-footer__model min-w-0">
-                <CoderEngineControl
-                  systemModels={pickerModels}
-                  disabled={disabled || status === "streaming"}
-                  executionEngine={executionEngine}
-                  value={modelName}
-                  onChange={onModelChange}
-                  onEffectiveModelChange={onModelSwitchNotice}
-                  reasoningEffort={reasoningEffort}
-                  onReasoningEffortChange={onReasoningEffortChange}
-                />
-              </div>
-            ) : (
-              <div className="composer-footer__model min-w-0">
-                <ModelPicker
-                  models={pickerModels}
-                  engineSource={
-                    executionEngine === "opencode" ? "opencode" : undefined
-                  }
-                  // Pass the raw modelName so the picker sees the "auto"
-                  // sentinel — selectedModel falls back to pickerModels[0]
-                  // when name doesn't match, which would mask the auto state.
-                  value={modelName ?? selectedModel?.name}
-                  onChange={applyNativeModelChange}
-                  reasoningEffort={reasoningEffort}
-                  reasoningEffortDisabled={disabled || status === "streaming"}
-                  onReasoningEffortChange={
-                    executionEngine === "opencode"
-                      ? undefined
-                      : onReasoningEffortChange
-                  }
-                />
-              </div>
-            )}
+            <ComposerModelControl key={threadId} onExecutionEngineChange={onExecutionEngineChange}
+              executionEngine={executionEngine} executionEngineReady={executionEngineReady} modelProfileControl={modelProfileControl}
+              models={pickerModels} disabled={disabled || status === "streaming"}
+              modelName={modelName} selectedValue={selectedModel?.name} onModelChange={onModelChange}
+              onModelSwitchNotice={onModelSwitchNotice} onNativeModelChange={applyNativeModelChange}
+              reasoningEffort={reasoningEffort} onReasoningEffortChange={onReasoningEffortChange}
+            />
           </div>
           {status === "streaming" && sendableDraftText ? (
             <>
@@ -2170,10 +1923,9 @@ export function ChatComposer({
               data-testid="chat-resume-button"
               onClick={onResume}
               disabled={isBusy || submissionBlocked || isStopping}
-              className="flex size-[42px] items-center justify-center rounded-lg bg-foreground text-background disabled:opacity-50 sm:size-8"
-              aria-label="继续执行"
-              title="继续当前任务，保留已有上下文；不会恢复已结束的终端进程"
-            ><PlayIcon className="size-3.5" /></button>
+              className="flex h-[42px] items-center gap-1.5 rounded-lg bg-foreground px-3 text-xs font-medium text-background transition-all duration-base hover:bg-foreground/90 active:scale-95 disabled:opacity-50 sm:h-8 sm:px-2.5"
+              title={composerActionsCopy(locale).resumeHint}
+            ><PlayIcon className="size-3" fill="currentColor" aria-hidden="true" />{composerActionsCopy(locale).resume}</button>
           ) : (
             <button
               type="button"
@@ -2204,11 +1956,12 @@ export function ChatComposer({
                       : sendLabel
               }
               aria-label={sendLabel}
+              aria-busy={isPending}
             >
-              {isBusy ? (
+              {isPending ? (
                 <Loader2Icon className="size-3.5 animate-spin" />
               ) : (
-                <SendHorizontalIcon className="size-3.5" />
+                <ArrowUpIcon className="size-4" aria-hidden="true" />
               )}
             </button>
           )}

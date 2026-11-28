@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_data_files, collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules
 
 
 repo_root = Path(SPECPATH).parents[1]
@@ -31,6 +31,10 @@ hiddenimports = [
     "python_multipart",
 ]
 
+hiddenimports += collect_submodules("aiortc") + collect_submodules("av") + collect_submodules("mss")
+hiddenimports += collect_submodules("pyaudiowpatch")
+hiddenimports += ["pylibsrtp", "_cffi_backend", "pyautogui._pyautogui_win"]
+
 datas = [
     item
     for item in collect_data_files("runtime", include_py_files=False)
@@ -42,7 +46,21 @@ datas = [
         )
     )
 ]
+# Skills invoke these helpers by filesystem path; PYZ modules cannot satisfy
+# `python scripts/foo.py`. Preserve their package-relative paths as data.
+datas += collect_data_files(
+    "runtime",
+    include_py_files=True,
+    includes=["execution/all_skills/**/*.py", "sensing/gateway/agent_market_sources/**/*.py"],
+)
 reflex_rules = repo_root / "data" / "reflex_rules.yaml"
+workbench = Path("extensions/workbench-apps/securities")
+record = Path("extensions/workbench-release-records/securities.json")
+datas += [
+    (str(repo_root / workbench / "app.json"), workbench.as_posix()),
+    (str(repo_root / workbench / "dist"), (workbench / "dist").as_posix()),
+    (str(repo_root / record), record.parent.as_posix()),
+]
 if reflex_rules.exists():
     datas.append((str(reflex_rules), "data"))
 
@@ -74,7 +92,7 @@ if connector_root.exists():
 a = Analysis(
     [str(entry)],
     pathex=[str(repo_root)],
-    binaries=[],
+    binaries=collect_dynamic_libs("uiautomation") + collect_dynamic_libs("av") + collect_dynamic_libs("pylibsrtp"),
     datas=datas,
     hiddenimports=hiddenimports,
     hookspath=[],
@@ -120,9 +138,8 @@ pyz = PYZ(a.pure)
 exe = EXE(
     pyz,
     a.scripts,
-    a.binaries,
-    a.datas,
     [],
+    exclude_binaries=True,
     name="echo-backend",
     debug=False,
     bootloader_ignore_signals=False,
@@ -136,4 +153,19 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+)
+
+# onedir, not onefile: the onefile build unpacked ~230 MB into %TEMP% on every
+# launch, which measured ~10 s of the 49 s desktop cold start (2026-10-22).
+# COLLECT keeps the same entry point (``echo-backend.exe``) with its payload
+# beside it in ``_internal/``; ``build-backend-win.cjs`` flattens the extra
+# COLLECT directory so the packaged layout stays resources/backend/<exe>.
+coll = COLLECT(
+    exe,
+    a.binaries,
+    a.datas,
+    strip=False,
+    upx=True,
+    upx_exclude=[],
+    name="echo-backend",
 )

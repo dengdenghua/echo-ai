@@ -41,6 +41,20 @@ def readonly_execution_parent(session: Any) -> Any:
     return replace(session, metadata=metadata)
 
 
+def delegated_write_root(parent: Any, explicit: Any, context: Any) -> str:
+    """An inherited read coordinate is not a requested write capability."""
+    root = str(
+        explicit or (context.get("workspace_path") if isinstance(context, dict) else "") or ""
+    ).strip()
+    task = parent_execution_task(parent)
+    # The trusted parent ceiling still bounds every child effect. Preserve
+    # the shared artifact output root instead of demanding writes to a
+    # project that the parent only granted as reference material.
+    if root and not explicit and task is not None and not task.permissions.allows_write(Path(root)):
+        return ""
+    return root
+
+
 @contextmanager
 def child_execution_scope(
     parent: Any,
@@ -87,6 +101,12 @@ def child_execution_scope(
             ),
         )
         child.metadata["_execution_task"] = child_task
+        # The child is not yet bound to a driver, but an unconfigured role
+        # should retain the parent's provider default. Explicit role backends
+        # still take precedence when the runner selects its engine.
+        child.metadata["_parent_execution_engine"] = task.execution_engine or parent.metadata.get(
+            "_parent_execution_engine"
+        )
         request = ExecutionRequest(child_task, instruction)
         with execution_request_scope(request):
             yield request

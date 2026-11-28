@@ -103,6 +103,7 @@ def codex_readiness_for_turn(runtime: Any, turn: Turn, agent: Any) -> CodexReadi
     from runtime.execution.codex_backend.role_runner import (
         _execution_profile,
         deployment_mode,
+        signed_in,
         source_codex_home,
         state_root_for_workspace,
     )
@@ -123,23 +124,155 @@ def codex_readiness_for_turn(runtime: Any, turn: Turn, agent: Any) -> CodexReadi
             return CodexReadiness(False, "principal_unavailable")
         scope = TenantScope(tenant_id=tenant, actor_id=actor) if actor and tenant else None
         preference = CodexModelPreferenceStore(state_root / "model_profile.json").read(scope)
-        profile = _execution_profile(runtime._stack, agent, {}, preference=preference)
-        return inspect_codex_readiness(
-            profile,
-            tools_available=getattr(getattr(runtime._stack, "executor", None), "registry", None)
-            is not None,
-            auth_source=lambda: resolve_codex_execution_auth_home(
+
+        def auth_source() -> Path | None:
+            return resolve_codex_execution_auth_home(
                 state_root=state_root,
                 scope=scope,
                 deployment_mode=deployment_mode(),
                 legacy_source_home=source_codex_home(),
                 allow_local_principal_inheritance=deployment_mode() == "local",
-            ),
+            )
+
+        profile = _execution_profile(
+            runtime._stack,
+            agent,
+            {},
+            preference=preference,
+            account_signed_in=signed_in(auth_source),
+        )
+        return inspect_codex_readiness(
+            profile,
+            tools_available=getattr(getattr(runtime._stack, "executor", None), "registry", None)
+            is not None,
+            auth_source=auth_source,
         )
     except ConfigurationError:
         return CodexReadiness(False, "model_incompatible")
     except (CodexSecurityError, OSError, ValueError):
         return CodexReadiness(False, "configuration_unavailable")
+
+
+def native_model_ready(runtime: Any, turn: Turn) -> bool:
+    """Whether Echo's own path has a model for this turn.
+
+    False only when the native dispatcher would hand the turn to the "no LLM
+    model configured" router — a new home with an empty catalog. Read-only: a
+    catalog stat at most, never a provider call. A stack without such a
+    dispatcher keeps the earlier assumption that Echo can answer.
+    """
+    router = getattr(getattr(getattr(runtime, "_stack", None), "planner", None), "router", None)
+    can_answer = getattr(router, "can_answer", None)
+    if not callable(can_answer):
+        return True
+    try:
+        return bool(can_answer(getattr(turn.params, "model", None)))
+    except Exception:  # noqa: BLE001 - a probe must not fail the turn; keep the Echo route
+        return True
+
+
+async def _auto_without_opencode(
+    runtime: Any,
+    turn: Turn,
+    agent: Any,
+    reason: str,
+    *,
+    required: CapabilityRequest,
+    scheduler: dict[str, Any],
+) -> ExecutionRoute:
+    """Where Auto settles when OpenCode cannot take the turn.
+
+    Echo's own models, as before — unless Echo has none (a new home) while
+    Codex is signed in: Echo could then only report the missing model, so
+    Codex answers. Still selection before any effect, keeping the host's
+    project/team scheduler. Both probes read configuration only; no App
+    Server starts.
+    """
+    native = select_execution_route(**scheduler, requested_engine=EngineId.ECHO, required=required)
+    echo = ExecutionRoute(native.engine, native.driver, reason)
+    if await asyncio.to_thread(native_model_ready, runtime, turn):
+        return echo
+    readiness = await asyncio.to_thread(codex_readiness_for_turn, runtime, turn, agent)
+    if not readiness.available:
+        return echo
+    try:
+        codex = select_execution_route(
+            **scheduler, requested_engine=EngineId.CODEX, required=required
+        )
+    except EngineSelectionError:
+        return echo
+    return ExecutionRoute(codex.engine, codex.driver, f"{reason}:native_no_model")
+
+
+async def _check_antigravity_admission(
+    route: ExecutionRoute, turn: Any, requested_model: str | None
+) -> ExecutionRoute:
+    from runtime.execution.antigravity_backend import (
+        inspect_readiness as inspect_antigravity_readiness,
+    )
+    from runtime.execution.antigravity_backend import (
+        resolve_model,
+    )
+    from runtime.sensing.gateway.realtime_antigravity_backend import scope_for_turn
+
+    status = await asyncio.to_thread(inspect_antigravity_readiness, scope_for_turn(turn))
+    if not status["available"]:
+        raise EngineSelectionError(
+            status["reason"], engine=EngineId.ANTIGRAVITY, reason="unavailable"
+        )
+    resolve_model(requested_model or getattr(turn.params, "model", None))
+    return route
+
+
+async def _check_dsh_admission(
+    route: ExecutionRoute,
+    turn: Any,
+    requested_model: str | None,
+    *,
+    requested: str,
+    runtime: Any,
+    agent: Any,
+    required: CapabilityRequest,
+    scheduler: dict[str, Any],
+) -> ExecutionRoute:
+    from runtime.execution.dsh_backend import (
+        inspect_readiness as inspect_dsh_readiness,
+    )
+    from runtime.execution.dsh_backend import (
+        resolve_model,
+    )
+    from runtime.sensing.gateway.realtime_dsh_backend import scope_for_turn
+
+    status = await asyncio.to_thread(inspect_dsh_readiness, scope_for_turn(turn))
+    if status["available"]:
+        resolve_model(requested_model or getattr(turn.params, "model", None))
+        return route
+    if requested == "auto":
+        return await _auto_without_opencode(
+            runtime,
+            turn,
+            agent,
+            f"dsh_{status.get('reason_code') or 'unavailable'}",
+            required=required,
+            scheduler=scheduler,
+        )
+    raise EngineSelectionError(status["reason"], engine=EngineId.DSH, reason="unavailable")
+
+
+async def _check_acp_admission(
+    route: ExecutionRoute, turn: Any, requested_model: str | None
+) -> ExecutionRoute:
+    from runtime.execution.acp_custom_backend import (
+        inspect_readiness as inspect_acp_readiness,
+    )
+    from runtime.execution.acp_custom_backend import resolve_model
+    from runtime.sensing.gateway.realtime_acp_backend import scope_for_turn
+
+    status = await asyncio.to_thread(inspect_acp_readiness, scope_for_turn(turn))
+    if not status["available"]:
+        raise EngineSelectionError(status["reason"], engine=EngineId.ACP, reason="unavailable")
+    resolve_model(requested_model or getattr(turn.params, "model", None))
+    return route
 
 
 async def select_turn_execution(
@@ -154,7 +287,10 @@ async def select_turn_execution(
     codex_partner: bool,
     reflection_fast_path: bool,
     coordinated: bool = False,
+    requested_model: str | None = None,
 ) -> ExecutionRoute:
+    """``requested_model`` is the caller's pick before smart routing rewrote
+    ``turn.params.model`` for the native path; external engines run that pick."""
     from runtime.sensing.gateway.realtime_preparation import require_role_connections
 
     await require_role_connections(turn, agent)
@@ -185,18 +321,27 @@ async def select_turn_execution(
     config = getattr(getattr(runtime, "_stack", None), "config", None)
     default_member = getattr(getattr(config, "execution", None), "member_engine", "echo")
     required = turn_capability_request(turn, intent)
+    # The host's project/team scheduler, kept whichever engine Auto settles on.
+    scheduler: dict[str, Any] = dict(
+        project_command=project_command,
+        group_fanout=group_fanout,
+        topology_id=topology_id,
+        coordinated=coordinated,
+    )
+    configured_default = (
+        EngineId.OPENCODE
+        if default_member == "opencode"
+        else (EngineId.DSH if default_member == "dsh" else None)
+    )
     try:
         route = select_execution_route(
-            project_command=project_command,
-            group_fanout=group_fanout,
-            topology_id=topology_id,
+            **scheduler,
             codex_partner=codex_partner,
             reflection_fast_path=reflection_fast_path,
             requested_engine=None if requested == "auto" else EngineId(requested),
             coding_task=is_coding_task(intent),
-            coordinated=coordinated,
-            coordinator_engine=EngineId.OPENCODE if default_member == "opencode" else None,
-            default_engine=EngineId.OPENCODE if default_member == "opencode" else None,
+            coordinator_engine=configured_default,
+            default_engine=configured_default,
             required=required,
         )
     except EngineSelectionError as exc:
@@ -209,40 +354,78 @@ async def select_turn_execution(
         # why their pick cannot run instead of silently getting another one.
         # Change the model engine while retaining the host's project/team
         # scheduler. A vision fallback must not turn a group task into chat.
-        fallback = select_execution_route(
-            project_command=project_command,
-            group_fanout=group_fanout,
-            topology_id=topology_id,
-            coordinated=coordinated,
-            requested_engine=EngineId.ECHO,
+        return await _auto_without_opencode(
+            runtime,
+            turn,
+            agent,
+            f"capability_unmet:{','.join(exc.unmet)}",
             required=required,
+            scheduler=scheduler,
         )
-        route = ExecutionRoute(
-            fallback.engine, fallback.driver, f"capability_unmet:{','.join(exc.unmet)}"
+    if route.engine is EngineId.CODEBUDDY:
+        from runtime.execution.codebuddy_backend import (
+            inspect_readiness as inspect_codebuddy_readiness,
         )
+        from runtime.execution.codebuddy_backend import (
+            resolve_model,
+        )
+        from runtime.sensing.gateway.realtime_codebuddy_backend import scope_for_turn
+
+        status = await asyncio.to_thread(inspect_codebuddy_readiness, scope_for_turn(turn))
+        if not status["available"]:
+            raise EngineSelectionError(
+                status["reason"], engine=EngineId.CODEBUDDY, reason="unavailable"
+            )
+        resolve_model(requested_model or getattr(turn.params, "model", None))
+        return route
+    if route.engine is EngineId.ANTIGRAVITY:
+        return await _check_antigravity_admission(route, turn, requested_model)
+    if route.engine is EngineId.DSH:
+        return await _check_dsh_admission(
+            route,
+            turn,
+            requested_model,
+            requested=requested,
+            runtime=runtime,
+            agent=agent,
+            required=required,
+            scheduler=scheduler,
+        )
+    if route.engine is EngineId.ACP:
+        return await _check_acp_admission(route, turn, requested_model)
     if route.engine is EngineId.ECHO:
         return route
     if route.engine is EngineId.OPENCODE:
-        from runtime.execution.opencode_backend import inspect_readiness
+        from runtime.execution.opencode_backend import (
+            can_serve,
+        )
+        from runtime.execution.opencode_backend import (
+            inspect_readiness as inspect_opencode_readiness,
+        )
         from runtime.sensing.gateway.realtime_opencode_backend import scope_for_turn
 
-        status = await asyncio.to_thread(inspect_readiness, scope_for_turn(turn))
+        status = await asyncio.to_thread(inspect_opencode_readiness, scope_for_turn(turn))
+        reason_code = status.get("reason_code")
         if status["available"]:
-            return route
-        if requested == "auto" and status.get("reason_code") == "not_installed":
-            # The desktop installer no longer carries OpenCode. Like Codex
+            model = requested_model or getattr(turn.params, "model", None)
+            if requested != "auto" or await asyncio.to_thread(can_serve, model):
+                return route
+            reason_code = "no_model"
+        if requested == "auto" and reason_code in {"not_installed", "no_model"}:
+            # The desktop installer no longer carries OpenCode, and without a
+            # Zen/Go connection or a picked model it has nothing to run (Zen's
+            # free models answer only with an OpenCode Zen API Key). Like Codex
             # below, Auto settles on a path this computer has before any
-            # effect (keeping the host's project/team scheduler) until the
-            # store installs it; an explicit OpenCode choice still fails.
-            fallback = select_execution_route(
-                project_command=project_command,
-                group_fanout=group_fanout,
-                topology_id=topology_id,
-                coordinated=coordinated,
-                requested_engine=EngineId.ECHO,
+            # effect (keeping the host's project/team scheduler); an explicit
+            # OpenCode choice still fails with the engine's own reason.
+            return await _auto_without_opencode(
+                runtime,
+                turn,
+                agent,
+                f"opencode_{reason_code}",
                 required=required,
+                scheduler=scheduler,
             )
-            return ExecutionRoute(fallback.engine, fallback.driver, "opencode_not_installed")
         raise EngineSelectionError(status["reason"], engine=EngineId.OPENCODE, reason="unavailable")
     readiness = await asyncio.to_thread(codex_readiness_for_turn, runtime, turn, agent)
     if readiness.available:
@@ -371,6 +554,102 @@ class OpenCodeExecutionAdapter:
             )
 
 
+@dataclass(frozen=True, slots=True)
+class CodeBuddyExecutionAdapter:
+    host: _TurnHost
+    engine = EngineId.CODEBUDDY
+
+    async def execute(self, request: TurnExecutionRequest, phase: ExecutionPhase) -> None:
+        from runtime.sensing.gateway.realtime_codebuddy_backend import drive_codebuddy
+
+        h = self.host
+        async with h.context.activate(h.runtime, h.turn, h.agent, request.intent, request.text):
+            if await _dispatch_host_driver(h, request, phase):
+                return
+            await drive_codebuddy(
+                h.runtime,
+                h.turn,
+                h.log,
+                h.emitter,
+                request.intent,
+                h.agent,
+                h.provider,
+                text=request.text,
+            )
+
+
+@dataclass(frozen=True, slots=True)
+class AntigravityExecutionAdapter:
+    host: _TurnHost
+    engine = EngineId.ANTIGRAVITY
+
+    async def execute(self, request: TurnExecutionRequest, phase: ExecutionPhase) -> None:
+        from runtime.sensing.gateway.realtime_antigravity_backend import drive_antigravity
+
+        h = self.host
+        async with h.context.activate(h.runtime, h.turn, h.agent, request.intent, request.text):
+            if await _dispatch_host_driver(h, request, phase):
+                return
+            await drive_antigravity(
+                h.runtime,
+                h.turn,
+                h.log,
+                h.emitter,
+                request.intent,
+                h.agent,
+                h.provider,
+                text=request.text,
+            )
+
+
+@dataclass(frozen=True, slots=True)
+class DshExecutionAdapter:
+    host: _TurnHost
+    engine = EngineId.DSH
+
+    async def execute(self, request: TurnExecutionRequest, phase: ExecutionPhase) -> None:
+        from runtime.sensing.gateway.realtime_dsh_backend import drive_dsh
+
+        h = self.host
+        async with h.context.activate(h.runtime, h.turn, h.agent, request.intent, request.text):
+            if await _dispatch_host_driver(h, request, phase):
+                return
+            await drive_dsh(
+                h.runtime,
+                h.turn,
+                h.log,
+                h.emitter,
+                request.intent,
+                h.agent,
+                h.provider,
+                text=request.text,
+            )
+
+
+@dataclass(frozen=True, slots=True)
+class AcpExecutionAdapter:
+    host: _TurnHost
+    engine = EngineId.ACP
+
+    async def execute(self, request: TurnExecutionRequest, phase: ExecutionPhase) -> None:
+        from runtime.sensing.gateway.realtime_acp_backend import drive_acp
+
+        h = self.host
+        async with h.context.activate(h.runtime, h.turn, h.agent, request.intent, request.text):
+            if await _dispatch_host_driver(h, request, phase):
+                return
+            await drive_acp(
+                h.runtime,
+                h.turn,
+                h.log,
+                h.emitter,
+                request.intent,
+                h.agent,
+                h.provider,
+                text=request.text,
+            )
+
+
 def bind_turn_execution(
     runtime: Any,
     turn: Turn,
@@ -411,6 +690,10 @@ def bind_turn_execution(
     ] = {
         EngineId.CODEX: lambda host: CodexExecutionAdapter(host),
         EngineId.OPENCODE: lambda host: OpenCodeExecutionAdapter(host),
+        EngineId.CODEBUDDY: lambda host: CodeBuddyExecutionAdapter(host),
+        EngineId.ANTIGRAVITY: lambda host: AntigravityExecutionAdapter(host),
+        EngineId.DSH: lambda host: DshExecutionAdapter(host),
+        EngineId.ACP: lambda host: AcpExecutionAdapter(host),
         EngineId.ECHO: lambda host: NativeExecutionAdapter(host),
     }
     adapter = adapter_by_engine[route.engine](host)

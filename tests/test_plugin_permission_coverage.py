@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from runtime.safety.evolution import policy_review_rules
-from runtime.safety.evolution.permission_sandbox_quality import (
+from runtime.safety.evolution.certifications.permission_sandbox_quality import (
     _plugin_policy_coverage as actual_plugin_coverage,
 )
 

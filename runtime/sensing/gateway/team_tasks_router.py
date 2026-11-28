@@ -137,6 +137,7 @@ def _register_task_routes(
         actor, tenant = runtime.access.identity(request)
         if room_id:
             runtime.access.require_member(actor, room_id, tenant)
+            room_id = runtime.access.canonical_room_id(actor, room_id, tenant)
         elif require_auth and not has_membership_resolver:
             raise HTTPException(503, "room membership resolver unavailable")
         items = runtime.list_tasks(room_id)

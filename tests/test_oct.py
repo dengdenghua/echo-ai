@@ -563,3 +563,32 @@ def test_schema_oct_requires_secret_when_enabled() -> None:
     SchemaOct(enabled=True, jwt_secret=_strong)  # ok
     with pytest.raises(ValueError, match="jwt_secret"):
         SchemaOct(enabled=True)
+
+
+def test_disabled_oct_mounts_null_account_route() -> None:
+    from types import SimpleNamespace
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from runtime.platform.config.schema import OctConfig as SchemaOct
+    from runtime.platform.ui._app_auth_routers import mount_auth_routers
+
+    app = FastAPI()
+    ctx = SimpleNamespace(
+        app=app,
+        stack=None,
+        identity_store=None,
+        require_auth=False,
+        jwt_secret="test-secret",
+        jwt_issuer="echo-ai",
+        jwt_audience=None,
+        local_auth_runtime_config=None,
+    )
+    mount_auth_routers(ctx, oct_config=SchemaOct(enabled=False), oct_link_store=None)
+    client = TestClient(app)
+
+    res = client.get("/api/account/oct")
+    assert res.status_code == 200
+    assert res.json() is None
+    assert client.post("/api/auth/oct/email/send", json={"email": "a@b.com"}).status_code == 404

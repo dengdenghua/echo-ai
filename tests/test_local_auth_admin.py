@@ -71,7 +71,7 @@ def test_admin_allowlist_does_not_bypass_login_allowlist(monkeypatch):
     app = FastAPI()
     app.include_router(create_local_auth_router(config=config, identity_store=identities))
     with TestClient(app, client=("127.0.0.1", 50000)) as client:
-        assert client.post("/api/auth/local/login", json={"username": "owner"}).status_code == 403
+        assert client.post("/api/auth/local/login", json={"username": "owner"}).status_code == 401
     assert identities.get("local:owner") is None
 
 

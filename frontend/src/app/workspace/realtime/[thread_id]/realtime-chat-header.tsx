@@ -1,12 +1,22 @@
-import type { ReactNode } from "react";
-import { Settings2Icon } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { BotIcon, Settings2Icon } from "lucide-react";
 
 import type { ProjectFullState } from "@/components/workspace/agent-workbench-panel/project-os-tab";
+import { moodIndicatorColor } from "@/components/companion/companion-clips";
+import {
+  emitCompanionGreet,
+  isNativeDesktopCompanionHost,
+  useCompanionVisibility,
+} from "@/components/companion/companion-preferences";
+import { useCompanionProjection } from "@/components/companion/companion-store";
+import { useAssistantDisplayName } from "@/core/agents/assistant-naming";
+import { companionCopy, statusLabelFor } from "@/core/i18n/locales/companion";
 import { AssistantChannels } from "@/components/workspace/assistant-channels";
 import { AssistantSettingsMenu } from "@/components/workspace/assistant-settings-menu";
 import { ChatHeaderMenuButton } from "@/components/workspace/chat-header-menu-button";
 import {
   countOnlineRoomParticipants,
+  ExternalBotBridgeDialog,
   GroupHumanInviteButton,
 } from "@/components/workspace/collab";
 import { ChatHeaderAgentBadge } from "@/components/workspace/realtime/chat-header-agent-badge";
@@ -14,7 +24,6 @@ import { ChatHeaderRecButton } from "@/components/workspace/realtime/chat-header
 import { executionRoster } from "@/components/workspace/realtime/execution-roster";
 import { ProjectGroupHeaderBadge } from "@/components/workspace/realtime/project-group-header-badge";
 import { PromoteGroupToProjectDialog } from "@/components/workspace/realtime/promote-group-to-project-dialog";
-import type { RightPanelPage } from "@/components/workspace/realtime/right-panel-menu";
 import {
   RealtimeChatHeaderActions,
   RealtimeChatHeaderMemberSurface,
@@ -27,6 +36,7 @@ import { AssistantActivityTrigger } from "@/components/workspace/assistant-activ
 import { ShareMenu } from "@/components/workspace/share-menu";
 import type { TeamMode } from "@/components/workspace/team-mode-picker";
 import { ThreadTitle } from "@/components/workspace/thread-title";
+import type { SessionContextStatus } from "@/components/workspace/session-status-sections";
 import { WorkspaceContextMenu } from "@/components/workspace/workspace-context-menu";
 import { Button } from "@/components/ui/button";
 import { SidebarTrigger } from "@/components/ui/sidebar";
@@ -34,6 +44,11 @@ import type { Agent } from "@/core/agents";
 import type { ChannelName } from "@/core/channels/api";
 import type { ThreadCollaborationRosterEntry } from "@/core/collaboration/thread-collaboration";
 import type { CollaborationSession, CoworkRoomEntityRef } from "@/core/cowork";
+import type { WorkLocation } from "@/core/execution/work-location";
+import type { useExecutionEngine } from "@/core/threads/use-execution-engine";
+import { useI18n } from "@/core/i18n/hooks";
+import { chatHeaderCopy } from "@/core/i18n/locales/chat-header";
+import { groupBotBridgeCopy } from "@/core/i18n/locales/group-bot-bridge";
 import { cn } from "@/lib/utils";
 
 import type { CollaborationProfile } from "./collaboration-roster-utils";
@@ -46,15 +61,6 @@ import type {
 } from "./realtime-page-types";
 import type { ConversationUserInput } from "./realtime-turn-utils";
 
-const CHANNEL_DISPLAY_NAMES: Record<string, string> = {
-  wechat: "微信",
-  dingtalk: "钉钉",
-  feishu: "飞书",
-  wecom: "企业微信",
-  telegram: "Telegram",
-  slack: "Slack",
-  discord: "Discord",
-};
 
 export interface RealtimeChatHeaderProps {
   threadId: string;
@@ -72,9 +78,8 @@ export interface RealtimeChatHeaderProps {
   /** AI member picker, already gated on who may manage this conversation. */
   headerMemberControl: ReactNode;
   headerProjectStatus: ReactNode;
-  /** The right-panel menu; hidden while a right-hand surface is open. */
+  /** The right-panel toggle; it stays put while the panel is open. */
   rightPanelMenu: ReactNode;
-  activeRightPanel: RightPanelPage | null;
   recorderPluginEnabled: boolean;
   recIsRecording: boolean;
   setRecOverlayOpen: StateSetter<boolean>;
@@ -94,6 +99,11 @@ export interface RealtimeChatHeaderProps {
   lastTurnUserInput: ConversationUserInput | null;
   onOpenDiff: () => void;
   openWorkbenchArtifact: (path: string) => void;
+  openArtifactsPanel: () => void;
+  /** The status menu's 环境 rows and 上下文 section. */
+  workLocation: WorkLocation;
+  executionSelection: Pick<ReturnType<typeof useExecutionEngine>, "engine" | "codexModel">;
+  sessionContext: SessionContextStatus;
   connectedChannels: ChannelName[];
   showAutomationPanel: boolean;
   toggleAutomationPanel: () => void;
@@ -119,7 +129,6 @@ export function RealtimeChatHeader({
   headerMemberControl,
   headerProjectStatus,
   rightPanelMenu,
-  activeRightPanel,
   recorderPluginEnabled,
   recIsRecording,
   setRecOverlayOpen,
@@ -139,13 +148,18 @@ export function RealtimeChatHeader({
   lastTurnUserInput,
   onOpenDiff,
   openWorkbenchArtifact,
+  openArtifactsPanel,
+  workLocation,
+  executionSelection,
+  sessionContext,
   connectedChannels,
   showAutomationPanel,
   toggleAutomationPanel,
 }: RealtimeChatHeaderProps) {
+  const headerCopy = chatHeaderCopy(useI18n().locale);
   const headerTitle = !isEchoAssistant ? (
     <div className="flex min-w-0 items-center gap-2">
-    {privateConversation && <span className="shrink-0 rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground">与 {perspectiveDisplayAgent?.display_name || mainPerspectiveAgentId} 私聊</span>}
+    {privateConversation && <span className="shrink-0 rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground">{headerCopy.privateChatWith(perspectiveDisplayAgent?.display_name || mainPerspectiveAgentId)}</span>}
     <ThreadTitle
       threadId={threadId}
       thread={thread}
@@ -185,21 +199,33 @@ export function RealtimeChatHeader({
             replayBlocks.length > 0 ? handleExportReplay : undefined,
         }
       : undefined;
-  // Open surfaces own their close control; the chat header only offers reopening.
-  const headerWorkbench = activeRightPanel ? null : rightPanelMenu;
+  // One header button opens and closes the panel, so it never jumps away.
+  const headerWorkbench = rightPanelMenu;
   const headerMemberSurface = !isEchoAssistant ? (
     <RealtimeChatHeaderMemberSurface aiMembers={headerMemberControl} />
   ) : null;
   const headerEnvironment = !isNewThread && !embeddedDesignChat ? (
     <WorkspaceContextMenu
-      key={threadId}
+      key={`workspace-context:${threadId}`}
       workDir={isProjectCodeMode ? effectiveWorkDir : null}
       events={agentDisplayEvents}
       userInput={lastTurnUserInput}
       groundingSources={thread.values.latest_grounding ?? []}
       onOpenDiff={onOpenDiff}
       onOpenFile={openWorkbenchArtifact}
-
+      environment={{
+        workLocation,
+        folder: effectiveWorkDir,
+        engine: executionSelection.engine,
+        // Codex runs on its own account model, not the conversation's pick.
+        modelLabel:
+          executionSelection.engine === "codex"
+            ? (executionSelection.codexModel ?? sessionContext.modelLabel)
+            : sessionContext.modelLabel,
+      }}
+      context={sessionContext}
+      onOpenAllOutputs={openArtifactsPanel}
+      threadId={threadId}
     />
   ) : null;
   const headerActions = !isEchoAssistant ? (
@@ -296,12 +322,38 @@ function RealtimeEchoAssistantHeader({
   showAutomationPanel: boolean;
   toggleAutomationPanel: () => void;
 }) {
+  const { locale, t } = useI18n();
+  const headerCopy = chatHeaderCopy(locale);
+  const petCopy = companionCopy(locale);
+  const petName = useAssistantDisplayName();
+  const isEchoPersona = mainPerspectiveAgentId === "echo";
+  const petProjection = useCompanionProjection(isEchoPersona);
+  const [petVisible, setPetVisible] = useCompanionVisibility();
+  const isElectronHost = isNativeDesktopCompanionHost();
+  const petHidden = !isElectronHost && !petVisible;
+  const assistantTitle = isEchoPersona
+    ? petName
+    : perspectiveDisplayAgent?.display_name?.trim() ||
+      mainPerspectiveAgentId ||
+      "Echo";
+  useEffect(() => {
+    document.title = `${assistantTitle} - ${t.pages.appName}`;
+  }, [assistantTitle, t.pages.appName]);
   const headerAgentIdentity = (
     <ChatHeaderAgentBadge
       agent={perspectiveDisplayAgent}
       agentId={mainPerspectiveAgentId}
+      petMood={isEchoPersona ? petProjection.mood : undefined}
+      animatedPet={isEchoPersona}
     />
   );
+  const petStatusLabel = petHidden
+    ? petCopy.petHidden
+    : petProjection.isContinuityWaiting
+      ? petCopy.statusLabels.continuityApproval
+      : petProjection.mood === "idle"
+        ? petCopy.petOnline
+        : statusLabelFor(petCopy, petProjection.status, petProjection.phase);
   const headerEchoShare = headerShareOptions ? (
     <ShareMenu
       iconOnly
@@ -315,17 +367,41 @@ function RealtimeEchoAssistantHeader({
   ) : null;
   return (
     <>
-      <SidebarTrigger className="size-9 shrink-0 md:hidden" />
+      <SidebarTrigger className="size-[42px] shrink-0 md:hidden" />
       {headerAgentIdentity}
+      {isEchoPersona ? (
+        <button
+          type="button"
+          data-testid="echo-header-pet-sync"
+          title={petHidden ? petCopy.petWakeHint : petCopy.petGreetHint}
+          onClick={() => {
+            if (petHidden) setPetVisible(true);
+            emitCompanionGreet();
+          }}
+          className="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border border-border-subtle bg-muted/50 px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:border-border hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+        >
+          <span
+            aria-hidden="true"
+            className="size-1.5 shrink-0 rounded-full"
+            style={{
+              backgroundColor: moodIndicatorColor(
+                petHidden ? "offline" : petProjection.mood,
+              ),
+            }}
+          />
+          <span className="truncate">{petStatusLabel}</span>
+        </button>
+      ) : null}
       <div className="flex min-w-0 flex-1 items-center gap-2">
         {connectedChannels.length > 0 && (
           <div className="flex shrink-0 items-center gap-1">
             <span className="size-1.5 rounded-full bg-core" />
             <span className="text-mini text-muted-foreground">
-              已连接:{" "}
-              {connectedChannels
-                .map((c) => CHANNEL_DISPLAY_NAMES[c] || c)
-                .join("、")}
+              {headerCopy.connectedChannels(
+                connectedChannels.map(
+                  (channel) => headerCopy.channelNames[channel] ?? channel,
+                ),
+              )}
             </span>
           </div>
         )}
@@ -339,13 +415,13 @@ function RealtimeEchoAssistantHeader({
         <AssistantActivityTrigger />
         <Button
           type="button"
-          aria-label="自动化与订阅"
-          title="自动化与订阅"
+          aria-label={headerCopy.automationAndSubscriptions}
+          title={headerCopy.automationAndSubscriptions}
           onClick={toggleAutomationPanel}
           className={cn(
             "flex size-[42px] items-center justify-center rounded-lg border shadow-none transition-all duration-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30 sm:size-8",
             showAutomationPanel
-              ? "border-transparent bg-transparent text-foreground/82 hover:border-border-default hover:bg-muted/55 hover:text-foreground"
+              ? "border-transparent bg-transparent text-foreground hover:border-border-default hover:bg-muted/55 hover:text-foreground"
               : "border-transparent bg-transparent text-muted-foreground hover:border-border-default hover:bg-muted/55 hover:text-foreground",
           )}
         >
@@ -413,6 +489,10 @@ export function RealtimeHeaderMemberControl({
   isEnsuringRoom,
   isSavingRoster,
 }: RealtimeHeaderMemberControlProps) {
+  const { locale } = useI18n();
+  const bridgeCopy = groupBotBridgeCopy(locale);
+  const [botBridgeDialogOpen, setBotBridgeDialogOpen] = useState(false);
+
   const headerHumanInvite = (
     <GroupHumanInviteButton
       renderDialog={false}
@@ -431,6 +511,22 @@ export function RealtimeHeaderMemberControl({
       disabled={isNewThread || isEnsuringRoom}
     />
   );
+  const headerExternalBot = (
+    <Button
+      type="button"
+      size="sm"
+      variant="ghost"
+      className="w-full justify-start gap-2 px-2"
+      disabled={isNewThread}
+      onClick={() => {
+        setCollaboratorPickerOpen(false);
+        setBotBridgeDialogOpen(true);
+      }}
+    >
+      <BotIcon className="size-4" />
+      <span>{bridgeCopy.triggerLabel}</span>
+    </Button>
+  );
   const onlineCollaboratorCount = collabSession?.room_id
     ? countOnlineRoomParticipants(
         collabSession.room_participants ?? [],
@@ -445,23 +541,33 @@ export function RealtimeHeaderMemberControl({
     coworkCollaborationProfiles,
   );
   return (
-    <TaskCollaboratorControl
-      agents={allTaskCollaboratorAgents}
-      selectedAgents={selectedCollaborators}
-      selectedAgentIds={selectedCollaboratorIds}
-      currentAgentName={currentTaskAgentName}
-      teamMode={teamModeIntent}
-      open={collaboratorPickerOpen}
-      onOpenChange={setCollaboratorPickerOpen}
-      onSelectedAgentIdsChange={handleSelectedCollaboratorIdsChange}
-      onTeamModeChange={handleTeamModeIntentChange}
-      roster={displayedExecutionRoster.members}
-      onlineCount={onlineCollaboratorCount}
-      humanInviteAction={headerHumanInvite}
-      onOpenCoordination={!isNewThread ? () => window.dispatchEvent(new CustomEvent("echo:open-coordination", { detail: { threadId } })) : undefined}
-      labelPrefix="AI"
-      disabled={isSavingRoster}
-    />
+    <>
+      <TaskCollaboratorControl
+        agents={allTaskCollaboratorAgents}
+        selectedAgents={selectedCollaborators}
+        selectedAgentIds={selectedCollaboratorIds}
+        currentAgentName={currentTaskAgentName}
+        teamMode={teamModeIntent}
+        open={collaboratorPickerOpen}
+        onOpenChange={setCollaboratorPickerOpen}
+        onSelectedAgentIdsChange={handleSelectedCollaboratorIdsChange}
+        onTeamModeChange={handleTeamModeIntentChange}
+        roster={displayedExecutionRoster.members}
+        onlineCount={onlineCollaboratorCount}
+        humanInviteAction={headerHumanInvite}
+        externalBotAction={headerExternalBot}
+        onOpenCoordination={!isNewThread ? () => window.dispatchEvent(new CustomEvent("echo:open-coordination", { detail: { threadId } })) : undefined}
+        labelPrefix="AI"
+        disabled={isSavingRoster}
+      />
+      {!isNewThread ? (
+        <ExternalBotBridgeDialog
+          open={botBridgeDialogOpen}
+          onOpenChange={setBotBridgeDialogOpen}
+          threadId={threadId}
+        />
+      ) : null}
+    </>
   );
 }
 

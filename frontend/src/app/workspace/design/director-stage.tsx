@@ -23,11 +23,15 @@ import {
   XIcon,
 } from "lucide-react";
 import * as THREE from "three";
+
+import { bindRenderActivity, createDemandRenderLoop, type DemandRenderLoop } from "@/core/rendering/demand-render-loop";
+import { captureDirectorFrame, disposeDirectorStageRenderer, renderDirectorFrame } from "@/core/rendering/director-stage-renderer";
+import { disposeObject3D } from "@/core/rendering/dispose-object3d";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { getBackendBaseURL } from "@/core/config";
+import { untypedApi } from "@/core/api/request";
 import { cn } from "@/lib/utils";
 
 type Pose =
@@ -377,6 +381,8 @@ export function DirectorStage({
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const renderLoopRef = useRef<DemandRenderLoop | null>(null);
   const threeSceneRef = useRef<THREE.Scene | null>(null);
   const sceneRootRef = useRef<THREE.Group | null>(null);
   const backgroundMeshRef = useRef<THREE.Mesh | null>(null);
@@ -440,44 +446,41 @@ export function DirectorStage({
     skipSaveRef.current = true;
     setHydrated(false);
     setSaveState("loading");
-    fetch(
-      `${getBackendBaseURL()}/api/plugins/director-stage/scenes/${encodeURIComponent(sceneId)}?view=full`,
-      { signal: controller.signal },
-    )
-      .then(async (response) => {
-        if (!response.ok) throw new Error(`load failed: ${response.status}`);
-        return (await response.json()) as {
-          scene?: {
-            skyColor?: string;
-            scale?: number[];
-            position?: number[];
-            rotation?: number[];
-            backgroundMode?: "panorama" | "flat";
-            backgroundImage?: string | null;
-            backgroundImageName?: string | null;
-            horizontalRotation?: number;
-            sphereRadius?: number;
-            showRoleLabels?: boolean;
-          };
-          entities?: Array<{
-            id?: string;
-            type?: string;
-            name?: string;
-            pose?: Pose;
-            bodyType?: BodyType;
-            position?: number[];
-            rotation?: number[];
-            scale?: number[];
-            parts?: ModelPart[];
-            assetId?: string;
-            shape?: PropEntity["shape"];
-            size?: number[];
-            color?: string;
-          }>;
-          timeline?: { durationSec?: number; tracks?: TimelineTrack[] };
-          motions?: SceneMotion[];
+    void untypedApi
+      .get<{
+        scene?: {
+          skyColor?: string;
+          scale?: number[];
+          position?: number[];
+          rotation?: number[];
+          backgroundMode?: "panorama" | "flat";
+          backgroundImage?: string | null;
+          backgroundImageName?: string | null;
+          horizontalRotation?: number;
+          sphereRadius?: number;
+          showRoleLabels?: boolean;
         };
-      })
+        entities?: Array<{
+          id?: string;
+          type?: string;
+          name?: string;
+          pose?: Pose;
+          bodyType?: BodyType;
+          position?: number[];
+          rotation?: number[];
+          scale?: number[];
+          parts?: ModelPart[];
+          assetId?: string;
+          shape?: PropEntity["shape"];
+          size?: number[];
+          color?: string;
+        }>;
+        timeline?: { durationSec?: number; tracks?: TimelineTrack[] };
+        motions?: SceneMotion[];
+      }>(
+        `/api/plugins/director-stage/scenes/${encodeURIComponent(sceneId)}?view=full`,
+        { signal: controller.signal, reason: "load director stage scene" },
+      )
       .then((payload) => {
         const character = payload.entities?.find(
           (entity) => entity.type === "character",
@@ -566,6 +569,7 @@ export function DirectorStage({
 
   useEffect(() => {
     playingRef.current = playing;
+    renderLoopRef.current?.setPlaying(playing);
   }, [playing]);
 
   useEffect(() => {
@@ -584,47 +588,46 @@ export function DirectorStage({
     }
     setSaveState("saving");
     const timer = window.setTimeout(() => {
-      fetch(
-        `${getBackendBaseURL()}/api/plugins/director-stage/scenes/${encodeURIComponent(sceneId)}/edit`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            operations: [
-              {
-                type: "set_scene",
-                skyColor: sky,
-                scale: [sceneScale / 100, sceneScale / 100, sceneScale / 100],
-                position: [scenePosition.x, scenePosition.y, scenePosition.z],
-                rotation: [sceneRotation.x, sceneRotation.y, sceneRotation.z],
-              },
-              {
-                type: "set_environment",
-                skyColor: sky,
-                backgroundMode,
-                backgroundImage,
-                backgroundImageName,
-                horizontalRotation,
-                sphereRadius,
-                showRoleLabels,
-              },
-              {
-                type: "set_pose",
-                entityId: "character-1",
-                pose,
-                bodyType,
-              },
-              {
-                type: "set_transform",
-                entityId: "character-1",
-                position: [position.x, position.y, position.z],
-              },
-            ],
-          }),
-        },
-      )
-        .then((response) => {
-          if (!response.ok) throw new Error(`save failed: ${response.status}`);
+      void untypedApi
+        .post(
+          `/api/plugins/director-stage/scenes/${encodeURIComponent(sceneId)}/edit`,
+          {
+            body: {
+              operations: [
+                {
+                  type: "set_scene",
+                  skyColor: sky,
+                  scale: [sceneScale / 100, sceneScale / 100, sceneScale / 100],
+                  position: [scenePosition.x, scenePosition.y, scenePosition.z],
+                  rotation: [sceneRotation.x, sceneRotation.y, sceneRotation.z],
+                },
+                {
+                  type: "set_environment",
+                  skyColor: sky,
+                  backgroundMode,
+                  backgroundImage,
+                  backgroundImageName,
+                  horizontalRotation,
+                  sphereRadius,
+                  showRoleLabels,
+                },
+                {
+                  type: "set_pose",
+                  entityId: "character-1",
+                  pose,
+                  bodyType,
+                },
+                {
+                  type: "set_transform",
+                  entityId: "character-1",
+                  position: [position.x, position.y, position.z],
+                },
+              ],
+            },
+            reason: "autosave director stage scene",
+          },
+        )
+        .then(() => {
           setSaveState("saved");
         })
         .catch(() => setSaveState("error"));
@@ -662,9 +665,10 @@ export function DirectorStage({
     sceneRootRef.current = sceneRoot;
     scene.add(sceneRoot);
     const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 100);
+    cameraRef.current = camera;
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
-      preserveDrawingBuffer: true,
+      preserveDrawingBuffer: false,
     });
     renderer.setClearColor(new THREE.Color("#fafafa"), 1);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -724,6 +728,7 @@ export function DirectorStage({
       );
       drag = { x: event.clientX, y: event.clientY };
       updateCamera();
+      renderLoopRef.current?.invalidate();
     };
     const up = () => {
       drag = null;
@@ -738,6 +743,7 @@ export function DirectorStage({
       camera.aspect = Math.max(1, width) / Math.max(1, height);
       camera.updateProjectionMatrix();
       renderer.setSize(width, height, false);
+      renderLoopRef.current?.invalidate();
     };
     const observer = new ResizeObserver(resize);
     observer.observe(host);
@@ -827,10 +833,9 @@ export function DirectorStage({
       }
       return cameraDriven;
     };
-    let frame = 0;
     let previous = performance.now();
     let lastUiSync = previous;
-    const render = (now = performance.now()) => {
+    const render = (now: number) => {
       const elapsed = Math.min(0.1, Math.max(0, (now - previous) / 1000));
       previous = now;
       if (playingRef.current && durationRef.current > 0) {
@@ -844,32 +849,36 @@ export function DirectorStage({
       }
       const cameraDriven = evaluateTimeline(playheadRef.current);
       if (!cameraDriven) updateCamera();
-      renderer.render(scene, camera);
-      const label = roleLabelRef.current;
-      if (label) {
-        const point = character.getWorldPosition(new THREE.Vector3());
-        point.y += 1.9;
-        point.project(camera);
-        const visible =
-          showRoleLabelsRef.current && point.z > -1 && point.z < 1;
-        label.style.display = visible ? "block" : "none";
-        if (visible) {
-          label.style.left = `${((point.x + 1) / 2) * host.clientWidth}px`;
-          label.style.top = `${((-point.y + 1) / 2) * host.clientHeight}px`;
-        }
-      }
-      frame = requestAnimationFrame(render);
+      renderDirectorFrame({
+        renderer,
+        scene,
+        camera,
+        host,
+        character,
+        label: roleLabelRef.current,
+        showLabel: showRoleLabelsRef.current,
+      });
     };
-    render();
+    const loop = createDemandRenderLoop(render);
+    renderLoopRef.current = loop;
+    loop.setPlaying(playingRef.current);
+    const stopActivity = bindRenderActivity(host, (active) => {
+      previous = performance.now();
+      loop.setActive(active);
+    });
     return () => {
-      cancelAnimationFrame(frame);
+      loop.dispose();
+      renderLoopRef.current = null;
+      stopActivity();
       observer.disconnect();
       renderer.domElement.removeEventListener("pointerdown", down);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
-      renderer.dispose();
+      disposeDirectorStageRenderer(scene, renderer);
       threeSceneRef.current = null;
+      cameraRef.current = null;
       sceneRootRef.current = null;
+      characterRef.current = null;
       backgroundMeshRef.current = null;
       modelLayerRef.current = null;
       propLayerRef.current = null;
@@ -878,17 +887,14 @@ export function DirectorStage({
   }, []);
 
   useEffect(() => {
+    renderLoopRef.current?.invalidate();
+  }, [backgroundImage, backgroundMode, bodyType, durationSec, horizontalRotation, hydrated, models, motions, playheadSec, pose, position, props, scenePosition, sceneRotation, sceneScale, showRoleLabels, sky, sphereRadius, tracks]);
+
+  useEffect(() => {
     const layer = modelLayerRef.current;
     if (!layer) return;
     for (const child of [...layer.children]) {
-      child.traverse((object) => {
-        if (!(object instanceof THREE.Mesh)) return;
-        object.geometry.dispose();
-        const materials = Array.isArray(object.material)
-          ? object.material
-          : [object.material];
-        materials.forEach((material) => material.dispose());
-      });
+      disposeObject3D(child);
       layer.remove(child);
     }
     models.forEach((model) => layer.add(makeDeclarativeModel(model)));
@@ -898,14 +904,7 @@ export function DirectorStage({
     const layer = propLayerRef.current;
     if (!layer) return;
     for (const child of [...layer.children]) {
-      child.traverse((object) => {
-        if (!(object instanceof THREE.Mesh)) return;
-        object.geometry.dispose();
-        const materials = Array.isArray(object.material)
-          ? object.material
-          : [object.material];
-        materials.forEach((material) => material.dispose());
-      });
+      disposeObject3D(child);
       layer.remove(child);
     }
     props.forEach((prop) => layer.add(makeProp(prop)));
@@ -964,6 +963,7 @@ export function DirectorStage({
       texture.colorSpace = THREE.SRGBColorSpace;
       if (backgroundMode === "flat") {
         scene.background = texture;
+        renderLoopRef.current?.invalidate();
         return;
       }
       texture.mapping = THREE.EquirectangularReflectionMapping;
@@ -975,6 +975,7 @@ export function DirectorStage({
       mesh.name = "全景背景";
       backgroundMeshRef.current = mesh;
       scene.add(mesh);
+      renderLoopRef.current?.invalidate();
     });
     return () => {
       cancelled = true;
@@ -994,23 +995,24 @@ export function DirectorStage({
       window.clearTimeout(snapshotTimerRef.current);
     setSnapshotState("syncing");
     const timer = window.setTimeout(() => {
-      const canvas = rendererRef.current?.domElement;
-      if (!canvas || canvas.width < 64 || canvas.height < 64) {
+      const renderer = rendererRef.current;
+      const scene = threeSceneRef.current;
+      const camera = cameraRef.current;
+      const canvas = renderer?.domElement;
+      if (!renderer || !scene || !camera || !canvas || canvas.width < 64 || canvas.height < 64) {
         setSnapshotState("error");
         return;
       }
-      const dataUrl = canvas.toDataURL("image/png");
-      fetch(
-        `${getBackendBaseURL()}/api/plugins/director-stage/scenes/${encodeURIComponent(sceneId)}/visual-snapshot`,
-        {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ data_url: dataUrl, view: "director" }),
-        },
-      )
-        .then((response) => {
-          if (!response.ok)
-            throw new Error(`snapshot failed: ${response.status}`);
+      const dataUrl = captureDirectorFrame({ renderer, scene, camera });
+      void untypedApi
+        .put(
+          `/api/plugins/director-stage/scenes/${encodeURIComponent(sceneId)}/visual-snapshot`,
+          {
+            body: { data_url: dataUrl, view: "director" },
+            reason: "save director stage visual snapshot",
+          },
+        )
+        .then(() => {
           setSnapshotState("saved");
         })
         .catch(() => setSnapshotState("error"));
@@ -1043,8 +1045,11 @@ export function DirectorStage({
   ]);
 
   const exportFrame = () => {
-    const data = rendererRef.current?.domElement.toDataURL("image/png");
-    if (!data) return;
+    const renderer = rendererRef.current;
+    const scene = threeSceneRef.current;
+    const camera = cameraRef.current;
+    if (!renderer || !scene || !camera) return;
+    const data = captureDirectorFrame({ renderer, scene, camera });
     const anchor = document.createElement("a");
     anchor.href = data;
     anchor.download = "echo-director-stage.png";
@@ -1054,16 +1059,15 @@ export function DirectorStage({
   const stepHistory = (action: "undo" | "redo") => {
     setSaveState("loading");
     setPlaying(false);
-    fetch(
-      `${getBackendBaseURL()}/api/plugins/director-stage/scenes/${encodeURIComponent(sceneId)}/history`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, steps: 1 }),
-      },
-    )
-      .then((response) => {
-        if (!response.ok) throw new Error(`history failed: ${response.status}`);
+    void untypedApi
+      .post(
+        `/api/plugins/director-stage/scenes/${encodeURIComponent(sceneId)}/history`,
+        {
+          body: { action, steps: 1 },
+          reason: "step director stage history",
+        },
+      )
+      .then(() => {
         setRefreshToken((value) => value + 1);
       })
       .catch(() => setSaveState("error"));
@@ -1080,41 +1084,37 @@ export function DirectorStage({
       saveTimerRef.current = null;
     }
     setSaveState("saving");
-    fetch(
-      `${getBackendBaseURL()}/api/plugins/director-stage/scenes/${encodeURIComponent(sceneId)}/edit`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          operations: [
-            { type: "set_scene", skyColor: sky },
-            {
-              type: "set_pose",
-              entityId: "character-1",
-              pose,
-              bodyType,
-            },
-            {
-              type: "set_transform",
-              entityId: "character-1",
-              position: [position.x, position.y, position.z],
-            },
-            {
-              type: "add_camera_path",
-              cameraId: "camera-1",
-              name: "环绕运镜",
-              points,
-              durationSec: 5,
-            },
-          ],
-        }),
-      },
-    )
-      .then(async (response) => {
-        if (!response.ok) throw new Error(`save failed: ${response.status}`);
-        const payload = (await response.json()) as {
-          results?: Array<{ trackId?: string }>;
-        };
+    void untypedApi
+      .post<{ results?: Array<{ trackId?: string }> }>(
+        `/api/plugins/director-stage/scenes/${encodeURIComponent(sceneId)}/edit`,
+        {
+          body: {
+            operations: [
+              { type: "set_scene", skyColor: sky },
+              {
+                type: "set_pose",
+                entityId: "character-1",
+                pose,
+                bodyType,
+              },
+              {
+                type: "set_transform",
+                entityId: "character-1",
+                position: [position.x, position.y, position.z],
+              },
+              {
+                type: "add_camera_path",
+                cameraId: "camera-1",
+                name: "环绕运镜",
+                points,
+                durationSec: 5,
+              },
+            ],
+          },
+          reason: "add director stage camera path",
+        },
+      )
+      .then((payload) => {
         const trackId = payload.results?.find((item) => item.trackId)?.trackId;
         setTracks((current) => [
           ...current,
@@ -1138,30 +1138,26 @@ export function DirectorStage({
 
   const addCharacterAnimation = () => {
     setSaveState("saving");
-    fetch(
-      `${getBackendBaseURL()}/api/plugins/director-stage/scenes/${encodeURIComponent(sceneId)}/edit`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          operations: [
-            {
-              type: "add_animation_clip",
-              characterId: "character-1",
-              motionId: "walk",
-              name: "行走循环",
-              startSec: 0,
-              durationSec: 3,
-            },
-          ],
-        }),
-      },
-    )
-      .then(async (response) => {
-        if (!response.ok) throw new Error(`save failed: ${response.status}`);
-        const payload = (await response.json()) as {
-          results?: Array<{ trackId?: string }>;
-        };
+    void untypedApi
+      .post<{ results?: Array<{ trackId?: string }> }>(
+        `/api/plugins/director-stage/scenes/${encodeURIComponent(sceneId)}/edit`,
+        {
+          body: {
+            operations: [
+              {
+                type: "add_animation_clip",
+                characterId: "character-1",
+                motionId: "walk",
+                name: "行走循环",
+                startSec: 0,
+                durationSec: 3,
+              },
+            ],
+          },
+          reason: "add director stage animation clip",
+        },
+      )
+      .then((payload) => {
         const trackId = payload.results?.find((item) => item.trackId)?.trackId;
         setTracks((current) => [
           ...current,
@@ -1307,7 +1303,7 @@ export function DirectorStage({
                 selected === "character" ? "bg-muted" : "hover:bg-muted",
               )}
             >
-              <UserRoundIcon className="size-3.5 text-blue-500" />
+              <UserRoundIcon className="size-3.5 text-muted-foreground" />
               角色A
             </button>
             {props.length ? (
@@ -1329,7 +1325,7 @@ export function DirectorStage({
                         : "hover:bg-muted",
                     )}
                   >
-                    <BoxIcon className="size-3.5 text-amber-600" />
+                    <BoxIcon className="size-3.5 text-muted-foreground" />
                     <span className="truncate">{prop.name}</span>
                     <span className="ml-auto text-micro text-muted-foreground">
                       {prop.assetId}
@@ -1372,7 +1368,7 @@ export function DirectorStage({
           <div className="relative min-h-0 flex-1 bg-[#fafafa]" ref={hostRef}>
             <div
               ref={roleLabelRef}
-              className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full rounded-md border border-blue-200 bg-background/95 px-2 py-1 text-micro font-medium text-blue-700 shadow-sm backdrop-blur-sm"
+              className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full rounded-md border border-border bg-background/95 px-2 py-1 text-micro font-medium text-foreground shadow-sm backdrop-blur-sm"
             >
               角色A
             </div>
@@ -1497,12 +1493,6 @@ export function DirectorStage({
                       (Math.max(0.05, Number(track.durationSec ?? 0)) /
                         Math.max(0.01, durationSec)) *
                       100;
-                    const color =
-                      track.type === "camera_path"
-                        ? "bg-violet-500"
-                        : track.type === "character_animation"
-                          ? "bg-blue-500"
-                          : "bg-emerald-500";
                     return (
                       <div
                         key={track.id}
@@ -1517,10 +1507,7 @@ export function DirectorStage({
                         </span>
                         <div className="relative h-8 flex-1 rounded-md bg-muted/70">
                           <div
-                            className={cn(
-                              "absolute inset-y-1 overflow-hidden rounded px-2 py-1 text-white",
-                              color,
-                            )}
+                            className="absolute inset-y-1 overflow-hidden rounded bg-card px-2 py-1 text-foreground shadow-sm ring-1 ring-border"
                             style={{
                               left: `${Math.min(100, left)}%`,
                               width: `${Math.max(0, Math.min(100 - left, width))}%`,

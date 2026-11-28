@@ -48,7 +48,9 @@ describe("engine selection failures", () => {
       failure.detail,
     );
     expect(zh).toContain("登录 ChatGPT");
+    // OpenCode's free models are a way out, but only with a Zen key.
     expect(zh).toContain("OpenCode");
+    expect(zh).toContain("需连接 OpenCode Zen 并填入 API Key");
     expect(zh).not.toMatch(/unavailable|select Echo/);
     for (const locale of ["en-US", "ja-JP", "ko-KR"]) {
       const text = engineSelectionFailureMessage(
@@ -71,7 +73,7 @@ describe("engine selection failures", () => {
         "Codex is unavailable (something_new).",
       ),
     ).toBe(
-      "Codex 暂时无法运行这条消息。也可以把执行引擎换成 OpenCode，用它的免费模型继续。",
+      "Codex 暂时无法运行这条消息。也可以把执行引擎换成 OpenCode，用免费模型继续（需连接 OpenCode Zen 并填入 API Key）。",
     );
   });
 

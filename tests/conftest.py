@@ -61,10 +61,14 @@ def _isolate_execution_security_environment():
     into a commercial deployment.
     """
 
+    from runtime.safety.sandboxing.sandbox import _reset_process_backend_cache
+
+    _reset_process_backend_cache()
     keys = ("ECHO_DEPLOYMENT_MODE", "ECHO_PROCESS_SANDBOX")
     for key in keys:
         os.environ.pop(key, None)
     yield
+    _reset_process_backend_cache()
     for key in keys:
         os.environ.pop(key, None)
 
@@ -248,7 +252,7 @@ def _deterministic_plugin_policy_coverage(monkeypatch):
     Pinning a ready report keeps those tests asserting gate logic. Tests that
     care about the not-ready branch stub the coverage themselves.
     """
-    from runtime.safety.evolution import permission_sandbox_quality as _psq
+    from runtime.safety.evolution.certifications import permission_sandbox_quality as _psq
 
     monkeypatch.setattr(
         _psq,

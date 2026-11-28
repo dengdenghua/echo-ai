@@ -418,3 +418,157 @@ def test_deictic_reference_keeps_the_preceding_shared_exchange_within_budget() -
         assert "TiDB" in brief
         # Only the immediately preceding exchange is pulled in, not all history.
         assert "团建" not in brief
+
+
+def test_friendly_member_error_preserves_real_cause_and_parent_engine() -> None:
+    from runtime.sensing.gateway._team_stream_group_fanout import (
+        _friendly_member_error,
+        _resolve_parent_session,
+    )
+
+    assert (
+        _friendly_member_error(
+            "OpenCodeError: 先在设置里连接 OpenCode Zen（免费，需要 API Key），或选择你添加的模型。"
+        )
+        == "OpenCode 未配置 API Key 或可用模型"
+    )
+    assert (
+        _friendly_member_error(
+            "CodexSecurityError: unsafe effective Codex configuration: "
+            "permissions.echo-sidecar has unexpected keys: credentials"
+        )
+        == "Codex 安全配置校验未通过(请检查引擎配置)"
+    )
+    assert _friendly_member_error("PermissionError: permission denied") == "权限不足"
+
+    turn = SimpleNamespace(
+        id="t1",
+        thread_id="th-1",
+        execution=SimpleNamespace(engine="codex"),
+        params=TurnParams(threadId="th-1", input=[], owner_actor_id="alice", tenant_id="acme"),
+    )
+    parent = _resolve_parent_session(turn, {})
+    assert parent is not None
+    assert parent.metadata["_parent_execution_engine"] == "codex"
+
+
+def test_group_fanout_streaming_reuses_inflight_item_id_without_duplicate_start() -> None:
+    import asyncio
+    import threading
+
+    from runtime.protocol import ServerMethod
+    from runtime.sensing.gateway._team_stream_group_fanout_member import _GroupFanoutMemberMixin
+    from runtime.sensing.gateway._team_stream_group_fanout_trace import _GroupFanoutTraceMixin
+
+    class FakeEmitter:
+        def __init__(self) -> None:
+            self.events: list[tuple[str, dict]] = []
+
+        async def notify(self, method: str, payload: dict) -> None:
+            self.events.append((method, payload))
+
+    class FakeLog:
+        def __init__(self) -> None:
+            self.started: list[str] = []
+            self.completed: list[str] = []
+
+        def item_started(self, _tid, _turn_id, item, **_kwargs) -> None:
+            self.started.append(item.id)
+
+        def item_completed(self, _tid, _turn_id, item, **_kwargs) -> None:
+            self.completed.append(item.id)
+
+    class Harness(_GroupFanoutTraceMixin, _GroupFanoutMemberMixin):
+        def __init__(self) -> None:
+            self.runtime = SimpleNamespace(_collaboration_store=None, _app_state=None)
+            self.turn = SimpleNamespace(id="turn-1", thread_id="th-1", items=[])
+            self.log = FakeLog()
+            self.emitter = FakeEmitter()
+            self.members = [{"name": "eve", "display_name": "Eve"}]
+            self.collaboration_run_id = None
+            self.collaboration_run_worker = "w"
+            self._streaming_items = {}
+            self._streaming_lock = threading.Lock()
+            self._ambient_cancellation = None
+            self._event_loop = None
+
+    async def exercise() -> list[tuple[str, dict]]:
+        h = Harness()
+        h._event_loop = asyncio.get_running_loop()
+        cb = h._make_member_stream_callback("eve")
+        assert cb is not None
+        cb({"type": "text_delta", "delta": "你好"})
+        cb({"type": "text_delta", "delta": "，世界"})
+        await asyncio.sleep(0.02)
+        await h._emit("你好，世界", display_name="Eve", agent_id="eve")
+        return h.emitter.events
+
+    events = asyncio.run(exercise())
+    methods = [m for m, _ in events]
+    assert methods == [
+        ServerMethod.ITEM_STARTED,
+        ServerMethod.ITEM_AGENT_MESSAGE_DELTA,
+        ServerMethod.ITEM_AGENT_MESSAGE_DELTA,
+        ServerMethod.ITEM_COMPLETED,
+    ]
+    item_id = events[0][1]["item"]["id"]
+    assert events[1][1]["itemId"] == item_id
+    assert events[3][1]["item"]["id"] == item_id
+
+
+def test_fanout_orthogonal_angles_and_structured_summary() -> None:
+    from runtime.execution.agents.group_fanout import (
+        _member_angle_instruction,
+        build_fanout_prompt,
+    )
+    from runtime.sensing.gateway._team_stream_group_fanout_trace import _GroupFanoutTraceMixin
+
+    angles = [
+        _member_angle_instruction(i, 4, {"name": f"m{i}"}, "parallel_roundtable") for i in range(4)
+    ]
+    assert len(set(angles)) == 4
+    prompt = build_fanout_prompt(
+        "如何选客厅投影仪",
+        "user",
+        ["Eve", "Luna", "Kane"],
+        member_angle=angles[1],
+    )
+    assert "本轮专属视角" in prompt
+    assert angles[1] in prompt
+
+    class SummaryHarness(_GroupFanoutTraceMixin):
+        pass
+
+    summary = SummaryHarness()._group_summary(
+        {
+            "arbitration": {
+                "answered_agent_ids": ["eve", "luna", "kane"],
+                "primary_agent_id": "eve",
+            },
+            "replies": [
+                {
+                    "agent_id": "eve",
+                    "display_name": "Eve",
+                    "ok": True,
+                    "reply": "结论一\n推荐高亮度方案，对比度达标。",
+                },
+                {
+                    "agent_id": "luna",
+                    "display_name": "Luna",
+                    "ok": True,
+                    "reply": "结论二\n优先三色激光抗光幕组合。",
+                },
+                {
+                    "agent_id": "kane",
+                    "display_name": "Kane",
+                    "ok": True,
+                    "reply": "结论三\n注意散斑和售后质保风险。",
+                },
+            ],
+        }
+    )
+    assert summary is not None
+    assert summary.startswith("协作汇总: 3 位成员已回应。")
+    assert "**观点速览**" in summary
+    assert "**主推结论（Eve）**" in summary
+    assert "推荐高亮度方案" in summary

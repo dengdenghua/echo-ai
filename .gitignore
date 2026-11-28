@@ -7,6 +7,7 @@ __pycache__/
 *.egg
 build/
 dist/
+/extensions/workbench-release-records/
 .eggs/
 
 # Virtual environments
@@ -292,3 +293,13 @@ dist.old*/
 
 # pnpm patch scratch workspace
 frontend/.patch-work/
+
+# Plugin registry write locks (runtime artifacts, never committed)
+runtime/platform/plugins/*.json.lock
+
+# Local config backups ("config.local*.yaml" covers the live file; these are
+# timestamped copies made before risky edits and must stay machine-local)
+/config.local*.yaml.*.bak
+
+# Local delivery outputs; rebuild from source (tracked documents stay tracked).
+/deliverables/

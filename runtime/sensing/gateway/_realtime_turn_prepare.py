@@ -265,7 +265,12 @@ async def _prepare_turn_agent(ctx: _TurnContext) -> bool:
         ctx.runtime._snapshot_to_thread_store(ctx.thread_id, ctx.log, ctx.intent)
         return True
     resume_intent = await lifecycle._attach_resume_context(
-        runtime=ctx.runtime, thread_id=ctx.thread_id, text=ctx.text, intent=ctx.intent
+        runtime=ctx.runtime,
+        thread_id=ctx.thread_id,
+        text=ctx.text,
+        intent=ctx.intent,
+        user_item_id=getattr(ctx.user_item, "id", None)
+        or getattr(ctx.validated, "user_item_id", None),
     )
     if isinstance(resume_intent, dict) and resume_intent.get("requires_confirmation") is True:
         await ctx.runtime._record_pending_resume_intent(ctx.thread_id, resume_intent)

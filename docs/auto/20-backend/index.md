@@ -32,39 +32,39 @@ graph LR
   sensing[sensing]
   adapters[adapters]
   platform[platform]
-  sensing -- 227 --> platform
-  sensing -- 180 --> safety
-  execution -- 172 --> platform
-  sensing -- 138 --> execution
-  sensing -- 131 --> memory
-  safety -- 102 --> platform
-  execution -- 97 --> safety
-  memory -- 87 --> platform
-  sensing -- 68 --> protocol
-  core -- 60 --> platform
-  platform -- 56 --> execution
-  platform -- 56 --> safety
+  sensing -- 248 --> platform
+  execution -- 202 --> platform
+  sensing -- 197 --> safety
+  sensing -- 188 --> execution
+  sensing -- 137 --> memory
+  execution -- 126 --> safety
+  safety -- 106 --> platform
+  memory -- 94 --> platform
+  sensing -- 73 --> protocol
+  core -- 64 --> platform
+  platform -- 60 --> execution
+  platform -- 59 --> safety
   sensing -- 54 --> projectos
   sensing -- 46 --> core
-  execution -- 40 --> memory
-  sensing -- 38 --> adapters
-  core -- 34 --> safety
-  core -- 29 --> execution
-  memory -- 26 --> safety
-  platform -- 24 --> sensing
+  execution -- 41 --> memory
+  sensing -- 39 --> adapters
+  core -- 38 --> safety
+  core -- 33 --> execution
+  memory -- 31 --> safety
+  platform -- 25 --> sensing
   safety -- 22 --> memory
   execution -- 21 --> core
-  platform -- 18 --> memory
+  platform -- 19 --> memory
   sensing -- 18 --> workspace
   projectos -- 17 --> platform
-  safety -- 15 --> execution
+  safety -- 16 --> execution
   core -- 14 --> memory
+  platform -- 14 --> adapters
   safety -- 14 --> adapters
   adapters -- 13 --> platform
-  platform -- 13 --> adapters
   platform -- 13 --> core
   projectos -- 13 --> safety
-  adapters -- 11 --> safety
+  adapters -- 12 --> safety
   memory -- 10 --> execution
   tentacle -- 10 --> platform
   execution -- 9 --> adapters
@@ -76,28 +76,31 @@ graph LR
   platform -- 6 --> projectos
   _cli_commands.py -- 5 --> memory
   cli_serve.py -- 5 --> adapters
-  cli_serve.py -- 5 --> safety
   core -- 5 --> adapters
   memory -- 5 --> core
   platform -- 5 --> tentacle
+  tentacle -- 5 --> safety
   adapters -- 4 --> sensing
+  cli_acp.py -- 4 --> execution
   cli_core.py -- 4 --> execution
   cli_execution.py -- 4 --> execution
   cli_run.py -- 4 --> execution
   cli_serve.py -- 4 --> platform
+  cli_serve.py -- 4 --> safety
   execution -- 4 --> protocol
   research -- 4 --> platform
   cli.py -- 3 --> platform
+  cli_antigravity.py -- 3 --> execution
   cli_core.py -- 3 --> core
+  cli_dsh.py -- 3 --> execution
   cli_project.py -- 3 --> projectos
   cli_reflect.py -- 3 --> platform
   cli_run.py -- 3 --> platform
-  cli_serve.py -- 3 --> execution
   evals -- 3 --> execution
+  evals -- 3 --> memory
   execution -- 3 --> sensing
   platform -- 3 --> cli
   projectos -- 3 --> memory
-  tentacle -- 3 --> safety
   tour.py -- 3 --> core
   tour.py -- 3 --> safety
   workspace -- 3 --> safety

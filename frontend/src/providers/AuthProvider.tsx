@@ -11,6 +11,7 @@ import {
 
 import {
   ACCOUNT_FREE_TOKEN,
+  currentActorScope,
   desktopOwnerLogin,
   getAuthStatus,
   getMe,
@@ -27,6 +28,10 @@ import {
 } from "@/core/auth/api";
 import { octAuthApi } from "@/core/oct/api";
 import { AUTH_EXPIRED_EVENT } from "@/core/auth/fetch-interceptor";
+import { suppressDesktopAutoLogin } from "@/core/auth/desktop-auto-login";
+import { clearComposerDrafts } from "@/core/threads/composer-draft";
+import { clearReplayCacheForActor } from "@/core/realtime/replay-cache";
+import { clearWorkspaceWebShortcutsForScope } from "@/core/workbench/apps";
 
 import { swallow } from "@/core/utils/log";
 import type {
@@ -40,6 +45,11 @@ import { useI18n } from "@/core/i18n/hooks";
 import { looseBody } from "@/core/api/response";
 import { isUser } from "@/core/auth/guards";
 import { isRecord, isString } from "@/core/utils/guards";
+import {
+  forgetDesktopSignIn,
+  needsDesktopSignIn,
+  rememberDesktopSignIn,
+} from "@/core/auth/desktop-sign-in";
 
 const GUEST_USER_ID = "__guest__";
 const ANONYMOUS_USER_ID = "__anonymous__";
@@ -113,14 +123,17 @@ function normalizeUserIdentity(
     fallback?.username && !isPlaceholderUsername(fallback.username)
       ? fallback.username
       : undefined;
+  const displayName = incoming.display_name?.trim();
   const username =
-    incoming.username && !isPlaceholderUsername(incoming.username)
-      ? incoming.username
-      : mobile ||
-        incoming.email ||
-        fallbackUsername ||
-        incoming.username ||
-        userId;
+    displayName && !isPlaceholderUsername(displayName)
+      ? displayName
+      : incoming.username && !isPlaceholderUsername(incoming.username)
+        ? incoming.username
+        : mobile ||
+          incoming.email ||
+          fallbackUsername ||
+          incoming.username ||
+          userId;
 
   return {
     ...fallback,
@@ -169,9 +182,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const initializedRef = useRef(false);
-  // After an explicit logout the desktop owner stays signed out until they
-  // choose to sign in again, instead of being signed straight back in.
-  const desktopAutoLoginSuppressedRef = useRef(false);
 
   const isAuthenticated =
     !!user && !isPlaceholderUserId(user.user_id) && !user.is_guest;
@@ -206,7 +216,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (token === GUEST_USER_ID || storedUser?.is_guest) {
         _clearTokens();
         setUser(null);
-      } else if (token && localUser && !localUser.is_guest) {
+      } else if (
+        token &&
+        localUser &&
+        !localUser.is_guest &&
+        !needsDesktopSignIn(localUser)
+      ) {
         setUser(normalizeUserIdentity(localUser, tokenUser));
       } else {
         setUser(null);
@@ -241,6 +256,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               .catch((error: unknown) => ({ currentUser: null, error }))
           : { currentUser: null, error: null };
       if (current.currentUser) {
+        if (needsDesktopSignIn(current.currentUser)) {
+          // Older builds silently created this owner session at startup.
+          // End it before exposing the explicit sign-in page in a new window.
+          setUser(null);
+          _clearTokens();
+          await logoutApi();
+          return;
+        }
         setUser(
           normalizeUserIdentity(current.currentUser, storedUser || tokenUser),
         );
@@ -253,14 +276,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           _clearTokens();
           setUser(null);
         }
-      }
-      // The desktop shell signs its owner in; elsewhere this is a no-op.
-      if (status.enabled && !desktopAutoLoginSuppressedRef.current) {
-        const owner = await desktopOwnerLogin().catch((error: unknown) => {
-          swallow(error);
-          return null;
-        });
-        if (owner) setUser(normalizeUserIdentity(owner));
       }
     } catch (e) {
       swallow(e);
@@ -279,6 +294,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const expire = () => {
       if (getToken() === ACCOUNT_FREE_TOKEN) return;
       _clearTokens();
+      queryClient.clear();
+      forgetDesktopSignIn();
       setUser(null);
       // HttpOnly cookies cannot be cleared from JavaScript.  The logout route
       // is deliberately callable even when the old JWT has expired.
@@ -289,7 +306,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
     window.addEventListener(AUTH_EXPIRED_EVENT, expire);
     return () => window.removeEventListener(AUTH_EXPIRED_EVENT, expire);
-  }, []);
+  }, [queryClient]);
 
   // Signing in starts a new account session in the same tab: drop data the
   // previous account loaded (thread list, projects, settings) so it never
@@ -297,6 +314,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // sign-in page, so nothing refetches with the old credential.
   const startSession = useCallback(
     (next: User) => {
+      rememberDesktopSignIn(next);
       queryClient.clear();
       setUser(next);
       // A login response names the account but not its roles or scopes.
@@ -361,7 +379,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const desktopLogin = useCallback(async () => {
-    desktopAutoLoginSuppressedRef.current = false;
     const owner = await desktopOwnerLogin();
     if (!owner) throw new Error("本机登录不可用");
     startSession(normalizeUserIdentity(owner));
@@ -400,11 +417,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const logout = useCallback(async () => {
+    const actorScope = currentActorScope(user);
     await logoutApi();
-    desktopAutoLoginSuppressedRef.current = true;
+    forgetDesktopSignIn();
+    // An explicit sign-out must not be undone by the desktop auto sign-in on
+    // the login screen it lands on; the suppression lasts for this session.
+    suppressDesktopAutoLogin();
     _clearTokens();
+    queryClient.clear();
+    clearComposerDrafts(actorScope);
+    void import("@/components/workspace/collab/room-message-state")
+      .then(({ clearRoomOutboxForScope }) =>
+        clearRoomOutboxForScope(actorScope),
+      )
+      .catch(() => {});
+    void clearReplayCacheForActor(actorScope).catch(() => {});
+    void import("@/core/cache/workbench-snapshot-cache")
+      .then(({ clearWorkbenchCacheForScope }) =>
+        clearWorkbenchCacheForScope(actorScope),
+      )
+      .catch(() => {});
+    clearWorkspaceWebShortcutsForScope(actorScope);
     setUser(null);
-  }, []);
+  }, [queryClient, user]);
 
   const refresh = useCallback(async () => {
     const response = await refreshToken();

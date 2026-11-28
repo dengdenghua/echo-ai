@@ -1,4 +1,5 @@
 import { useI18n } from "@/core/i18n/hooks";
+import { turnFailureCopy } from "@/core/i18n/locales/turn-failure";
 import type { AgentPhase } from "./agent-phases";
 import type { LiveToolEvent } from "./live-tool-timeline";
 import type { WorkBlock } from "./work-blocks";
@@ -137,6 +138,7 @@ export function deriveAgentTilesFromEvents(
       avatarUrl: event.subagentAvatarUrl ?? existing?.avatarUrl,
       codename: event.subagentCodename ?? existing?.codename,
       role: event.subAgentRole ?? existing?.role,
+      profileId: event.subAgentRole ?? existing?.profileId,
       roleDisplayName:
         event.subagentRoleDisplayName ?? existing?.roleDisplayName,
       roleDescription:
@@ -150,7 +152,9 @@ export function deriveAgentTilesFromEvents(
       iterationCount: event.iterationCount ?? existing?.iterationCount,
       blackboardWrites,
       filesTouched,
-      durationMs: event.durationMs ?? existing?.durationMs,
+      durationMs: isTerminalAgentEvent
+        ? (event.durationMs ?? existing?.durationMs)
+        : existing?.durationMs,
       error:
         isTerminalAgentEvent && status === "error"
           ? (errorFromAgentEvent(event) ?? existing?.error)
@@ -159,7 +163,9 @@ export function deriveAgentTilesFromEvents(
             : existing?.error,
       eventCount: (existing?.eventCount ?? 0) + 1,
       startedAt,
-      finishedAt: maxDefined(existing?.finishedAt, event.finishedAt),
+      finishedAt: isTerminalAgentEvent
+        ? maxDefined(existing?.finishedAt, event.finishedAt)
+        : existing?.finishedAt,
     });
   }
   if (byId.size > 0) return Array.from(byId.values()).slice(0, 12);
@@ -169,7 +175,7 @@ export function deriveAgentTilesFromEvents(
 }
 
 export function useAgentWorkbenchI18n() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
 
   function phaseBlockSummary(phase: AgentPhase, blocks: WorkBlock[]) {
     const related = blocks.filter((block) => phase.blockIds.includes(block.id));
@@ -216,11 +222,19 @@ export function useAgentWorkbenchI18n() {
     options?: {
       settled?: boolean;
       failed?: boolean;
+      needsSetup?: boolean;
       interrupted?: boolean;
       blocked?: boolean;
       responded?: boolean;
     },
   ) {
+    if (options?.needsSetup) {
+      return {
+        label: turnFailureCopy(locale).needsSetup,
+        className: agentRunBadgeClass("setup"),
+        dotClassName: agentRunDotClass("setup"),
+      };
+    }
     // The server can leave a stale pending phase in a replayed snapshot even
     // after the turn has emitted its final answer. Once the host tells us the
     // run is settled, that lifecycle signal is authoritative for the compact
@@ -372,6 +386,9 @@ function addDispatchSpecTiles(
       avatar: existing?.avatar ?? avatarForRole(role),
       codename: existing?.codename,
       role: existing?.role ?? role,
+      profileId: existing?.profileId ?? stringFromKeys(spec, [
+        "subagent_name", "subagent_type", "role", "name", "agent",
+      ]),
       specIndex: existing?.specIndex ?? index,
       taskLabel: existing?.taskLabel ?? taskLabel,
       parentToolUseId: event.id,
@@ -534,6 +551,7 @@ function mergeDispatchResultTile(
     avatar: existing?.avatar ?? avatarForRole(role),
     codename: existing?.codename,
     role: existing?.role ?? role,
+    profileId: existing?.profileId ?? stringFromKeys(result, ["role", "custom_role", "resolved_to"]),
     specIndex: numberFromUnknown(result.spec_index) ?? existing?.specIndex,
     taskLabel: resolvedTaskLabel,
     parentToolUseId: existing?.parentToolUseId ?? event.id,

@@ -7,6 +7,7 @@ import { DIGITAL_EMPLOYEE_GROUPS, selectDigitalEmployees } from "./digital-emplo
 import { taskWorkspaceRoute } from "@/core/router/task-workspace-route";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
+import type { Agent } from "@/core/agents";
 import { deleteAgent, listAgents } from "@/core/agents/api";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Loader2, RefreshCw, Users, Trash2, Plus, MoreHorizontal, MessageSquare } from "lucide-react";
@@ -42,10 +43,7 @@ import { cn } from "@/lib/utils";
 
 const TYPE_STYLE = {
   agent: { badge: "bg-primary/10 text-primary", label: "expert" },
-  team: {
-    badge: "bg-chart-3/10 text-chart-3 dark:text-chart-3",
-    label: "team",
-  },
+  team: { badge: "bg-primary/10 text-primary", label: "team" },
 } as const;
 
 /** 首屏渲染上限 + 「加载更多」步长(避免 421 张带图卡片一次性全量渲染)。 */
@@ -68,6 +66,10 @@ export interface WorkBuddyCloudStorePanelProps {
   showTeamFilter?: boolean;
   /** 安装成功后通知外层刷新“角色库”。 */
   onInstalled?: (expert: CloudExpertAgent) => void;
+  /** 本机已添加成员打开角色资料详情。 */
+  onSelectLocalAgent?: (agent: Agent) => void;
+  /** 本机角色被移除后通知外层刷新列表。 */
+  onLocalRemoved?: () => void;
 }
 
 /** 安装分步:后端接口为单次 POST,无分步回调,前端按阶段展示文案。 */
@@ -231,6 +233,8 @@ export function WorkBuddyCloudStorePanel({
   showTypeFilter = true,
   showTeamFilter = false,
   onInstalled,
+  onSelectLocalAgent,
+  onLocalRemoved,
 }: WorkBuddyCloudStorePanelProps = {}) {
   const { t } = useI18n();
   const { confirm, confirmDialog } = useConfirmDialog();
@@ -404,7 +408,9 @@ export function WorkBuddyCloudStorePanel({
   if (digitalEmployeesOnly) return <>
     <UnifiedRoleCatalog experts={experts} searchQuery={searchQuery} loading={loading} error={error}
       retry={() => void load(true)} onDetail={setDetailTarget}
-      onAdd={expert => { window.location.hash = agentCreationRoute({ cloudExpertId: expert.id }); }} />
+      onAdd={expert => { window.location.hash = agentCreationRoute({ cloudExpertId: expert.id }); }}
+      onSelectLocalAgent={onSelectLocalAgent}
+      onLocalRemoved={onLocalRemoved} />
     {detailTarget && <ExpertDetailDialog expert={detailTarget} open
       onOpenChange={open => { if (!open) setDetailTarget(null); }}
       onInstall={onInstall} onUninstall={expert => void onUninstall(expert)}

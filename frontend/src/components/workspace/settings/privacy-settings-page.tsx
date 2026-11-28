@@ -2,97 +2,58 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
-  AlertTriangleIcon,
+  ChevronRightIcon,
   PlusIcon,
   RefreshCwIcon,
   TrashIcon,
 } from "lucide-react";
 
-import type { components } from "@/core/api/openapi-types";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { RoutedWebLink } from "@/components/ui/routed-web-link";
-import { getBackendBaseURL } from "@/core/config";
-import { jsonAuthHeaders } from "@/core/auth/api";
+import { apiDelete, apiGet, apiPost, apiPut } from "@/core/api/request";
 import { useI18n } from "@/core/i18n/hooks";
+import { settingsPagesCopy } from "@/core/i18n/locales/settings-pages";
 import { cn } from "@/lib/utils";
 import { ReachControl } from "@/components/workspace/reach-control";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 
-import { formatAiModeDevice, type AiModeDevice } from "./settings-resilience";
+import { formatAiModeDevice } from "./settings-resilience";
 import { getSettingsUxCopy } from "./settings-ux-copy";
 import { PersonalSpaceFolderSettings } from "./personal-space-settings-page";
-
-// ─── Local API types · narrow to what the UI actually uses ──────
-//
-// These mirror the backend wire shape (see ``runtime/web/ai_mode_router.py``
-// and ``runtime/web/path_denylist_router.py``). They're intentionally
-// hand-rolled rather than codegen — the endpoints are recent and
-// the openapi-ts pipeline hasn't picked them up yet.
-type AiModeId = "efficiency" | "privacy";
-
-interface AiModeOption {
-  id: AiModeId;
-  label: string;
-  description: string;
-  recommended_default?: boolean;
-}
-
-interface AiModeStatus {
-  mode: AiModeId;
-  recommended: AiModeId;
-  device?: AiModeDevice;
-  modes: AiModeOption[];
-}
-
-interface PathDenylistStatus {
-  paths: string[];
-}
-
-interface FactoryResetResult {
-  ok: boolean;
-}
-
-// Pulled from the auto-generated OpenAPI types so backend changes
-// to the ``IdentityLockResponse`` pydantic model propagate here
-// without a hand-edit. See docs/adr/004-openapi-ts-codegen.md.
-// The ``source`` field is typed as ``string`` in the generated
-// file (FastAPI can't express the ``"runtime" | "env" | "default"``
-// union through pydantic without a Literal); we re-narrow it for
-// UI-side compile-time safety where we branch on it.
-type LockStatus = components["schemas"]["IdentityLockResponse"] & {
-  source: "runtime" | "env" | "default";
-};
-
-type ConstitutionProfile = "strict" | "normal" | "lax";
-
-type ConstitutionProfileStatus = {
-  profile: ConstitutionProfile;
-  available: ConstitutionProfile[];
-};
-
-// LLM 语义安全 judge:enabled=当前是否接了真 judge;available=有无模型路由可接。
-type JudgeStatus = {
-  enabled: boolean;
-  available: boolean;
-};
-
-type LoadState = "loading" | "ready" | "error";
+import {
+  AddDenylistPathDialog,
+  FactoryResetDialog,
+  RemoveDenylistPathDialog,
+} from "./privacy-settings/privacy-dialogs";
+import {
+  clearEchoBrowserState,
+  isAbsoluteLikePath,
+  isConstitutionProfileStatus,
+  isPathList,
+} from "./privacy-settings/privacy-helpers";
+import {
+  FactoryResetSection,
+  UnlockPathsDetails,
+} from "./privacy-settings/privacy-sections";
+import type {
+  AiModeId,
+  AiModeStatus,
+  ConstitutionProfile,
+  ConstitutionProfileStatus,
+  FactoryResetResult,
+  JudgeStatus,
+  LoadState,
+  LockStatus,
+  PathDenylistStatus,
+} from "./privacy-settings/privacy-types";
+import { SettingsStateNotice } from "./privacy-settings/settings-state-notice";
 
 export default function PrivacySettingsPage() {
   const { t, locale } = useI18n();
   const copy = getSettingsUxCopy(locale).privacy;
+  const advancedCopy = settingsPagesCopy(locale).privacy;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [status, setStatus] = useState<LockStatus | null>(null);
@@ -128,11 +89,9 @@ export default function PrivacySettingsPage() {
   const fetchIdentityLock = useCallback(async () => {
     setStatusLoadState("loading");
     try {
-      const res = await fetch(
-        `${getBackendBaseURL()}/api/config/identity-lock`,
-      );
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const next = (await res.json()) as LockStatus;
+      const next = (await apiGet(
+        "/api/config/identity-lock",
+      )) as LockStatus;
       if (
         typeof next?.locked !== "boolean" ||
         !["runtime", "env", "default"].includes(next?.source)
@@ -150,11 +109,9 @@ export default function PrivacySettingsPage() {
   const fetchProfile = useCallback(async () => {
     setProfileLoadState("loading");
     try {
-      const res = await fetch(
-        `${getBackendBaseURL()}/api/safety/constitution-profile`,
-      );
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const next = (await res.json()) as ConstitutionProfileStatus;
+      const next = (await apiGet(
+        "/api/safety/constitution-profile",
+      )) as ConstitutionProfileStatus;
       if (!isConstitutionProfileStatus(next)) throw new Error("invalid data");
       setProfile(next);
       setProfileLoadState("ready");
@@ -167,9 +124,7 @@ export default function PrivacySettingsPage() {
   const fetchJudge = useCallback(async () => {
     setJudgeLoadState("loading");
     try {
-      const res = await fetch(`${getBackendBaseURL()}/api/safety/llm-judge`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const next = (await res.json()) as JudgeStatus;
+      const next = (await apiGet("/api/safety/llm-judge")) as JudgeStatus;
       if (
         typeof next?.enabled !== "boolean" ||
         typeof next?.available !== "boolean"
@@ -187,9 +142,7 @@ export default function PrivacySettingsPage() {
   const fetchAiMode = useCallback(async () => {
     setAiModeLoadState("loading");
     try {
-      const res = await fetch(`${getBackendBaseURL()}/api/ai-mode`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as AiModeStatus;
+      const data = (await apiGet("/api/ai-mode")) as AiModeStatus;
       if (
         (data?.mode !== "efficiency" && data?.mode !== "privacy") ||
         (data?.recommended !== "efficiency" &&
@@ -211,9 +164,7 @@ export default function PrivacySettingsPage() {
   const fetchDenylist = useCallback(async () => {
     setDenylistLoadState("loading");
     try {
-      const res = await fetch(`${getBackendBaseURL()}/api/path-denylist`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as PathDenylistStatus;
+      const data = (await apiGet("/api/path-denylist")) as PathDenylistStatus;
       if (!isPathList(data?.paths)) throw new Error("invalid data");
       setDenylist({ paths: data.paths });
       setDenylistLoadState("ready");
@@ -239,13 +190,9 @@ export default function PrivacySettingsPage() {
     setAiMode({ ...aiMode, mode });
     setAiModeBusy(true);
     try {
-      const res = await fetch(`${getBackendBaseURL()}/api/ai-mode`, {
-        method: "POST",
-        headers: jsonAuthHeaders(),
-        body: JSON.stringify({ mode }),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const payload = (await res.json()) as Partial<AiModeStatus>;
+      const payload = (await apiPost("/api/ai-mode", {
+        body: { mode },
+      })) as Partial<AiModeStatus>;
       const resolvedMode =
         payload.mode === "efficiency" || payload.mode === "privacy"
           ? payload.mode
@@ -280,13 +227,9 @@ export default function PrivacySettingsPage() {
     }
     setDenylistBusy(true);
     try {
-      const res = await fetch(`${getBackendBaseURL()}/api/path-denylist`, {
-        method: "POST",
-        headers: jsonAuthHeaders(),
-        body: JSON.stringify({ path }),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const payload = (await res.json()) as Partial<PathDenylistStatus>;
+      const payload = (await apiPost("/api/path-denylist", {
+        body: { path },
+      })) as Partial<PathDenylistStatus>;
       if (isPathList(payload.paths)) {
         setDenylist({ paths: payload.paths });
       } else {
@@ -305,13 +248,9 @@ export default function PrivacySettingsPage() {
   async function removeDenylistPath(path: string): Promise<boolean> {
     setDenylistBusy(true);
     try {
-      const res = await fetch(`${getBackendBaseURL()}/api/path-denylist`, {
-        method: "DELETE",
-        headers: jsonAuthHeaders(),
-        body: JSON.stringify({ path }),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const payload = (await res.json()) as Partial<PathDenylistStatus>;
+      const payload = (await apiDelete("/api/path-denylist", {
+        body: { path },
+      })) as Partial<PathDenylistStatus>;
       if (isPathList(payload.paths)) {
         setDenylist({ paths: payload.paths });
       } else {
@@ -330,16 +269,9 @@ export default function PrivacySettingsPage() {
   async function setConstitutionProfile(name: ConstitutionProfile) {
     setProfileBusy(true);
     try {
-      const res = await fetch(
-        `${getBackendBaseURL()}/api/safety/constitution-profile`,
-        {
-          method: "PUT",
-          headers: jsonAuthHeaders(),
-          body: JSON.stringify({ profile: name }),
-        },
-      );
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const next: ConstitutionProfileStatus = await res.json();
+      const next = (await apiPut("/api/safety/constitution-profile", {
+        body: { profile: name },
+      })) as ConstitutionProfileStatus;
       if (!isConstitutionProfileStatus(next)) throw new Error("invalid data");
       setProfile(next);
       setProfileLoadState("ready");
@@ -355,13 +287,9 @@ export default function PrivacySettingsPage() {
     if (judgeBusy) return;
     setJudgeBusy(true);
     try {
-      const res = await fetch(`${getBackendBaseURL()}/api/safety/llm-judge`, {
-        method: "PUT",
-        headers: jsonAuthHeaders(),
-        body: JSON.stringify({ enabled }),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const next: JudgeStatus = await res.json();
+      const next = (await apiPut("/api/safety/llm-judge", {
+        body: { enabled },
+      })) as JudgeStatus;
       if (
         typeof next?.enabled !== "boolean" ||
         typeof next?.available !== "boolean"
@@ -385,16 +313,9 @@ export default function PrivacySettingsPage() {
   async function toggle(newLocked: boolean | null) {
     setBusy(true);
     try {
-      const res = await fetch(
-        `${getBackendBaseURL()}/api/config/identity-lock`,
-        {
-          method: "PUT",
-          headers: jsonAuthHeaders(),
-          body: JSON.stringify({ locked: newLocked }),
-        },
-      );
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const next: LockStatus = await res.json();
+      const next = (await apiPut("/api/config/identity-lock", {
+        body: { locked: newLocked },
+      })) as LockStatus;
       if (
         typeof next?.locked !== "boolean" ||
         !["runtime", "env", "default"].includes(next?.source)
@@ -424,19 +345,12 @@ export default function PrivacySettingsPage() {
     }
     setFactoryResetPending(true);
     try {
-      const res = await fetch(
-        `${getBackendBaseURL()}/api/system/factory-reset`,
-        {
-          method: "POST",
-          headers: jsonAuthHeaders(),
-          body: JSON.stringify({
-            confirm: "RESET ECHO",
-            clear_user_install_state: true,
-          }),
+      const result = (await apiPost("/api/system/factory-reset", {
+        body: {
+          confirm: "RESET ECHO",
+          clear_user_install_state: true,
         },
-      );
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const result = (await res.json()) as FactoryResetResult;
+      })) as FactoryResetResult;
       if (result?.ok !== true) throw new Error("factory reset incomplete");
       clearEchoBrowserState();
       queryClient.removeQueries({ queryKey: ["threads"] });
@@ -605,7 +519,7 @@ export default function PrivacySettingsPage() {
                         aiModeBusy && "opacity-60 cursor-not-allowed",
                       )}
                     >
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 whitespace-nowrap">
                         <span className="text-sm font-medium">{label}</span>
                         <div className="flex items-center gap-1.5">
                           {recommended && (
@@ -649,27 +563,13 @@ export default function PrivacySettingsPage() {
           <span className="flex items-center justify-between gap-4">
             <span>
               <span className="block text-sm font-semibold text-foreground">
-                {locale.startsWith("zh")
-                  ? "高级隐私与安全"
-                  : locale.startsWith("ja")
-                    ? "高度なプライバシーと安全性"
-                    : locale.startsWith("ko")
-                      ? "고급 개인정보 보호 및 보안"
-                      : "Advanced privacy & safety"}
+                {advancedCopy.advancedHeading}
               </span>
               <span className="mt-1 block text-xs font-normal text-muted-foreground">
-                {locale.startsWith("zh")
-                  ? "目录隔离、外发规则、语义审查与私有搜索。"
-                  : locale.startsWith("ja")
-                    ? "フォルダー分離、送信ルール、意味審査、プライベート検索。"
-                    : locale.startsWith("ko")
-                      ? "폴더 격리, 전송 규칙, 의미 검사 및 비공개 검색."
-                      : "Folder isolation, outbound rules, semantic review, and private search."}
+                {advancedCopy.advancedDescription}
               </span>
             </span>
-            <span className="text-muted-foreground transition-transform group-open:rotate-90">
-              ›
-            </span>
+            <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
           </span>
         </summary>
         <div className="space-y-4 border-t border-border-subtle p-4">
@@ -842,337 +742,36 @@ export default function PrivacySettingsPage() {
           <ReachControl />
 
           {/* ─── Alternative unlock paths ─── */}
-          <details className="group rounded-lg border border-border-subtle bg-muted/20 p-4">
-            <summary className="cursor-pointer list-none rounded text-xs font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/40">
-              <span className="flex items-center justify-between gap-3">
-                <span>
-                  <span className="block font-semibold">
-                    {copy.advancedTitle}
-                  </span>
-                  <span className="mt-0.5 block font-normal text-muted-foreground">
-                    {copy.advancedSummary}
-                  </span>
-                </span>
-                <span
-                  aria-hidden="true"
-                  className="text-muted-foreground transition-transform group-open:rotate-90"
-                >
-                  ›
-                </span>
-              </span>
-            </summary>
-            <div className="mt-3 border-t border-border-subtle pt-3">
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                {copy.advancedDescription}
-              </p>
-              <ul className="mt-2 space-y-1.5 text-xs text-muted-foreground/90">
-                <li>{copy.advancedEnvironment}</li>
-                <li>{copy.advancedTurn}</li>
-                <li>{copy.advancedApi}</li>
-              </ul>
-            </div>
-          </details>
+          <UnlockPathsDetails />
         </div>
       </details>
 
-      <details className="group rounded-lg border border-destructive/20 bg-destructive/5">
-        <summary className="cursor-pointer list-none rounded-lg px-5 py-4 outline-none focus-visible:ring-2 focus-visible:ring-destructive/35">
-          <span className="flex items-center justify-between gap-4">
-            <span>
-              <span className="block text-sm font-semibold text-destructive">
-                {t.accountSettings.factoryResetTitle}
-              </span>
-              <span className="mt-1 block text-xs font-normal text-muted-foreground">
-                {t.accountSettings.factoryResetDescription}
-              </span>
-            </span>
-            <span className="text-destructive/70 transition-transform group-open:rotate-90">
-              ›
-            </span>
-          </span>
-        </summary>
-        <div className="border-t border-destructive/15 p-5">
-          <div className="flex items-start justify-between gap-4">
-            <div className="flex-1">
-              <h3 className="text-base font-semibold text-destructive">
-                {t.accountSettings.factoryResetTitle}
-              </h3>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {t.accountSettings.factoryResetDescription}
-              </p>
-            </div>
-            <Button
-              variant="destructive"
-              size="sm"
-              className="h-8 text-xs"
-              onClick={() => setShowFactoryResetDialog(true)}
-            >
-              {t.accountSettings.factoryResetTitle}
-            </Button>
-          </div>
-        </div>
-      </details>
+      <FactoryResetSection onOpen={() => setShowFactoryResetDialog(true)} />
 
-      <Dialog
+      <AddDenylistPathDialog
         open={showAddPathDialog}
-        onOpenChange={(open) => {
-          if (!denylistBusy) setShowAddPathDialog(open);
-        }}
-      >
-        <DialogContent closeLabel={t.common.close} className="sm:max-w-[480px]">
-          <DialogHeader>
-            <DialogTitle>{t.privacySettings.addPathDialogTitle}</DialogTitle>
-            <DialogDescription>
-              {t.privacySettings.addPathDialogDesc}
-            </DialogDescription>
-          </DialogHeader>
-          <form
-            className="space-y-3 py-4"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (!denylistBusy && isAbsoluteLikePath(newPath.trim())) {
-                void addDenylistPath();
-              }
-            }}
-          >
-            <Label htmlFor="denylist-path-input" className="text-sm">
-              {t.privacySettings.pathLabel}
-            </Label>
-            <Input
-              id="denylist-path-input"
-              value={newPath}
-              onChange={(e) => setNewPath(e.target.value)}
-              placeholder="C:\\Users\\you\\secrets"
-              className="h-9 font-mono text-xs"
-              autoFocus
-              required
-              aria-invalid={
-                newPath.trim().length > 0 && !isAbsoluteLikePath(newPath.trim())
-              }
-            />
-            <DialogFooter className="gap-2 pt-1 sm:gap-0">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setShowAddPathDialog(false)}
-                disabled={denylistBusy}
-              >
-                {t.common.cancel}
-              </Button>
-              <Button
-                type="submit"
-                disabled={denylistBusy || !isAbsoluteLikePath(newPath.trim())}
-              >
-                {denylistBusy ? t.common.loading : t.common.confirm}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+        setOpen={setShowAddPathDialog}
+        busy={denylistBusy}
+        newPath={newPath}
+        setNewPath={setNewPath}
+        onAdd={addDenylistPath}
+      />
 
-      <Dialog
-        open={pathToRemove !== null}
-        onOpenChange={(open) => {
-          if (!open && !denylistBusy) setPathToRemove(null);
-        }}
-      >
-        <DialogContent closeLabel={t.common.close} className="sm:max-w-[420px]">
-          <DialogHeader>
-            <DialogTitle className="text-destructive">
-              {copy.removePathTitle}
-            </DialogTitle>
-            <DialogDescription>
-              {pathToRemove ? copy.removePathDescription(pathToRemove) : ""}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="gap-2 sm:gap-0">
-            <Button
-              variant="outline"
-              onClick={() => setPathToRemove(null)}
-              disabled={denylistBusy}
-            >
-              {t.common.cancel}
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={async () => {
-                if (!pathToRemove) return;
-                const removed = await removeDenylistPath(pathToRemove);
-                if (removed) setPathToRemove(null);
-              }}
-              disabled={denylistBusy}
-            >
-              {denylistBusy ? t.common.loading : copy.removePathConfirm}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <RemoveDenylistPathDialog
+        pathToRemove={pathToRemove}
+        setPathToRemove={setPathToRemove}
+        busy={denylistBusy}
+        onRemove={removeDenylistPath}
+      />
 
-      <Dialog
+      <FactoryResetDialog
         open={showFactoryResetDialog}
-        onOpenChange={(open) => {
-          if (!factoryResetPending) setShowFactoryResetDialog(open);
-        }}
-      >
-        <DialogContent closeLabel={t.common.close} className="sm:max-w-[420px]">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-destructive">
-              <AlertTriangleIcon className="size-5" />
-              {t.accountSettings.factoryResetTitle}
-            </DialogTitle>
-            <DialogDescription>
-              {t.accountSettings.factoryResetDialogDescription}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-3 py-4">
-            <Label htmlFor="factory-reset-confirm" className="text-sm">
-              {t.accountSettings.factoryResetTypeToConfirm}
-            </Label>
-            <Input
-              id="factory-reset-confirm"
-              value={factoryResetConfirmText}
-              onChange={(e) => setFactoryResetConfirmText(e.target.value)}
-              placeholder="RESET ECHO"
-              className="h-9"
-            />
-          </div>
-          <DialogFooter className="gap-2 sm:gap-0">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setShowFactoryResetDialog(false)}
-              disabled={factoryResetPending}
-            >
-              {t.common.cancel}
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={handleFactoryReset}
-              disabled={
-                factoryResetConfirmText !== "RESET ECHO" ||
-                factoryResetPending
-              }
-            >
-              {factoryResetPending
-                ? t.accountSettings.factoryResetPending
-                : t.accountSettings.factoryResetConfirm}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        setOpen={setShowFactoryResetDialog}
+        pending={factoryResetPending}
+        confirmText={factoryResetConfirmText}
+        setConfirmText={setFactoryResetConfirmText}
+        onConfirm={handleFactoryReset}
+      />
     </div>
-  );
-}
-
-function SettingsStateNotice({
-  state,
-  copy,
-  onRetry,
-  compact = false,
-}: {
-  state: Exclude<LoadState, "ready"> | "ready";
-  copy: Pick<
-    ReturnType<typeof getSettingsUxCopy>["privacy"],
-    "loading" | "loadFailed" | "retry"
-  >;
-  onRetry: () => void | Promise<void>;
-  compact?: boolean;
-}) {
-  if (state === "ready") return null;
-  const failed = state === "error";
-  if (!failed) {
-    return (
-      <div
-        role="status"
-        aria-live="polite"
-        aria-label={copy.loading}
-        className={cn("mt-3 space-y-2", compact && "mt-2")}
-      >
-        <span className="block h-2.5 w-2/3 animate-pulse rounded-full bg-muted" />
-        {!compact ? (
-          <span className="block h-2.5 w-2/5 animate-pulse rounded-full bg-muted/70" />
-        ) : null}
-      </div>
-    );
-  }
-  return (
-    <div
-      role="alert"
-      aria-live="polite"
-      className={cn(
-        "mt-3 flex items-center justify-between gap-3 rounded-lg border px-3 text-xs",
-        compact ? "border-transparent bg-transparent px-0 py-1" : "py-3",
-        "border-destructive/25 bg-destructive/5 text-destructive",
-      )}
-    >
-      <span className="flex min-w-0 items-center gap-2">
-        <span>{copy.loadFailed}</span>
-      </span>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className="h-7 shrink-0 px-2 text-xs"
-        onClick={() => void onRetry()}
-      >
-        {copy.retry}
-      </Button>
-    </div>
-  );
-}
-
-function clearEchoBrowserState(): void {
-  if (typeof window === "undefined") return;
-  const prefixes = ["echo", "code:", "team:", "realtime:"];
-  const exactKeys = new Set([
-    "token",
-    "echo_auth_token",
-    "echo_user",
-    "echo_auth_ts",
-  ]);
-  for (const store of [window.localStorage, window.sessionStorage]) {
-    for (let i = store.length - 1; i >= 0; i -= 1) {
-      const key = store.key(i);
-      if (!key) continue;
-      if (
-        exactKeys.has(key) ||
-        prefixes.some((prefix) => key.startsWith(prefix))
-      ) {
-        store.removeItem(key);
-      }
-    }
-  }
-  window.dispatchEvent(new Event("storage"));
-}
-
-function isPathList(value: unknown): value is string[] {
-  return (
-    Array.isArray(value) && value.every((path) => typeof path === "string")
-  );
-}
-
-function isConstitutionProfileStatus(
-  value: ConstitutionProfileStatus,
-): boolean {
-  const allowed = new Set<ConstitutionProfile>(["strict", "normal", "lax"]);
-  return (
-    allowed.has(value?.profile) &&
-    Array.isArray(value.available) &&
-    value.available.length > 0 &&
-    value.available.every((profile) => allowed.has(profile)) &&
-    value.available.includes(value.profile)
-  );
-}
-
-function isAbsoluteLikePath(path: string): boolean {
-  if (!path) return false;
-  return (
-    path.startsWith("/") ||
-    path.startsWith("~/") ||
-    path.startsWith("$HOME/") ||
-    path.startsWith("%USERPROFILE%") ||
-    path.startsWith("%APPDATA%") ||
-    /^[a-zA-Z]:[\\/]/.test(path) ||
-    path.startsWith("\\\\")
   );
 }

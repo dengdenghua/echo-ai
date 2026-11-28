@@ -545,6 +545,12 @@ class GroundingSource(BaseModel):
     path: str
 
 
+#: Approval strictness for one turn. ``never`` means auto-approve every
+#: boundary crossing (operator opt-in only); ``on-request`` pauses for a
+#: human decision; ``untrusted`` also quarantines model-authored content.
+ApprovalPolicy: TypeAlias = Literal["never", "on-request", "untrusted"]
+
+
 class TurnParams(BaseModel):
     """Inputs to :meth:`Runtime.start_turn`. Carries only the fields
     echo actually consumes; the surface is intentionally narrow
@@ -570,7 +576,7 @@ class TurnParams(BaseModel):
     queue_if_busy: bool = Field(default=False, alias="queueIfBusy", strict=True)
     input: list[dict[str, Any]] = Field(default_factory=list)
     cwd: str | None = None
-    approval_policy: Literal["never", "on-request", "untrusted"] = Field(
+    approval_policy: ApprovalPolicy = Field(
         default="on-request",
         alias="approvalPolicy",
     )
@@ -581,10 +587,10 @@ class TurnParams(BaseModel):
     model: str | None = None
     # Per-task backend preference; role identity and model selection are
     # independent. "auto" follows host defaults after explicit role routing.
-    execution_engine: Literal["auto", "echo", "codex", "opencode"] = Field(
-        default="auto", alias="executionEngine"
-    )
-    effort: Literal["minimal", "low", "medium", "high", "xhigh", "max"] = "medium"
+    execution_engine: Literal[
+        "auto", "echo", "codex", "opencode", "codebuddy", "antigravity", "dsh", "acp"
+    ] = Field(default="auto", alias="executionEngine")
+    effort: Literal["minimal", "low", "medium", "high", "xhigh", "max", "ultra"] = "medium"
     summary: Literal["none", "auto", "detailed"] = "none"
     output_schema: dict[str, Any] | None = Field(default=None, alias="outputSchema")
     # Plan-first mode (renamed semantics 2026-05-31).
@@ -627,7 +633,7 @@ class ExecutionSnapshot(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    engine: Literal["echo", "codex", "opencode"]
+    engine: Literal["echo", "codex", "opencode", "codebuddy", "antigravity", "dsh", "acp"]
     driver: str
     reason: str
     phase: Literal["primary", "steering", "verification", "repair"]

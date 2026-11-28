@@ -17,11 +17,16 @@ const {
   Notification,
   protocol,
   safeStorage,
+  screen,
+  powerMonitor,
   shell,
   session,
   systemPreferences,
   webContents,
 } = require("electron");
+if (app.isPackaged) {
+  require("./desktop-logging.cjs").installDesktopLogging(app.getPath("userData"));
+}
 const fs = require("fs");
 const fsp = require("fs/promises");
 const os = require("os");
@@ -32,10 +37,23 @@ const {
   ensureOptionalDeps,
   loginDesktopOwner,
 } = require("./backend-runtime.cjs");
+const managedBackend = require("./backend-process-state.cjs").manageBackend({
+  spawnBackend,
+  killBackend,
+});
 const petSidecar = require("./pet-sidecar.cjs");
+const { createDesktopCompanion } = require("./desktop-companion.cjs");
+let desktopCompanion = null;
 const desktopCore = require("./desktop-shell-core.cjs");
 const { selectPreviewSource } = require("./automation-preview.cjs");
+const { createAutomationFeedback } = require("./automation-feedback.cjs");
+let automationFeedback = null;
+const { registerClipboardWrite, isTrustedClipboardFrame, writeClipboardText } = require("./clipboard-write.cjs");
+const { createHithinkMarket, cliEntry } = require("./hithink-market.cjs");
+const { createVoyagerApp } = require("./voyager-private-app.cjs");
+const { createVisibleAutomationBrowser } = require("./visible-automation-browser.cjs");
 const desktopProtocol = require("./desktop-protocol.cjs");
+const backendAddress = require("./backend-address.cjs");
 const mcpOAuthDeepLink = require("./mcp-oauth-deep-link.cjs");
 const { startBrowserControlBridge } = require("./browser-control-bridge.cjs");
 const extensionStore = require("./extension-store.cjs");
@@ -159,20 +177,53 @@ function setupAutoUpdater() {
   autoUpdater.on("error", (err) => {
     console.warn("[echo] auto-update error:", err?.message || err);
   });
-  ipcMain.on("app:check-for-update", () => {
+  ipcMain.on("app:check-for-update", (event) => {
+    if (!isTrustedAppFrame(event)) return;
     autoUpdater.checkForUpdates().catch((err) => {
       console.warn("[echo] check-for-update failed:", err?.message || err);
     });
   });
-  ipcMain.on("app:install-update", () => {
+  ipcMain.on("app:install-update", (event) => {
+    if (!isTrustedAppFrame(event)) return;
     autoUpdater.quitAndInstall();
   });
 }
 
 let mainWindow = null;
+let hithinkMarket = null;
+let voyagerApp = null;
 // Toolbar actions, menus and the other extension APIs Electron lacks.
 let extensionHost = null;
 const auxiliaryWindows = new Map();
+
+function isAppRendererContents(contents) {
+  return (
+    contents === mainWindow?.webContents ||
+    Array.from(auxiliaryWindows.values()).some(
+      (win) => !win.isDestroyed() && win.webContents === contents,
+    )
+  );
+}
+
+function isTrustedAppFrame(event) {
+  return isTrustedClipboardFrame(event, {
+    isAppContents: isAppRendererContents,
+    isAppURL: desktopProtocol.isDesktopAppURL,
+    devURL: app.isPackaged ? null : DEV_URL,
+  });
+}
+
+function allowedDesktopOpenRoots() {
+  return [
+    DESKTOP_DIR,
+    app.getPath("userData"),
+    app.getPath("downloads"),
+    app.getPath("documents"),
+    app.getPath("temp"),
+    path.join(os.homedir(), ".echo"),
+    process.env.ECHO_DATA_DIR || "",
+  ].filter(Boolean);
+}
 const BROWSER_PARTITION = "persist:echo-browser";
 // Private tabs: in-memory session, nothing written to disk.
 const PRIVATE_BROWSER_PARTITION = "echo-private";
@@ -187,9 +238,7 @@ function openUrlInBrowserTab(url) {
 
 // ── backend URL ────────────────────────────────────────────────
 function resolveBackendBaseURL() {
-  return desktopProtocol.normalizeLoopbackBackendBaseURL(
-    process.env.ECHO_BACKEND_URL || "http://127.0.0.1:8310",
-  );
+  return backendAddress.backendBaseURL(app.isPackaged, process.env.ECHO_BACKEND_URL);
 }
 
 function installDesktopRendererProtocol() {
@@ -1146,6 +1195,18 @@ const webviewAttachQueue = [];
 function restoreQueuedNavigation(contents) {
   contents.on("will-attach-webview", (_event, webPreferences, params) => {
     webPreferences.preload = path.join(__dirname, "webview-preload.cjs");
+    webPreferences.nodeIntegration = false;
+    webPreferences.nodeIntegrationInSubFrames = false;
+    webPreferences.contextIsolation = true;
+    webPreferences.sandbox = true;
+    webPreferences.webSecurity = true;
+    webPreferences.allowRunningInsecureContent = false;
+    if (
+      params?.src &&
+      !/^(https?:|about:blank$|echo:|chrome-extension:)/i.test(String(params.src))
+    ) {
+      params.src = "about:blank";
+    }
     const now = Date.now();
     for (const [src, item] of pendingNavigationRestores) {
       if (now - item.queuedAt > 30_000) pendingNavigationRestores.delete(src);
@@ -1202,7 +1263,7 @@ function showBrowserContextMenu(contents, params) {
         label: "在新标签页打开",
         click: () => openUrlInBrowserTab(params.linkURL),
       },
-      { label: "复制链接", click: () => clipboard.writeText(params.linkURL) },
+      { label: "复制链接", click: () => writeClipboardText(clipboard, params.linkURL) },
     );
     separate();
   }
@@ -1214,7 +1275,7 @@ function showBrowserContextMenu(contents, params) {
       },
       {
         label: "复制图片地址",
-        click: () => clipboard.writeText(params.srcURL),
+        click: () => writeClipboardText(clipboard, params.srcURL),
       },
     );
     separate();
@@ -1280,21 +1341,52 @@ function showBrowserContextMenu(contents, params) {
 
 // ── IPC wiring ─────────────────────────────────────────────────
 function registerIpc() {
+  if (process.platform === "win32") {
+    const { createVoyagerPrivateInstall, voyagerRelease } = require("./voyager-private-install.cjs");
+    const data = process.env.ECHO_DATA_DIR || (app.isPackaged || SMOKE_TEST_BACKEND
+      ? path.join(app.getPath("userData"), "data") : path.resolve(__dirname, "../../data"));
+    const rootDir = path.join(data, "native-apps", "voyager");
+    const cachedInstaller = !app.isPackaged && path.resolve(__dirname, "../../artifacts",
+      `ths-voyager-${voyagerRelease.version}`, "distribution", path.basename(voyagerRelease.url));
+    voyagerApp = createVoyagerApp({
+      ipcMain, getWindow: () => mainWindow, isTrusted: isTrustedAppFrame, screen, rootDir,
+      store: createVoyagerPrivateInstall({ rootDir,
+        installerFile: cachedInstaller && fs.existsSync(cachedInstaller) ? cachedInstaller : undefined }),
+      helperScript: path.join(app.isPackaged ? path.join(process.resourcesPath, "app.asar.unpacked", "electron") :
+        __dirname, "voyager-private-window.ps1"),
+    });
+  }
+  hithinkMarket = createHithinkMarket({
+    ipcMain,
+    getMainWindow: () => mainWindow,
+    isTrustedSender: isTrustedAppFrame,
+    entry: cliEntry(app.isPackaged, process.resourcesPath),
+    backendURL: process.env.ECHO_DEV_INSTANCE === "1" ? "" : resolveBackendBaseURL(),
+    openExternal: url => shell.openExternal(url),
+  });
   const handle = (channel, fn) =>
-    ipcMain.handle(channel, async (_event, ...args) => fn(...args));
+    ipcMain.handle(channel, async (event, ...args) => {
+      if (!isTrustedAppFrame(event)) {
+        throw new Error(`Forbidden IPC sender for ${channel}`);
+      }
+      return fn(...args);
+    });
 
   // app
   handle("app:getVersion", () => app.getVersion());
-  handle("app:openExternal", (url) => shell.openExternal(url));
+  handle("app:openExternal", async (url) => {
+    if (!isSafeExternalURL(url)) return;
+    await shell.openExternal(url);
+  });
   handle("app:getPlatform", () => process.platform);
 
   // notifications — long-task attention (completed / failed / approval /
   // paused). Only the app's own windows may raise them.
-  const isAppRendererContents = (contents) =>
-    contents === mainWindow?.webContents ||
-    Array.from(auxiliaryWindows.values()).some(
-      (win) => !win.isDestroyed() && win.webContents === contents,
-    );
+  registerClipboardWrite({
+    ipcMain,
+    clipboard,
+    isTrustedSender: isTrustedAppFrame,
+  });
   createAttentionNotifications({
     Notification,
     getMainWindow: () => mainWindow,
@@ -1312,7 +1404,12 @@ function registerIpc() {
 
   // backend
   handle("backend:getBaseURL", () => resolveBackendBaseURL());
+  handle("backend:getStatus", () => managedBackend.getStatus());
   ipcMain.on("backend:getBaseURLSync", (event) => {
+    if (!isTrustedAppFrame(event)) {
+      event.returnValue = "";
+      return;
+    }
     event.returnValue = resolveBackendBaseURL();
   });
   handle("backend:restart", async () => {
@@ -1325,8 +1422,7 @@ function registerIpc() {
       };
     }
     try {
-      killBackend();
-      await spawnBackend(backendConfigPath(), backendProgress);
+      await managedBackend.restart(backendConfigPath(), backendProgress);
       return { ok: true };
     } catch (err) {
       return { ok: false, reason: err.message };
@@ -1403,16 +1499,17 @@ function registerIpc() {
   const petEnabled = () => process.env.ECHO_PET_DISABLED !== "1";
   handle("pet:start", () =>
     petEnabled()
-      ? petSidecar.startPet()
+      ? (desktopCompanion?.start() || petSidecar.startPet())
       : { ok: false, reason: "pet disabled" },
   );
   handle("pet:stop", () => {
+    desktopCompanion?.stop();
     petSidecar.stopPet();
     return { ok: true };
   });
   handle("pet:isRunning", () => ({
     ok: true,
-    running: petSidecar.isPetRunning(),
+    running: desktopCompanion?.isRunning() || petSidecar.isPetRunning(),
   }));
   handle("pet:sendEvent", (state) => {
     if (!petEnabled()) return { ok: false, reason: "pet disabled" };
@@ -1488,8 +1585,19 @@ function registerIpc() {
     }
   });
   handle("desktop:openItem", async (p) => {
-    const error = await shell.openPath(p);
+    const check = desktopCore.validateOpenItemPath(p, allowedDesktopOpenRoots());
+    if (!check.ok) return { ok: false, error: check.error };
+    const error = await shell.openPath(check.path);
     return error ? { ok: false, error } : { ok: true };
+  });
+  handle("desktop:revealItem", async (p) => {
+    const check = desktopCore.validateRevealItemPath(p);
+    if (!check.ok) return { ok: false, error: check.error };
+    if (!fs.existsSync(check.path)) {
+      return { ok: false, error: "Item no longer exists" };
+    }
+    shell.showItemInFolder(check.path);
+    return { ok: true };
   });
   handle("desktop:trashItem", async (p) => {
     try {
@@ -2148,8 +2256,10 @@ function openDesktopAuxiliaryWindow(rawURL, windowName = "echo-app") {
 }
 
 function createMainWindow() {
+  automationFeedback?.start();
   const useBuiltRenderer = app.isPackaged || BUILT_RENDERER_SMOKE;
   const win = new BrowserWindow({
+    icon: path.join(__dirname, "..", "dist", "favicon.ico"),
     width: 1440,
     height: 900,
     minWidth: 960,
@@ -2168,10 +2278,10 @@ function createMainWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       webviewTag: true,
-      additionalArguments:
-        process.platform === "win32" || process.platform === "darwin"
-          ? ["--echo-titlebar-overlay"]
-          : [],
+      additionalArguments: [
+        ...(["win32", "darwin"].includes(process.platform) ? ["--echo-titlebar-overlay"] : []),
+        ...(!useBuiltRenderer && process.env.ECHO_DEV_INSTANCE === "1" ? ["--echo-dev-api-proxy"] : []),
+      ],
     },
   });
 
@@ -2228,13 +2338,17 @@ function createMainWindow() {
     });
   } else {
     win.loadURL(DEV_URL);
-    win.webContents.on("did-fail-load", (_e, code, desc) => {
+    win.webContents.on("did-fail-load", (_e, code, desc, _url, isMainFrame) => {
+      if (code === -3 || isMainFrame === false) return;
       console.error(
         `[echo] dev server not reachable (${code} ${desc}); retrying in 1s…`,
       );
-      setTimeout(() => win.loadURL(DEV_URL), 1000);
+      setTimeout(() => { if (!win.isDestroyed()) win.loadURL(DEV_URL); }, 1000);
     });
   }
+  hithinkMarket?.bindWindow(win);
+  voyagerApp?.bindWindow(win);
+  win.once("closed", () => automationFeedback?.stop());
   return win;
 }
 
@@ -2258,18 +2372,34 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on("second-instance", () => {
-    if (!mainWindow) return;
+    if (!mainWindow || mainWindow.isDestroyed()) return;
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.focus();
   });
 
   app.on("open-url", (_event, url) => {
-    mainWindow?.webContents.send("app:deep-link", url);
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send("app:deep-link", url);
+    }
   });
 
   app.on("web-contents-created", (_event, contents) => {
     if (contents.getType() !== "webview") return;
     const oauthBridge = attachMcpOAuthDeepLinkBridge(contents);
+    const isAllowedWebviewURL = (targetUrl) =>
+      /^(https?:|about:blank$|chrome-extension:|echo:)/i.test(
+        String(targetUrl || ""),
+      );
+    contents.on("will-navigate", (navEvent, navUrl) => {
+      if (isAllowedWebviewURL(navUrl)) return;
+      oauthBridge.handleWindowOpen(navUrl);
+      navEvent.preventDefault();
+    });
+    contents.on("will-redirect", (navEvent, navUrl) => {
+      if (isAllowedWebviewURL(navUrl)) return;
+      oauthBridge.handleWindowOpen(navUrl);
+      navEvent.preventDefault();
+    });
     contents.setWindowOpenHandler(({ url }) => {
       if (oauthBridge.handleWindowOpen(url)) {
         return { action: "deny" };
@@ -2298,7 +2428,19 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(async () => {
-    if (!app.isPackaged) app.setAsDefaultProtocolClient("echo");
+    try {
+      automationFeedback = createAutomationFeedback({ app, BrowserWindow, screen });
+      powerMonitor.on("lock-screen", () => automationFeedback?.stop());
+      powerMonitor.on("unlock-screen", () => automationFeedback?.start());
+    } catch (error) { console.warn("[echo] input feedback unavailable:", error.message); }
+    // Windows/Linux: Electron installs a default application menu, and Windows
+    // paints it as a bar *inside* the custom title bar (titleBarStyle "hidden"
+    // + titleBarOverlay 36px).  The native 文件/编辑/视图/帮助 row therefore
+    // collided with the app's own back / sidebar controls, and Alt surfaced a
+    // second, differently-labelled menu.  The app draws every control itself
+    // and exposes devtools through window:openDevTools, so drop the native
+    // menu outright.  macOS keeps its menu: Cmd+Q, Cmd+C and Cmd+W depend on it.
+    if (process.platform !== "darwin") Menu.setApplicationMenu(null);
     try {
       if (app.isPackaged || BUILT_RENDERER_SMOKE) {
         installDesktopRendererProtocol();
@@ -2309,6 +2451,7 @@ if (!app.requestSingleInstanceLock()) {
       const message = `无法安全初始化桌面应用：${err.message}`;
       console.error("[echo] desktop initialization failed:", err);
       dialog.showErrorBox("Echo 启动失败", message);
+      killBackend();
       app.exit(1);
       return;
     }
@@ -2340,6 +2483,14 @@ if (!app.requestSingleInstanceLock()) {
     trackDownloads(privateSession);
     mainWindow = createMainWindow();
     restoreQueuedNavigation(mainWindow.webContents);
+    if (process.env.ECHO_PET_DISABLED !== "1" && !BUILT_RENDERER_SMOKE) {
+      desktopCompanion = createDesktopCompanion({
+        app, BrowserWindow, ipcMain, screen, Menu,
+        getMainWindow: () => mainWindow, devURL: DEV_URL, brand: "Echo AI",
+      });
+      desktopCompanion.start();
+      mainWindow.once("closed", () => desktopCompanion?.shutdown());
+    }
     try {
       const bridgeDataDir =
         process.env.ECHO_DATA_DIR ||
@@ -2348,7 +2499,13 @@ if (!app.requestSingleInstanceLock()) {
           : path.resolve(__dirname, "../../data"));
       browserControlBridge = await startBrowserControlBridge({
         statePath: path.join(bridgeDataDir, "bridge.json"),
-        getTarget: activeBrowserTarget,
+        ...createVisibleAutomationBrowser({
+          BrowserWindow,
+          getSelectedTarget: activeBrowserTarget,
+          getOwner: () => mainWindow,
+          partition: BROWSER_PARTITION,
+          icon: path.join(__dirname, "..", "dist", "favicon.ico"),
+        }),
         runAction: runBrowserControlAction,
       });
     } catch {
@@ -2358,11 +2515,12 @@ if (!app.requestSingleInstanceLock()) {
     // can show a bounded startup state while /readyz becomes available.
     if (app.isPackaged || SMOKE_TEST_BACKEND) {
       try {
-        await spawnBackend(backendConfigPath(), backendProgress);
+        await managedBackend.start(backendConfigPath(), backendProgress);
       } catch (err) {
         const message = `无法启动随应用安装的后端：${err.message}`;
         console.error("[echo] bundled backend start failed:", err);
         dialog.showErrorBox("Echo 启动失败", message);
+        killBackend();
         app.exit(1);
         return;
       }
@@ -2375,7 +2533,7 @@ if (!app.requestSingleInstanceLock()) {
     // wait for the first load, then read the flag and skip startup when the
     // user has it turned off — otherwise the desktop window would pop up
     // against their choice on every launch.
-    if (process.env.ECHO_PET_DISABLED !== "1") {
+    if (process.env.ECHO_LEGACY_PET === "1" && process.env.ECHO_PET_DISABLED !== "1") {
       const maybeStartPet = () => {
         const res = petSidecar.startPet();
         if (!res.ok && res.reason) {
@@ -2412,6 +2570,7 @@ if (!app.requestSingleInstanceLock()) {
       });
       setTimeout(() => {
         console.error("SMOKE TIMEOUT");
+        killBackend();
         app.exit(1);
       }, 30000);
     }
@@ -2430,7 +2589,12 @@ if (!app.requestSingleInstanceLock()) {
 
   // Clean up the packaged backend child process on quit (also covers
   // window-all-closed → app.quit() on non-macOS).
-  app.on("before-quit", () => {
+  app.on("before-quit", (event) => {
+    if (voyagerApp?.guardClose(event, () => app.quit(), () => {
+      if (mainWindow && !mainWindow.isDestroyed()) { mainWindow.show(); mainWindow.focus(); }
+    })) return;
+    desktopCompanion?.shutdown();
+    automationFeedback?.stop();
     extensionHost?.dispose();
     browserControlBridge?.close();
     killBackend();

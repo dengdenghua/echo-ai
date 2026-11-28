@@ -772,3 +772,25 @@ def test_proxy_404_for_unknown_backend(
         json={"method": "GET", "path": "/x"},
     )
     assert r.status_code == 404
+
+
+def test_ssh_tunnel_rejects_option_injection_and_separates_target() -> None:
+    assert (
+        SshTunnel.from_dict({"host": "bastion.example.com", "user": "-oProxyCommand=bad"}) is None
+    )
+    assert (
+        SshTunnel.from_dict(
+            {"host": "bastion.example.com", "user": "ops", "identity_file": "-oProxyCommand=bad"}
+        )
+        is None
+    )
+
+    tunnel = SshTunnel.from_dict({"host": "bastion.example.com", "user": "ops"})
+    assert tunnel is not None
+    backend = RemoteBackend.from_dict(
+        {"id": "b1", "name": "b1", "url": "http://127.0.0.1:8000", "ssh": tunnel.to_dict()}
+    )
+    assert backend is not None
+    argv = SshTunnelForwarder(backend)._argv(43123)
+    sep_idx = argv.index("--")
+    assert argv[sep_idx + 1] == "ops@bastion.example.com"

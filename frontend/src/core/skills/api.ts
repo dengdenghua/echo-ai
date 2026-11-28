@@ -1,6 +1,7 @@
 import {
   apiFetch,
   apiGet,
+  apiPost,
   failureDetail,
   untypedApi,
   type ApiFailure,
@@ -12,12 +13,9 @@ import type {
   SkillInfo,
   SkillInstallRequest,
   SkillInstallResponse,
-  SkillPerformance,
   SkillRollbackRequest,
   SkillUpdateRequest,
 } from "./types";
-import { looseBody } from "@/core/api/response";
-import { hasSkills, isSkillPerformanceList } from "./guards";
 
 /** Keep this module's historical ``"<label>: <statusText>"`` wording. */
 function failed(label: string) {
@@ -96,22 +94,10 @@ export async function loadSkills(): Promise<SkillInfo[]> {
 export async function installSkill(
   request: SkillInstallRequest,
 ): Promise<SkillInstallResponse> {
-  return untypedApi.post<SkillInstallResponse>("/api/skills/install", {
-    reason:
-      "the snapshot declares no request body for POST /api/skills/install",
+  return (await apiPost("/api/skills/install", {
     body: request,
     errorMessage: detailOr("Failed to install skill"),
-  });
-}
-
-export async function listCustomSkills(): Promise<SkillInfo[]> {
-  const data = looseBody(
-    await apiGet("/api/skills/custom", {
-      errorMessage: failed("Failed to list custom skills"),
-    }),
-    hasSkills,
-  );
-  return data.skills;
+  })) as SkillInstallResponse;
 }
 
 export async function getCustomSkill(
@@ -163,23 +149,5 @@ export async function rollbackCustomSkill(
       body: request,
       errorMessage: failed("Failed to rollback skill"),
     },
-  );
-}
-
-export async function getSkillPerformance(): Promise<SkillPerformance[]> {
-  return looseBody(
-    await apiGet("/api/skills/performance", {
-      errorMessage: failed("Failed to get skill performance"),
-    }),
-    isSkillPerformanceList,
-  );
-}
-
-export async function getDecliningSkills(): Promise<SkillPerformance[]> {
-  return looseBody(
-    await apiGet("/api/skills/declining", {
-      errorMessage: failed("Failed to get declining skills"),
-    }),
-    isSkillPerformanceList,
   );
 }

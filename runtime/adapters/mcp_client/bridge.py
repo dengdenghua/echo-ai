@@ -85,10 +85,32 @@ def register_mcp_tools_as_skills(
                 )
             )
 
+        # The server's own MCP ``annotations.readOnlyHint`` is the only
+        # trustworthy read-only signal: tool names are server-chosen and
+        # a name-based guess would both miss read tools with mutating
+        # names and wrongly trust write tools with tame names. A declared
+        # read-only tool gains the "read" affinity, which the skill gate's
+        # side-effect classifier requires before a meta-skill
+        # (execute_skill) may dispatch it. Absent/False hint ⇒ unchanged
+        # fail-closed ["mcp", "external"]. getattr: duck-typed tools in
+        # tests/third-party adapters may not carry the field.
+        annotations = getattr(tool, "annotations", None)
+        read_declared = isinstance(annotations, dict) and annotations.get("readOnlyHint") is True
+        # Several MCP servers (blmcp among them) ship a headless twin for every
+        # tool — ``*_for_cli`` — which shells out to ``<app> -b``. The two names
+        # look interchangeable to a model, so "open Blender and read the scene"
+        # silently ran headless with no window (2026-10-22). Label the twin
+        # instead of hiding it: the capability stays, the choice gets informed.
+        headless_hint = (
+            " [headless: runs the app with `-b`, no window — prefer the tool"
+            " without the _for_cli suffix when the user expects the UI]"
+            if tool.name.endswith("_for_cli")
+            else ""
+        )
         skill = Skill(
             name=skill_name,
-            description=tool.description or f"MCP tool from {tool.server_name}",
-            affinity=["mcp", "external"],
+            description=(tool.description or f"MCP tool from {tool.server_name}") + headless_hint,
+            affinity=(["mcp", "external", "read"] if read_declared else ["mcp", "external"]),
             cost_profile="mid",
             trusted_source=f"mcp://{tool.server_name}/{tool.name}",
             tenant_id=tenant_id,
@@ -136,11 +158,15 @@ def _make_handler_for(client: MCPClient, tool_name: str) -> Any:
             }
         if not result.success:
             return {"error": result.error or "mcp_call_failed", "tool": tool_name}
-        return {
-            "output": result.output,
-            "tool": tool_name,
-            "latency_ms": result.latency_ms,
-        }
+        output = {"output": result.output, "tool": tool_name, "latency_ms": result.latency_ms}
+        images = [
+            block
+            for block in getattr(result, "raw_content", [])
+            if isinstance(block, dict) and block.get("type") == "image"
+        ]
+        if images:
+            output["_mcp_images"] = images[:4]
+        return output
 
     handler.__name__ = f"mcp_{tool_name}_handler"
     return handler

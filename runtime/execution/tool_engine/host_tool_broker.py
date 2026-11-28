@@ -22,6 +22,7 @@ import re
 from collections import OrderedDict
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -50,6 +51,12 @@ from runtime.safety.approval.approval_gate import (
 )
 from runtime.safety.approval.approval_gate import (
     ApprovalRequest as EchoApprovalRequest,
+)
+from runtime.safety.approval.exec_consent import (
+    PROCESS_RISK_CATEGORIES,
+    exec_consent_scope,
+    host_lacks_hard_sandbox,
+    is_human_provider,
 )
 from runtime.safety.validation.prompt_injection import (
     current_injection_taint,
@@ -353,6 +360,7 @@ def _load_selected_plugin_actions(
     *,
     goal: str,
     context: Mapping[str, Any],
+    role_skills: tuple[str, ...] = (),
 ) -> tuple[str, ...]:
     """Load only prompt actions from explicitly selected Codex plugins.
 
@@ -362,7 +370,17 @@ def _load_selected_plugin_actions(
     can become an allowlist grant.
     """
 
-    selected = _selected_plugin_ids(goal, context)
+    explicit = _selected_plugin_ids(goal, context)
+    # Role-owned plugin actions are also explicit bindings. Loading their package
+    # must not grant its other actions; only user-selected packages grant siblings.
+    bound = tuple(
+        dict.fromkeys(
+            name.split("__", 1)[0]
+            for name in role_skills
+            if "__" in name and _SAFE_PLUGIN_ID.fullmatch(name.split("__", 1)[0])
+        )
+    )
+    selected = tuple(dict.fromkeys((*explicit, *bound)))[:_MAX_SELECTED_PLUGINS]
     if not selected:
         return ()
     try:
@@ -384,6 +402,8 @@ def _load_selected_plugin_actions(
             continue
         expected_source = f"plugin://{load.plugin_id}/"
         for action in (*load.loaded_actions, *load.already_registered):
+            if load.plugin_id not in explicit and action not in role_skills:
+                continue
             if action in actions:
                 continue
             try:
@@ -507,6 +527,7 @@ class HostToolBroker:
                 registry,
                 goal=goal,
                 context=self._context,
+                role_skills=tuple(coerce_skill_names(getattr(agent, "extra_skills", ()))),
             )
             if plugin_actions:
                 existing_grants = coerce_skill_names(self._context.get("extra_tool_allowlist"))
@@ -667,35 +688,15 @@ class HostToolBroker:
 
         # Re-check every mutable gate at dispatch time. This closes revoked
         # plugin/disabled-skill and tenant changes after thread/resume.
-        executor = self._stack.executor
-        execution_session = self._execution_session(auto_approve=False)
-        with session_scope(execution_session):
-            registry = executor.registry
-            if not registry.has(entry.skill_name):
-                return dynamic_tool_failure("dynamic tool is no longer visible to this tenant")
-            try:
-                if not registry.is_enabled(entry.skill_name):
-                    return dynamic_tool_failure("dynamic tool was disabled after catalog creation")
-            except (AttributeError, TypeError, ValueError, KeyError):
-                return dynamic_tool_failure("dynamic tool enablement could not be verified")
-            try:
-                live_policy = _effective_tool_policy(self._agent, self._context)
-            except (AttributeError, TypeError, ValueError):
-                return dynamic_tool_failure("dynamic tool policy could not be verified")
-            if not live_policy.allows(entry.skill_name):
-                return dynamic_tool_failure("dynamic tool is no longer allowed for this role")
-            try:
-                current_skill = registry.get(entry.skill_name)
-            except (AttributeError, KeyError, TypeError, ValueError):
-                return dynamic_tool_failure("dynamic tool implementation could not be verified")
-            if (
-                current_skill is not entry.skill_ref
-                or str(getattr(current_skill, "trusted_source", "") or "") != entry.trusted_source
-                or getattr(current_skill, "handler", None) is not entry.handler_ref
-            ):
-                return dynamic_tool_failure(
-                    "dynamic tool implementation changed after catalog creation"
-                )
+        gate_error = self._verify_live_entry(entry)
+        if gate_error is not None:
+            return dynamic_tool_failure(gate_error)
+
+        outside = self._write_outside_scope(entry, arguments)
+        if outside is not None:
+            # Refuse before the approval card: approving a write the scope
+            # then refuses only made the user approve the same file twice.
+            return dynamic_tool_failure(outside)
 
         preview = _approval_preview(arguments)
         risk, action, policy = approval_action_for_tool(
@@ -720,7 +721,15 @@ class HostToolBroker:
             return dynamic_tool_failure(f"denied by Echo approval policy: {refused}")
 
         approval_handled = False
+        # Approving a command on a host without a hard sandbox also approves
+        # running it unconfined, so the card says so and the process layer
+        # does not ask a second time.
+        unconfined_consent = False
         if action in {"ask", "confirm"} and not auto_approve:
+            unconfined = (
+                bool(PROCESS_RISK_CATEGORIES.intersection(risk.categories))
+                and host_lacks_hard_sandbox()
+            )
             outer_request = EchoApprovalRequest(
                 thread_id=self._outer_thread_id,
                 tool_name=entry.skill_name,
@@ -731,6 +740,7 @@ class HostToolBroker:
                     f"(risk={risk.level}: {risk.reason}; action={action}; "
                     f"policy={policy.to_dict()})"
                 )[:1_000],
+                unconfined=unconfined,
             )
             try:
                 decision = await asyncio.to_thread(
@@ -743,6 +753,20 @@ class HostToolBroker:
             if not decision.approved:
                 self._network_denials.note_denial(entry.skill_name, risk, arguments)
                 reason = decision.reason or "user declined the tool request"
+                # These failures occur before _execute_sync. Distinguish an
+                # unanswered approval from an uncertain handler timeout so the
+                # model cannot imply that a click/key might already have run.
+                if reason == "timeout":
+                    reason = (
+                        "Echo approval timed out (approval_timeout); this tool call "
+                        "was not executed. Do not report a handler timeout or retry "
+                        "the action automatically."
+                    )
+                elif reason == "connection_lost":
+                    reason = (
+                        "Echo approval connection was lost (approval_connection_lost); "
+                        "this tool call was not executed."
+                    )
                 if is_network_risk(risk):
                     reason += (
                         " — this network access was refused; do not retry it or reach "
@@ -752,6 +776,7 @@ class HostToolBroker:
             if self._interrupted():
                 return dynamic_tool_failure("outer Echo turn was interrupted")
             approval_handled = True
+            unconfined_consent = unconfined and is_human_provider(self._approval_provider)
         elif auto_approve:
             approval_handled = True
 
@@ -762,6 +787,7 @@ class HostToolBroker:
                 arguments,
                 call_id,
                 approval_handled,
+                unconfined_consent,
             )
         except Exception as exc:  # noqa: BLE001 - tool errors are model observations
             # Handler exceptions routinely include host paths, credentials or
@@ -804,6 +830,99 @@ class HostToolBroker:
             )
         return dict(result)
 
+    def _verify_live_entry(self, entry: _CatalogEntry) -> str | None:
+        """Re-verify registry visibility, enablement, policy, and handler identity."""
+        executor = self._stack.executor
+        execution_session = self._execution_session(auto_approve=False)
+        with session_scope(execution_session):
+            registry = executor.registry
+            if not registry.has(entry.skill_name):
+                return "dynamic tool is no longer visible to this tenant"
+            try:
+                if not registry.is_enabled(entry.skill_name):
+                    return "dynamic tool was disabled after catalog creation"
+            except (AttributeError, TypeError, ValueError, KeyError):
+                return "dynamic tool enablement could not be verified"
+            try:
+                live_policy = _effective_tool_policy(self._agent, self._context)
+            except (AttributeError, TypeError, ValueError):
+                return "dynamic tool policy could not be verified"
+            if not live_policy.allows(entry.skill_name):
+                return "dynamic tool is no longer allowed for this role"
+            try:
+                current_skill = registry.get(entry.skill_name)
+            except (AttributeError, KeyError, TypeError, ValueError):
+                return "dynamic tool implementation could not be verified"
+            if (
+                current_skill is not entry.skill_ref
+                or str(getattr(current_skill, "trusted_source", "") or "") != entry.trusted_source
+                or getattr(current_skill, "handler", None) is not entry.handler_ref
+            ):
+                return "dynamic tool implementation changed after catalog creation"
+        return None
+
+    def _write_outside_scope(self, entry: _CatalogEntry, arguments: dict[str, Any]) -> str | None:
+        """Why an absolute write target or command folder is outside this
+        turn's writable roots.
+
+        Relative paths are resolved into the primary write root by the
+        executor, so only absolute ones can miss it. A command counts as a
+        write: the executor confines its working folder to the same roots.
+        """
+
+        affinity = set(getattr(entry.skill_ref, "affinity", None) or ())
+        if affinity & {"write", "edit"}:
+            keys, label = ("path", "filepath", "file_path", "filename"), "path"
+        elif affinity & {"exec", "shell"}:
+            keys, label = ("cwd", "working_dir", "workdir", "directory"), "cwd"
+        else:
+            return None
+        target = next(
+            (
+                arguments[key]
+                for key in keys
+                if isinstance(arguments.get(key), str) and arguments[key].strip()
+            ),
+            None,
+        )
+        if target is None or not Path(target).is_absolute():
+            return None
+        from runtime.platform.process.scope import resolve_execution_scope
+
+        try:
+            with session_scope(self._execution_session(auto_approve=False)):
+                scope = resolve_execution_scope(current_session())
+        except (AttributeError, OSError, TypeError, ValueError):
+            return None  # the executor applies the same scope and decides
+        if scope.primary_write is None or scope.allows_write(target):
+            return None
+        if label == "cwd":
+            return (
+                f"cwd_outside_write_scope: {target} is outside the folders this task "
+                f"may use. Run the command in {scope.primary_write}; leaving cwd out "
+                "runs it there."
+            )
+        return (
+            f"path_outside_write_scope: {target} is outside the folders this task may "
+            f"write. Write under {scope.primary_write} instead; a relative path "
+            "lands there."
+        )
+
+    def completed_result(self, tool: str, arguments: dict[str, Any]) -> dict[str, Any] | None:
+        """Read the host receipt for an exact call echoed by an external driver."""
+        fingerprint = hashlib.sha256(
+            json.dumps(arguments, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
+        ).hexdigest()
+        matched = None
+        for advertised, recorded, result in reversed(self._results.values()):
+            if advertised == tool and recorded == fingerprint:
+                if matched is not None and matched != result:
+                    # Identical concurrent arguments do not establish a
+                    # unique worker/session identity. Keep the driver result.
+                    return None
+                matched = result
+        return dict(matched) if matched is not None else None
+
     def _execution_session(self, *, auto_approve: bool) -> Session:
         metadata = dict(self._metadata)
         metadata.update(self._turn_execution_state)
@@ -827,9 +946,15 @@ class HostToolBroker:
         arguments: dict[str, Any],
         call_id: str,
         approval_handled: bool,
+        unconfined_consent: bool = False,
     ) -> tuple[str, bool, str, list[dict[str, str]]]:
         session = self._execution_session(auto_approve=approval_handled)
-        with session_scope(session), parent_tool_use_scope(call_id):
+        human = self._approval_provider if is_human_provider(self._approval_provider) else None
+        with (
+            session_scope(session),
+            parent_tool_use_scope(call_id),
+            exec_consent_scope(approved=unconfined_consent, provider=human),
+        ):
             if self._taint in _TAINT_ORDER:
                 mark_injection_taint(self._taint)
             set_injection_gate_handled(approval_handled)

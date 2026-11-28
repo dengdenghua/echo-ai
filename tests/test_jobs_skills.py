@@ -255,3 +255,47 @@ def test_parent_job_key_uses_thread() -> None:
         from runtime.execution.jobs import parent_job_key
 
         assert parent_job_key() == "thr-9"
+
+
+def test_tool_executor_awaits_async_job_skills_and_call_agent_background_on_sync_thread() -> None:
+    from uuid import uuid4
+
+    from runtime.execution.tool_engine import ToolExecutor
+    from runtime.memory.journal import InMemoryJournal
+    from runtime.platform.models import ArmId, Budget, BudgetLimits, SkillId, TaskId
+    from runtime.safety.auth import TrustEngine
+
+    skills = _registered()
+    executor = ToolExecutor(registry=skills, immunity=TrustEngine(), journal=InMemoryJournal())
+    task_id = TaskId(uuid4())
+    budget = Budget(task_id=task_id, limits=BudgetLimits(tokens=1000, usd=1.0))
+
+    with session_scope(_session("thr-sync")):
+        started = executor.execute_step(
+            step_id=0,
+            node_id="n0",
+            sucker_id=SkillId("call_agent_background"),
+            args={"agent_id": "researcher", "prompt": "sync thread probe"},
+            caller="test",
+            task_id=task_id,
+            arm_id=ArmId("test"),
+            budget=budget,
+        )
+        assert started.success, started.result.output
+        assert isinstance(started.result.output, dict)
+        job_id = started.result.output["job_id"]
+
+        waited = executor.execute_step(
+            step_id=1,
+            node_id="n1",
+            sucker_id=SkillId("job_output"),
+            args={"job_id": job_id, "wait": True, "timeout_ms": 5000},
+            caller="test",
+            task_id=task_id,
+            arm_id=ArmId("test"),
+            budget=budget,
+        )
+        assert waited.success, waited.result.output
+        assert isinstance(waited.result.output, dict)
+        assert waited.result.output["text"] == "SUBAGENT OUT"
+        assert waited.result.output["job"]["status"] == "completed"

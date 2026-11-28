@@ -1,19 +1,20 @@
 import {
   AppWindowIcon,
+  BlocksIcon,
+  BookMarkedIcon,
   BookOpenIcon,
+  BotMessageSquareIcon,
   CandlestickChartIcon,
+  ChartLineIcon,
   CompassIcon,
-  DatabaseIcon,
-  DnaIcon,
   FileImageIcon,
   FileTextIcon,
   FilmIcon,
   HardDriveIcon,
   MailIcon,
+  OrbitIcon,
   RssIcon,
   SquareKanbanIcon,
-  StoreIcon,
-  UserRoundPenIcon,
   WorkflowIcon,
   type LucideIcon,
 } from "lucide-react";
@@ -28,9 +29,10 @@ import type { WorkbenchBuiltinIcon } from "@/core/workbench/apps";
 export const WORKBENCH_APP_ICONS = {
   projects: SquareKanbanIcon,
   trading: CandlestickChartIcon,
+  "securities-chart": ChartLineIcon,
   design: WorkflowIcon,
   narrative: BookOpenIcon,
-  evolution: DnaIcon,
+  evolution: OrbitIcon,
   intelligence: RssIcon,
   community: CompassIcon,
   mail: MailIcon,
@@ -43,20 +45,69 @@ export const MODULE_ICONS: Record<
   string,
   ComponentType<SVGProps<SVGSVGElement>>
 > = {
-  hr: StoreIcon,
-  assistant: UserRoundPenIcon,
+  hr: BlocksIcon,
+  assistant: BotMessageSquareIcon,
   intelligence: WORKBENCH_APP_ICONS.intelligence,
   "paper.trading": WORKBENCH_APP_ICONS.trading,
+  securities: WORKBENCH_APP_ICONS["securities-chart"],
   projects: WORKBENCH_APP_ICONS.projects,
   design: WORKBENCH_APP_ICONS.design,
   narrative: WORKBENCH_APP_ICONS.narrative,
   evolution: WORKBENCH_APP_ICONS.evolution,
   community: WORKBENCH_APP_ICONS.community,
   mail: WORKBENCH_APP_ICONS.mail,
-  knowledge: DatabaseIcon,
+  knowledge: BookMarkedIcon,
   "library.apps": AppWindowIcon,
   "library.docs": FileTextIcon,
   "library.images": FileImageIcon,
   "library.videos": FilmIcon,
   "library.computer": HardDriveIcon,
 };
+
+/** Subtle tinted badge classes for dock / app shortcut rows (light & dark safe). */
+export const DOCK_ICON_TONES: Record<string, string> = {
+  "local-knowledge":
+    "bg-amber-500/12 text-amber-700 ring-1 ring-inset ring-amber-500/20 dark:bg-amber-400/15 dark:text-amber-300 dark:ring-amber-400/25",
+  knowledge:
+    "bg-amber-500/12 text-amber-700 ring-1 ring-inset ring-amber-500/20 dark:bg-amber-400/15 dark:text-amber-300 dark:ring-amber-400/25",
+  observability:
+    "bg-sky-500/12 text-sky-700 ring-1 ring-inset ring-sky-500/20 dark:bg-sky-400/15 dark:text-sky-300 dark:ring-sky-400/25",
+  "wb:mail":
+    "bg-blue-500/12 text-blue-700 ring-1 ring-inset ring-blue-500/20 dark:bg-blue-400/15 dark:text-blue-300 dark:ring-blue-400/25",
+  mail: "bg-blue-500/12 text-blue-700 ring-1 ring-inset ring-blue-500/20 dark:bg-blue-400/15 dark:text-blue-300 dark:ring-blue-400/25",
+  "wb:evolution":
+    "bg-violet-500/12 text-violet-700 ring-1 ring-inset ring-violet-500/20 dark:bg-violet-400/15 dark:text-violet-300 dark:ring-violet-400/25",
+  evolution:
+    "bg-violet-500/12 text-violet-700 ring-1 ring-inset ring-violet-500/20 dark:bg-violet-400/15 dark:text-violet-300 dark:ring-violet-400/25",
+  "wb:community":
+    "bg-teal-500/12 text-teal-700 ring-1 ring-inset ring-teal-500/20 dark:bg-teal-400/15 dark:text-teal-300 dark:ring-teal-400/25",
+  community:
+    "bg-teal-500/12 text-teal-700 ring-1 ring-inset ring-teal-500/20 dark:bg-teal-400/15 dark:text-teal-300 dark:ring-teal-400/25",
+  "wb:projects":
+    "bg-indigo-500/12 text-indigo-700 ring-1 ring-inset ring-indigo-500/20 dark:bg-indigo-400/15 dark:text-indigo-300 dark:ring-indigo-400/25",
+  projects:
+    "bg-indigo-500/12 text-indigo-700 ring-1 ring-inset ring-indigo-500/20 dark:bg-indigo-400/15 dark:text-indigo-300 dark:ring-indigo-400/25",
+  "wb:paper-trading":
+    "bg-emerald-500/12 text-emerald-700 ring-1 ring-inset ring-emerald-500/20 dark:bg-emerald-400/15 dark:text-emerald-300 dark:ring-emerald-400/25",
+  "paper.trading":
+    "bg-emerald-500/12 text-emerald-700 ring-1 ring-inset ring-emerald-500/20 dark:bg-emerald-400/15 dark:text-emerald-300 dark:ring-emerald-400/25",
+  "wb:design":
+    "bg-rose-500/12 text-rose-700 ring-1 ring-inset ring-rose-500/20 dark:bg-rose-400/15 dark:text-rose-300 dark:ring-rose-400/25",
+  design:
+    "bg-rose-500/12 text-rose-700 ring-1 ring-inset ring-rose-500/20 dark:bg-rose-400/15 dark:text-rose-300 dark:ring-rose-400/25",
+  "wb:narrative":
+    "bg-orange-500/12 text-orange-700 ring-1 ring-inset ring-orange-500/20 dark:bg-orange-400/15 dark:text-orange-300 dark:ring-orange-400/25",
+  narrative:
+    "bg-orange-500/12 text-orange-700 ring-1 ring-inset ring-orange-500/20 dark:bg-orange-400/15 dark:text-orange-300 dark:ring-orange-400/25",
+  "wb:intelligence":
+    "bg-cyan-500/12 text-cyan-700 ring-1 ring-inset ring-cyan-500/20 dark:bg-cyan-400/15 dark:text-cyan-300 dark:ring-cyan-400/25",
+  intelligence:
+    "bg-cyan-500/12 text-cyan-700 ring-1 ring-inset ring-cyan-500/20 dark:bg-cyan-400/15 dark:text-cyan-300 dark:ring-cyan-400/25",
+};
+
+const DEFAULT_DOCK_ICON_TONE =
+  "bg-foreground/[0.06] text-foreground/80 ring-1 ring-inset ring-foreground/10";
+
+export function getDockIconTone(id: string): string {
+  return DOCK_ICON_TONES[id] ?? DEFAULT_DOCK_ICON_TONE;
+}

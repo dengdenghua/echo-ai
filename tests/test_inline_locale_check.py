@@ -32,6 +32,9 @@ def test_counts_branches_outside_locales_and_tests(src: Path) -> None:
     )
     (src / "panel.test.tsx").write_text('const x = zh ? "a" : "b";\n', encoding="utf-8")
     (src / "core/i18n/locales/x.ts").write_text('startsWith("zh")\n', encoding="utf-8")
+    (src / "types.ts").write_text(
+        "export interface Label { en?: string; zh?: string }\n", encoding="utf-8"
+    )
 
     assert check.scan() == {"frontend/src/panel.tsx": 3}
 

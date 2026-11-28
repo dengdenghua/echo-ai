@@ -65,6 +65,7 @@ if FASTAPI_AVAILABLE:
         enable_1m_context: bool = False
         supports_thinking: bool | None = None
         default_reasoning_effort: str | None = None
+        context_source: str = "unknown"
         supports_vision: bool | None = None
         supports_tool_use: bool | None = None
         is_free: bool = False
@@ -138,6 +139,14 @@ if FASTAPI_AVAILABLE:
     class ProvidersResponse(BaseModel):
         providers: list[ProviderCapabilitiesWire]
 
+    class OpenCodePrewarmResponse(BaseModel):
+        # True when the engine for the next reply is running or starting.
+        warm: bool
+
+    class CodexPrewarmResponse(BaseModel):
+        # True when a warm App Server waits for the caller's next chat reply.
+        warm: bool
+
     class ConstitutionProfileResponse(BaseModel):
         profile: str  # "strict" | "normal" | "lax"
         available: list[str]
@@ -191,6 +200,8 @@ if FASTAPI_AVAILABLE:
         description: str = ""
         reasoning_efforts: list[str] = Field(default_factory=list)
         default_reasoning_effort: str | None = None
+        context_window: int | None = None
+        context_source: str = "unknown"
         hidden: bool = False
         is_default: bool = False
         input_modalities: list[str] = Field(default_factory=list)
@@ -311,6 +322,7 @@ __all__ = [
     "CodexModelProfileResponse",
     "CodexModelsResponse",
     "CodexModelWire",
+    "CodexPrewarmResponse",
     "CodexRateLimitBucket",
     "CodexRateLimitsResponse",
     "CodexRateLimitWindow",
@@ -328,6 +340,7 @@ __all__ = [
     "FASTAPI_AVAILABLE",
     "IdentityLockPutBody",
     "IdentityLockResponse",
+    "OpenCodePrewarmResponse",
     "ProviderCapabilitiesWire",
     "ProvidersResponse",
 ]

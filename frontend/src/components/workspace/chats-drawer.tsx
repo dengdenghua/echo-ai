@@ -5,7 +5,7 @@ import { useCallback, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 
 import {
-  BotIcon,
+  BookUserIcon,
   CoinsIcon,
   DatabaseIcon,
   CompassIcon,
@@ -15,8 +15,8 @@ import {
   PencilIcon,
   SearchIcon,
   SettingsIcon,
+  StoreIcon,
   UserRoundPenIcon,
-  UsersIcon,
   Trash2Icon,
 } from "lucide-react";
 
@@ -188,8 +188,11 @@ export function ChatsDrawer({ open, onOpenChange }: ChatsDrawerProps) {
     {
       label: t.sidebar.navHR,
       to: "/workspace/agents?surface=chat",
-      icon: BotIcon,
-      active: pathname.startsWith("/workspace/agents"),
+      icon: MODULE_ICONS.hr ?? StoreIcon,
+      active:
+        pathname === "/workspace/agents" ||
+        (pathname.startsWith("/workspace/agents/") &&
+          new URLSearchParams(search).get("return") === "hud"),
     },
 
     {
@@ -422,7 +425,7 @@ export function ChatsDrawer({ open, onOpenChange }: ChatsDrawerProps) {
                           "hover:bg-muted/55",
                           "focus-visible:ring-2 focus-visible:ring-primary/45 focus-visible:ring-inset",
                           active &&
-                            "bg-[color:color-mix(in_oklch,var(--sidebar-accent)_55%,transparent)] font-medium",
+                            "bg-[color:color-mix(in_oklab,var(--sidebar-accent)_55%,transparent)] font-medium",
                         )}
                       >
                         <span className="min-w-0 flex-1 truncate leading-tight">
@@ -430,7 +433,7 @@ export function ChatsDrawer({ open, onOpenChange }: ChatsDrawerProps) {
                         </span>
                         <span
                           className={cn(
-                            "w-10 shrink-0 overflow-hidden whitespace-nowrap text-right text-xs text-muted-foreground [@media(hover:none)]:mr-6",
+                            "w-12 shrink-0 overflow-hidden whitespace-nowrap text-right text-xs text-muted-foreground [@media(hover:none)]:mr-6",
                             "transition-[width,opacity] group-hover/thread:w-0 group-hover/thread:opacity-0",
                           )}
                         >
@@ -503,7 +506,7 @@ export function ChatsDrawer({ open, onOpenChange }: ChatsDrawerProps) {
               }}
               className="flex h-10 w-full items-center gap-2 rounded-md px-2.5 text-caption font-medium text-muted-foreground outline-none transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary/45 focus-visible:ring-inset"
             >
-              <UsersIcon className="size-4" />
+              <BookUserIcon className="size-4" />
               {ORG_COPY[locale].title}
             </button>
             <button

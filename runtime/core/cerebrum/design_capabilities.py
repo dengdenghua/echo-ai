@@ -199,8 +199,13 @@ def resolve_design_plan(
             # Check only our own known adapter configuration, never execute a
             # registry handler or a generation request during preflight.
             handler = getattr(registry.get(generation), "handler", None)
-            if getattr(handler, "__module__", "") == "runtime.execution.suckers.kimi_compat_skills":
-                from runtime.execution.suckers.kimi_compat_skills import (
+            source = str(getattr(registry.get(generation), "trusted_source", ""))
+            if getattr(handler, "__module__", "") in {
+                "runtime.execution.suckers.kimi_compat_skills",
+                "runtime.execution.suckers.kimi_media_skills",
+                "runtime.platform.plugins.bundled.echo_media",
+            }:
+                from runtime.execution.suckers.kimi_media_skills import (
                     _bundled_media_configured,
                     _openai_media_config,
                 )
@@ -208,6 +213,12 @@ def resolve_design_plan(
                 configured = _bundled_media_configured() or (
                     generation == "generate_image" and bool(_openai_media_config()[1])
                 )
+                if source == "plugin://echo_media":
+                    from runtime.platform.plugins.bundled.echo_media import active_echo_media_config
+
+                    plugin_cfg = active_echo_media_config() or {}
+                    if plugin_cfg.get("api_key"):
+                        configured = True
                 from runtime.execution.suckers import media_gateway
 
                 if media_gateway.selected():

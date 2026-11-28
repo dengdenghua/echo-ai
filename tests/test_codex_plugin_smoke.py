@@ -16,7 +16,7 @@ from runtime.platform.plugins.publisher_provenance import (
     canonical_publisher_signature_payload,
 )
 from runtime.safety.auth import Identity, IdentityStore
-from runtime.safety.evolution.plugin_migration_readiness import (
+from runtime.safety.evolution.certifications.plugin_migration_readiness import (
     compute_plugin_migration_readiness,
 )
 from runtime.sensing.gateway.plugins_router import create_plugins_router

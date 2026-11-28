@@ -272,3 +272,25 @@ def test_passwordless_dev_mode_is_not_rate_limited() -> None:
         assert _login(client, "developer", None).status_code == 200
     assert router.login_failure_limiter.entry_count == 0
     assert router.login_ip_failure_limiter.entry_count == 0
+
+
+def test_allowlist_rejection_is_rate_limited_without_user_enumeration() -> None:
+    clock = _Clock()
+    config = LocalAuthConfig(
+        enabled=True,
+        allowed_usernames=["guest"],
+        allow_any_username=False,
+        login_max_failures=2,
+        login_ip_max_failures=4,
+        login_failure_window_seconds=10.0,
+        login_lockout_seconds=20.0,
+    )
+    router = local_auth_router.create_local_auth_router(config=config, clock=clock)
+    app = FastAPI()
+    app.include_router(router)
+    client = TestClient(app, client=("127.0.0.1", 50000))
+
+    assert _login(client, "alice", None).status_code == 401
+    assert _login(client, "alice", None).status_code == 429
+    assert _login(client, "bob", None).status_code == 401
+    assert _login(client, "carol", None).status_code == 429

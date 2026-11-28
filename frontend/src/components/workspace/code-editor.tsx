@@ -15,7 +15,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { swallow } from "@/core/utils/log";
-import { getBackendBaseURL } from "@/core/config";
+import { apiPost, failureDetail } from "@/core/api/request";
 import { useI18n } from "@/core/i18n/hooks";
 import { cn } from "@/lib/utils";
 import {
@@ -34,33 +34,27 @@ async function saveFile(
   threadId?: string,
   workspacePath?: string,
 ) {
-  const baseURL = getBackendBaseURL();
   const expectedSha256 = await sha256Text(expectedContent);
-  const response = await fetch(`${baseURL}/api/fs/write`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
+  return apiPost("/api/fs/write", {
+    body: {
       path,
       content,
       expected_sha256: expectedSha256,
       thread_id: threadId,
       workspace_path: workspacePath,
-    }),
-  });
-  if (!response.ok) {
-    const error = await response
-      .json()
-      .catch(() => ({ detail: "Save failed" }));
-    const detail = error.detail;
-    throw new Error(
-      typeof detail === "string"
+    },
+    errorMessage: (f) => {
+      const detail = failureDetail(f);
+      return typeof detail === "string"
         ? detail
-        : typeof detail?.message === "string"
-          ? detail.message
-          : "Save failed",
-    );
-  }
-  return response.json();
+        : detail &&
+            typeof detail === "object" &&
+            "message" in detail &&
+            typeof (detail as { message?: unknown }).message === "string"
+          ? (detail as { message: string }).message
+          : "Save failed";
+    },
+  });
 }
 
 async function sha256Text(content: string): Promise<string | undefined> {
@@ -73,19 +67,15 @@ async function sha256Text(content: string): Promise<string | undefined> {
 }
 
 async function runDiagnostics(path: string, workspacePath?: string) {
-  const baseURL = getBackendBaseURL();
-  const response = await fetch(`${baseURL}/api/lsp/diagnostics`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ path, workspace: workspacePath }),
-  });
-  if (!response.ok) {
-    const error = await response
-      .json()
-      .catch(() => ({ detail: "Diagnostics failed" }));
-    throw new Error(error.detail ?? "Diagnostics failed");
-  }
-  return response.json();
+  return (await apiPost("/api/lsp/diagnostics", {
+    body: { path, workspace: workspacePath },
+    errorMessage: (f) => {
+      const detail = failureDetail(f);
+      return typeof detail === "string" && detail ? detail : "Diagnostics failed";
+    },
+  })) as {
+    errors: { line?: number; message?: string }[];
+  };
 }
 
 async function runReferences(
@@ -93,19 +83,17 @@ async function runReferences(
   symbol: string,
   workspacePath?: string,
 ) {
-  const baseURL = getBackendBaseURL();
-  const response = await fetch(`${baseURL}/api/lsp/references`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ path, symbol, workspace: workspacePath }),
-  });
-  if (!response.ok) {
-    const error = await response
-      .json()
-      .catch(() => ({ detail: "References failed" }));
-    throw new Error(error.detail ?? "References failed");
-  }
-  return response.json();
+  return (await apiPost("/api/lsp/references", {
+    body: { path, symbol, workspace: workspacePath },
+    errorMessage: (f) => {
+      const detail = failureDetail(f);
+      return typeof detail === "string" && detail ? detail : "References failed";
+    },
+  })) as {
+    found?: boolean;
+    count: number;
+    references: { file: string; line: number; context: string }[];
+  };
 }
 
 async function runDefinition(
@@ -113,19 +101,18 @@ async function runDefinition(
   symbol: string,
   workspacePath?: string,
 ) {
-  const baseURL = getBackendBaseURL();
-  const response = await fetch(`${baseURL}/api/lsp/definition`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ path, symbol, workspace: workspacePath }),
-  });
-  if (!response.ok) {
-    const error = await response
-      .json()
-      .catch(() => ({ detail: "Definition failed" }));
-    throw new Error(error.detail ?? "Definition failed");
-  }
-  return response.json();
+  return (await apiPost("/api/lsp/definition", {
+    body: { path, symbol, workspace: workspacePath },
+    errorMessage: (f) => {
+      const detail = failureDetail(f);
+      return typeof detail === "string" && detail ? detail : "Definition failed";
+    },
+  })) as {
+    found?: boolean;
+    file: string;
+    line: number;
+    context?: string;
+  };
 }
 
 function extractSymbolAtSelection(
@@ -155,10 +142,12 @@ export function CodeEditor({
   autoFocus,
   settings,
   filePath,
+  syntaxPath,
   workspacePath,
   threadId,
   onSave,
   onOpenLocation,
+  initialLine,
 }: {
   className?: string;
   placeholder?: string;
@@ -168,10 +157,14 @@ export function CodeEditor({
   autoFocus?: boolean;
   settings?: unknown;
   filePath?: string;
+  /** Picks syntax highlighting only. Unlike filePath it enables no saving or
+   * code-intelligence tools, for read-only previews of produced files. */
+  syntaxPath?: string;
   workspacePath?: string;
   threadId?: string;
   onSave?: (content: string) => void;
   onOpenLocation?: (path: string, line?: number) => void;
+  initialLine?: number;
 }) {
   const { t } = useI18n();
   const {
@@ -188,17 +181,27 @@ export function CodeEditor({
   const [extensions, setExtensions] = useState<Extension[]>([]);
   const previousFilePathRef = useRef(filePath);
   const editorViewRef = useRef<EditorView | null>(null);
+  const locatedLine = useRef("");
 
   const currentValue = localValue ?? initialValue;
+  useEffect(() => {
+    const view = editorViewRef.current;
+    const location = `${filePath ?? syntaxPath}:${initialLine}`;
+    if (locatedLine.current === location) return;
+    if (!view || !initialLine || initialLine < 1 || initialLine > view.state.doc.lines) return;
+    view.dispatch({ selection: { anchor: view.state.doc.line(initialLine).from }, scrollIntoView: true });
+    locatedLine.current = location;
+  }, [initialLine, currentValue, filePath, syntaxPath]);
   const isDirty = localValue !== null && localValue !== initialValue;
   const fallbackTextareaClassName = cn(
     "h-full overflow-auto font-mono [&_.cm-editor]:h-full [&_.cm-focused]:outline-none!",
     "resize-none border-none p-4! [&_.cm-line]:px-2! [&_.cm-line]:py-0!",
   );
 
+  const languagePath = filePath ?? syntaxPath;
   useEffect(() => {
     let cancelled = false;
-    void loadCodeMirrorExtensions(filePath).then(async (loaded) => {
+    void loadCodeMirrorExtensions(languagePath).then(async (loaded) => {
       if (cancelled) return;
       if (!readonly && filePath) {
         try {
@@ -213,7 +216,7 @@ export function CodeEditor({
     return () => {
       cancelled = true;
     };
-  }, [filePath, readonly]);
+  }, [filePath, languagePath, readonly]);
 
   useEffect(() => {
     if (previousFilePathRef.current !== filePath) {
@@ -538,6 +541,7 @@ export function CodeEditor({
             onUpdate={handleEditorUpdate}
             onCreateEditor={(view) => {
               editorViewRef.current = view;
+              if (initialLine && initialLine >= 1 && initialLine <= view.state.doc.lines) view.dispatch({ selection: { anchor: view.state.doc.line(initialLine).from }, scrollIntoView: true });
             }}
           />
         </Suspense>

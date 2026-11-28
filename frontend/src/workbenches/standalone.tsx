@@ -31,9 +31,13 @@ interface HostContextMessage {
 function safeWorkspaceRoute(value: string | null, fallback: string): string {
   if (!value) return fallback;
   try {
-    const parsed = new URL(value, window.location.origin);
+    const base =
+      window.location.origin && window.location.origin !== "null"
+        ? window.location.origin
+        : "https://echo.local";
+    const parsed = new URL(value, base);
     if (
-      parsed.origin === window.location.origin &&
+      parsed.origin === base &&
       parsed.pathname.startsWith("/workspace/")
     ) {
       return `${parsed.pathname}${parsed.search}${parsed.hash}`;
@@ -51,7 +55,11 @@ function trustedHostOrigin(): string {
   if (requested) {
     try {
       const parsed = new URL(requested);
-      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      if (
+        parsed.protocol === "http:" ||
+        parsed.protocol === "https:" ||
+        parsed.protocol === "echo-app:"
+      ) {
         return parsed.origin;
       }
     } catch {

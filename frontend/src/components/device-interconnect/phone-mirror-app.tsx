@@ -11,13 +11,19 @@ import {
   RefreshCw,
   Smartphone,
   Square,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
 import { refreshDeviceDirectory, useDeviceDirectory } from "./device-directory";
 import { enqueuePhoneTransfer, usePhoneTransfers } from "./phone-transfers";
 import { PhoneTransferList } from "./phone-transfer-list";
-import { DesktopCast } from "./desktop-cast";
+import { RemoteDesktopHost } from "./remote-desktop-host";
 import { PhoneKeyboard } from "./phone-keyboard";
+import {
+  PhoneLiveAvSession,
+  type LiveAvStats,
+} from "./phone-live-av";
 import {
   phoneRequest,
   type ExchangeFile,
@@ -30,8 +36,16 @@ type Props = {
   onOpenWorkbench?: (route: string, options?: { title?: string }) => void;
   onClose?: () => void;
 };
+type FrameRatePreset = "live" | "ultra" | "smooth" | "balanced" | "eco";
+const FRAME_INTERVAL_MS: Record<FrameRatePreset, number> = {
+  live: 75,
+  ultra: 75,
+  smooth: 120,
+  balanced: 260,
+  eco: 450,
+};
 const button =
-  "inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40";
+  "inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs font-medium text-foreground transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40";
 const navigationButton = `${button.replace("gap-2", "gap-1").replace("px-3", "px-2")} whitespace-nowrap`;
 const sizeLabel = (size: number) =>
   size < 1024
@@ -50,7 +64,23 @@ export function PhoneMirrorApp({ deviceId, deviceName, onClose }: Props) {
   const [selected, setSelected] = useState(deviceId || "");
   const [frameError, setFrameError] = useState("");
   const [error, setError] = useState("");
+  const [collabNotice, setCollabNotice] = useState("");
+  const [frameRate, setFrameRate] = useState<FrameRatePreset>("balanced");
+  const frameRateRef = useRef<FrameRatePreset>(frameRate);
+  frameRateRef.current = frameRate;
+  const frameIntervalRef = useRef(FRAME_INTERVAL_MS.balanced);
+  frameIntervalRef.current = FRAME_INTERVAL_MS[frameRate];
   const [frame, setFrame] = useState<PhoneFrame | null>(null);
+  const [liveDims, setLiveDims] = useState<{ width: number; height: number } | null>(null);
+  const [liveStats, setLiveStats] = useState<LiveAvStats>({
+    fps: 0,
+    mode: "connecting",
+    audioActive: false,
+  });
+  const [liveAudioMuted, setLiveAudioMuted] = useState(false);
+  const [liveBitrate, setLiveBitrate] = useState<number>(2_400_000);
+  const liveCanvasRef = useRef<HTMLCanvasElement>(null);
+  const liveSessionRef = useRef<PhoneLiveAvSession | null>(null);
   const [paused, setPaused] = useState(false);
   const [latency, setLatency] = useState(0);
   const [filesOpen, setFilesOpen] = useState(false);
@@ -76,6 +106,7 @@ export function PhoneMirrorApp({ deviceId, deviceName, onClose }: Props) {
   const fileRequest = useRef(false);
   const device = devices.find((item) => item.id === selected);
   const online = !!device?.online;
+  const activeSurfaceDims = frameRate === "live" ? liveDims ?? frame : frame;
   const running = transfers.some(
     (job) =>
       job.deviceId === selected && ["running", "queued"].includes(job.state),
@@ -96,6 +127,7 @@ export function PhoneMirrorApp({ deviceId, deviceName, onClose }: Props) {
   useEffect(() => {
     const version = ++generation.current;
     setFrame(null);
+    setLiveDims(null);
     setFiles([]);
     setTotalFiles(0);
     setError("");
@@ -108,21 +140,67 @@ export function PhoneMirrorApp({ deviceId, deviceName, onClose }: Props) {
     };
   }, [selected]);
 
+  const isLiveMode = frameRate === "live";
+
+  useEffect(() => {
+    if (!isLiveMode || !selected || !online || paused || !liveCanvasRef.current) {
+      liveSessionRef.current?.close();
+      liveSessionRef.current = null;
+      return;
+    }
+    setFrameError("");
+    setLiveStats({ fps: 0, mode: "connecting", audioActive: false });
+    const session = new PhoneLiveAvSession({
+      deviceId: selected,
+      canvas: liveCanvasRef.current,
+      muted: liveAudioMuted,
+      bitrate: liveBitrate,
+      onDimensions: (width, height) => setLiveDims({ width, height }),
+      onStats: setLiveStats,
+      onFallback: (reason) => {
+        setCollabNotice(reason);
+        setFrameRate("ultra");
+      },
+    });
+    liveSessionRef.current = session;
+    return () => {
+      session.close();
+      if (liveSessionRef.current === session) {
+        liveSessionRef.current = null;
+      }
+    };
+  }, [isLiveMode, selected, online, paused]);
+
+  useEffect(() => {
+    liveSessionRef.current?.setMuted(liveAudioMuted);
+  }, [liveAudioMuted]);
+
+  useEffect(() => {
+    liveSessionRef.current?.setBitrate(liveBitrate);
+  }, [liveBitrate]);
+
   useEffect(() => {
     setFrame(null);
-    if (!selected || !online || paused) return;
+    if (isLiveMode || !selected || !online || paused) return;
     setFrameError("");
     const abort = new AbortController();
     let timer: number;
     let failures = 0;
     const next = async () => {
       const start = performance.now();
-      let wait = 400;
+      let wait = frameIntervalRef.current;
       try {
+        const preset = frameRateRef.current;
+        const frameArgs =
+          preset === "ultra"
+            ? { fast: true, quality: 55 }
+            : preset === "smooth"
+              ? { fast: true, quality: 48 }
+              : {};
         const result = await phoneRequest<PhoneFrame>(
           selected,
           "frame",
-          {},
+          frameArgs,
           abort.signal,
         );
         if (!result.jpeg || result.width <= 0 || result.height <= 0)
@@ -150,7 +228,7 @@ export function PhoneMirrorApp({ deviceId, deviceName, onClose }: Props) {
       abort.abort();
       window.clearTimeout(timer);
     };
-  }, [selected, online, paused]);
+  }, [isLiveMode, selected, online, paused]);
 
   const refreshFiles = useCallback(
     async (offset = 0) => {
@@ -193,7 +271,7 @@ export function PhoneMirrorApp({ deviceId, deviceName, onClose }: Props) {
   }, [refreshFiles, files.length, running]);
 
   const control = async (args: Record<string, unknown>) => {
-    if (!frame || !online || paused) return;
+    if (!activeSurfaceDims || !online || paused) return;
     if (
       controlQueue.current.length >= 128 ||
       (typeof args.text === "string" && args.text.length > 8000)
@@ -219,7 +297,7 @@ export function PhoneMirrorApp({ deviceId, deviceName, onClose }: Props) {
         args,
         target: selected,
         version: generation.current,
-        aspect: frame.width / frame.height,
+        aspect: activeSurfaceDims.width / activeSurfaceDims.height,
       });
     }
     if (busyControl.current) return;
@@ -270,11 +348,62 @@ export function PhoneMirrorApp({ deviceId, deviceName, onClose }: Props) {
     }
   };
 
+  const surfacePointerHandlers = {
+    onPointerDown: (event: React.PointerEvent<HTMLElement>) => {
+      if (event.button !== 0 || controlling) return;
+      event.preventDefault();
+      keyboard.current?.focus({ preventScroll: true });
+      const rect = event.currentTarget.getBoundingClientRect();
+      pointer.current = {
+        x: Math.max(
+          0,
+          Math.min(1, (event.clientX - rect.left - 6) / (rect.width - 12)),
+        ),
+        y: Math.max(
+          0,
+          Math.min(1, (event.clientY - rect.top - 6) / (rect.height - 12)),
+        ),
+        at: performance.now(),
+      };
+      event.currentTarget.setPointerCapture(event.pointerId);
+    },
+    onPointerCancel: () => {
+      pointer.current = null;
+    },
+    onPointerUp: (event: React.PointerEvent<HTMLElement>) => {
+      const start = pointer.current;
+      pointer.current = null;
+      if (!start) return;
+      const rect = event.currentTarget.getBoundingClientRect();
+      const x = Math.max(
+        0,
+        Math.min(1, (event.clientX - rect.left - 6) / (rect.width - 12)),
+      );
+      const y = Math.max(
+        0,
+        Math.min(1, (event.clientY - rect.top - 6) / (rect.height - 12)),
+      );
+      const duration = Math.round(performance.now() - start.at);
+      void control(
+        Math.hypot(x - start.x, y - start.y) > 0.015
+          ? {
+              action: "swipe",
+              x: start.x,
+              y: start.y,
+              end_x: x,
+              end_y: y,
+              duration,
+            }
+          : { action: "tap", x, y, duration },
+      );
+    },
+  };
+
   return (
     <div
       data-testid="phone-mirror-container"
       style={{ containerType: "size" }}
-      className="flex h-full min-h-0 flex-col bg-[#f5f7fb] text-slate-800"
+      className="flex h-full min-h-0 flex-col bg-background text-foreground"
       onDragOver={(event) => {
         if (event.dataTransfer.types.includes("Files")) {
           event.preventDefault();
@@ -292,8 +421,8 @@ export function PhoneMirrorApp({ deviceId, deviceName, onClose }: Props) {
         for (const file of dropped) startTransfer(file, true);
       }}
     >
-      <header className="flex flex-wrap items-center gap-2 border-b border-slate-200/80 bg-white/90 px-3 py-2">
-        <span className="rounded-2xl bg-blue-600 p-2.5 text-white">
+      <header className="flex flex-wrap items-center gap-2 border-b border-border bg-card px-3 py-2">
+        <span className="rounded-2xl bg-muted p-2.5 text-foreground">
           <MonitorSmartphone size={20} />
         </span>
         <div className="min-w-[120px] flex-1">
@@ -301,7 +430,7 @@ export function PhoneMirrorApp({ deviceId, deviceName, onClose }: Props) {
             手机协同
             {selected && (
               <span
-                className="ml-2 font-mono text-[10px] font-normal text-slate-400"
+                className="ml-2 font-mono text-xs font-normal text-muted-foreground"
                 title={selected}
               >
                 {selected.slice(-6)}
@@ -309,7 +438,7 @@ export function PhoneMirrorApp({ deviceId, deviceName, onClose }: Props) {
             )}
           </h1>
           <p
-            className="mt-0.5 max-w-48 truncate text-xs text-slate-500"
+            className="mt-0.5 max-w-48 truncate text-xs text-muted-foreground"
             title={selected}
           >
             {device
@@ -324,7 +453,7 @@ export function PhoneMirrorApp({ deviceId, deviceName, onClose }: Props) {
             value={selected}
             disabled={running || !!deviceId}
             onChange={(event) => setSelected(event.target.value)}
-            className="order-last w-full rounded-xl border border-slate-200 bg-white p-2 text-xs"
+            className="order-last w-full rounded-xl border border-border bg-card p-2 text-xs"
           >
             {!devices.length && (
               <option value={selected}>
@@ -368,101 +497,140 @@ export function PhoneMirrorApp({ deviceId, deviceName, onClose }: Props) {
       {deviceError && (
         <p
           role="alert"
-          className="bg-amber-50 px-5 py-2 text-xs text-amber-800"
+          className="bg-destructive/10 px-5 py-2 text-xs text-destructive"
         >
           {deviceError}
         </p>
       )}
       {dragging && (
-        <div className="bg-blue-50 px-4 py-2 text-center text-xs text-blue-700">
+        <div className="bg-accent px-4 py-2 text-center text-xs text-foreground">
           松开发送到此手机的 Echo 文件收发目录
         </div>
       )}
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         <section className="flex min-w-0 flex-1 flex-col items-center gap-2 overflow-auto p-3">
-          <div className="flex w-full items-center justify-between text-xs text-slate-500">
+          <div className="flex w-full flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
             <span className="flex items-center gap-2">
               <i
                 className={`size-2 rounded-full ${online ? "bg-core" : "bg-muted-foreground/40"}`}
               />
               {online ? "设备在线" : "等待设备连接"}
+              {collabNotice && (
+                <span className="text-xs text-amber-500">{collabNotice}</span>
+              )}
             </span>
-            <span>{frame ? `画面请求 ${latency} ms` : ""}</span>
+            <div className="flex items-center gap-2">
+              {(frame || frameRate === "live" || online) && (
+                <div
+                  role="group"
+                  aria-label="画面刷新档位"
+                  className="inline-flex items-center rounded-lg border border-border bg-card p-0.5 text-xs"
+                >
+                  {(
+                    [
+                      ["live", "60Hz 音画"],
+                      ["ultra", "极速"],
+                      ["smooth", "流畅"],
+                      ["balanced", "均衡"],
+                      ["eco", "省电"],
+                    ] as const
+                  ).map(([preset, label]) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      aria-pressed={frameRate === preset}
+                      onClick={() => setFrameRate(preset)}
+                      className={`rounded-md px-1.5 py-0.5 transition ${
+                        frameRate === preset
+                          ? "bg-primary text-primary-foreground"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {frameRate === "live" && (
+                <>
+                  <div
+                    role="group"
+                    aria-label="实时码率档位"
+                    className="inline-flex items-center rounded-lg border border-border bg-card p-0.5 text-xs"
+                  >
+                    {(
+                      [
+                        [1_200_000, "省流"],
+                        [2_400_000, "高清"],
+                        [4_000_000, "原画"],
+                      ] as const
+                    ).map(([bps, label]) => (
+                      <button
+                        key={bps}
+                        type="button"
+                        aria-pressed={liveBitrate === bps}
+                        onClick={() => setLiveBitrate(bps)}
+                        className={`rounded-md px-1.5 py-0.5 transition ${
+                          liveBitrate === bps
+                            ? "bg-sky-500 text-white"
+                            : "text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    aria-label={liveAudioMuted ? "开启手机音频" : "静音手机音频"}
+                    onClick={() => setLiveAudioMuted((prev) => !prev)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2 py-0.5 text-xs text-foreground hover:bg-muted"
+                  >
+                    {liveAudioMuted ? <VolumeX size={13} /> : <Volume2 size={13} />}
+                    <span>{liveAudioMuted ? "已静音" : "声音开"}</span>
+                  </button>
+                </>
+              )}
+              <span>
+                {frameRate === "live"
+                  ? `${liveStats.fps} fps · ${liveStats.mode === "h264" ? "H.264" : liveStats.mode === "jpeg" ? "Live" : "连接中"}`
+                  : frame
+                    ? `画面请求 ${latency} ms`
+                    : ""}
+              </span>
+            </div>
           </div>
           <div className="flex shrink-0 flex-1 items-center justify-center">
-            {frame && !paused ? (
-              <img
-                alt="手机实时画面"
-                draggable={false}
-                src={`data:image/jpeg;base64,${frame.jpeg}`}
-                style={{
-                  maxHeight: "max(180px, calc(100cqh - 200px))",
-                }}
-                className="max-w-full touch-none select-none rounded-2xl border-[6px] border-slate-900 bg-slate-950 shadow-xl"
-                onPointerDown={(event) => {
-                  if (event.button !== 0 || controlling) return;
-                  event.preventDefault();
-                  keyboard.current?.focus({ preventScroll: true });
-                  const rect = event.currentTarget.getBoundingClientRect();
-                  pointer.current = {
-                    x: Math.max(
-                      0,
-                      Math.min(
-                        1,
-                        (event.clientX - rect.left - 6) / (rect.width - 12),
-                      ),
-                    ),
-                    y: Math.max(
-                      0,
-                      Math.min(
-                        1,
-                        (event.clientY - rect.top - 6) / (rect.height - 12),
-                      ),
-                    ),
-                    at: performance.now(),
-                  };
-                  event.currentTarget.setPointerCapture(event.pointerId);
-                }}
-                onPointerCancel={() => {
-                  pointer.current = null;
-                }}
-                onPointerUp={(event) => {
-                  const start = pointer.current;
-                  pointer.current = null;
-                  if (!start) return;
-                  const rect = event.currentTarget.getBoundingClientRect();
-                  const x = Math.max(
-                    0,
-                    Math.min(
-                      1,
-                      (event.clientX - rect.left - 6) / (rect.width - 12),
-                    ),
-                  );
-                  const y = Math.max(
-                    0,
-                    Math.min(
-                      1,
-                      (event.clientY - rect.top - 6) / (rect.height - 12),
-                    ),
-                  );
-                  const duration = Math.round(performance.now() - start.at);
-                  void control(
-                    Math.hypot(x - start.x, y - start.y) > 0.015
-                      ? {
-                          action: "swipe",
-                          x: start.x,
-                          y: start.y,
-                          end_x: x,
-                          end_y: y,
-                          duration,
-                        }
-                      : { action: "tap", x, y, duration },
-                  );
-                }}
-              />
+            {((frame && frameRate !== "live") || (frameRate === "live" && online)) && !paused ? (
+              frameRate === "live" ? (
+                <canvas
+                  ref={liveCanvasRef}
+                  data-testid="phone-live-canvas"
+                  aria-label="手机 60fps 实时音画流"
+                  style={{
+                    maxHeight: "max(180px, calc(100cqh - 200px))",
+                  }}
+                  className="max-w-full touch-none select-none rounded-2xl border-[6px] border-black bg-black shadow-xl"
+                  {...surfacePointerHandlers}
+                />
+              ) : (
+                <img
+                  alt="手机实时画面"
+                  draggable={false}
+                  src={`data:image/jpeg;base64,${frame!.jpeg}`}
+                  style={{
+                    maxHeight: "max(180px, calc(100cqh - 200px))",
+                  }}
+                  className="max-w-full touch-none select-none rounded-2xl border-[6px] border-black bg-black shadow-xl"
+                  {...surfacePointerHandlers}
+                />
+              )
             ) : (
-              <div className="max-w-sm rounded-3xl border border-dashed border-slate-300 bg-white/60 px-8 py-14 text-center">
-                <Smartphone className="mx-auto mb-4 text-slate-400" size={36} />
+              <div className="max-w-sm rounded-3xl border border-dashed border-border bg-card px-8 py-14 text-center">
+                <Smartphone
+                  className="mx-auto mb-4 text-muted-foreground"
+                  size={36}
+                />
                 <p className="text-sm font-medium">
                   {frameError
                     ? "暂时无法显示画面"
@@ -476,7 +644,7 @@ export function PhoneMirrorApp({ deviceId, deviceName, onClose }: Props) {
                             ? "暂时无法显示画面"
                             : "正在获取手机画面…"}
                 </p>
-                <p className="mt-3 text-xs leading-6 text-slate-500">
+                <p className="mt-3 text-xs leading-6 text-muted-foreground">
                   {frameError ||
                     "真机、Android 模拟器和云手机使用同一入口。连接后，在手机授权屏幕采集与无障碍操作。"}
                 </p>
@@ -494,7 +662,7 @@ export function PhoneMirrorApp({ deviceId, deviceName, onClose }: Props) {
               <button
                 key={action}
                 className={navigationButton}
-                disabled={!frame || paused || controlling}
+                disabled={!activeSurfaceDims || paused || controlling}
                 onClick={() => void control({ action })}
               >
                 <Icon size={14} />
@@ -516,7 +684,7 @@ export function PhoneMirrorApp({ deviceId, deviceName, onClose }: Props) {
           <PhoneKeyboard
             key={selected}
             ref={keyboard}
-            disabled={!frame || paused || !online}
+            disabled={!activeSurfaceDims || paused || !online}
             onEdit={(command, text) =>
               void control(
                 command === "back"
@@ -530,11 +698,11 @@ export function PhoneMirrorApp({ deviceId, deviceName, onClose }: Props) {
             }
           />
           {error && (
-            <p role="alert" className="text-xs text-red-600">
+            <p role="alert" className="text-xs text-destructive">
               {error}
             </p>
           )}
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-muted-foreground">
             点击操作 · 拖动画面滑动 · 画面随手机方向变化
           </p>
         </section>
@@ -542,7 +710,7 @@ export function PhoneMirrorApp({ deviceId, deviceName, onClose }: Props) {
           <aside
             id="phone-files"
             aria-label="文件收发"
-            className="absolute inset-y-0 right-0 z-10 w-80 max-w-full overflow-auto border-l border-slate-200 bg-white p-4 shadow-xl"
+            className="absolute inset-y-0 right-0 z-10 w-80 max-w-full overflow-auto border-l border-border bg-card p-4 shadow-xl"
           >
             <div className="flex items-center gap-2 text-sm font-semibold">
               <Files size={17} />
@@ -555,16 +723,16 @@ export function PhoneMirrorApp({ deviceId, deviceName, onClose }: Props) {
                 <X size={14} />
               </button>
             </div>
-            <p className="mt-2 text-xs leading-6 text-slate-500">
+            <p className="mt-2 text-xs leading-6 text-muted-foreground">
               拖入文件发送到手机的 Echo 收发目录。手机上选择文件 → 分享 → Echo
               文件收发，电脑会自动更新列表。
             </p>
             <label
-              className={`mt-4 flex cursor-pointer flex-col items-center gap-2 rounded-2xl border border-dashed border-blue-200 bg-blue-50/60 p-5 text-xs text-blue-700 ${!online ? "opacity-40" : "hover:bg-blue-50"}`}
+              className={`mt-4 flex cursor-pointer flex-col items-center gap-2 rounded-2xl border border-dashed border-border bg-muted/50 p-5 text-xs text-foreground ${!online ? "opacity-40" : "hover:bg-muted"}`}
             >
               <FileUp size={24} />
               <span>选择文件或拖到这里</span>
-              <span className="text-xs text-slate-400">
+              <span className="text-xs text-muted-foreground">
                 单文件最大 100 MiB · 校验后完成
               </span>
               <input
@@ -595,25 +763,25 @@ export function PhoneMirrorApp({ deviceId, deviceName, onClose }: Props) {
               </button>
             </div>
             {fileError && (
-              <p role="alert" className="mb-3 text-xs text-red-600">
+              <p role="alert" className="mb-3 text-xs text-destructive">
                 {fileError}
               </p>
             )}
             {!files.length && (
-              <p className="py-6 text-center text-xs text-slate-400">
+              <p className="py-6 text-center text-xs text-muted-foreground">
                 {online ? "目录暂无文件" : "设备连接后显示文件"}
               </p>
             )}
             {files.map((file) => (
               <div
                 key={file.name}
-                className="flex items-center gap-2 border-b border-slate-100 py-3"
+                className="flex items-center gap-2 border-b border-border/60 py-3"
               >
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-xs" title={file.name}>
                     {file.name}
                   </p>
-                  <p className="mt-1 text-xs text-slate-400">
+                  <p className="mt-1 text-xs text-muted-foreground">
                     {sizeLabel(file.size)}
                   </p>
                 </div>
@@ -638,7 +806,7 @@ export function PhoneMirrorApp({ deviceId, deviceName, onClose }: Props) {
           </aside>
         )}
       </div>
-      <DesktopCast deviceId={selected} online={online} />
+      <RemoteDesktopHost deviceId={selected} online={online} />
     </div>
   );
 }

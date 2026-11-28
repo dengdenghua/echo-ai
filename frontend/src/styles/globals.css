@@ -3,6 +3,8 @@
 /* ECHO family tokens (--echo-*): Snow on :root, Graphite on .dark. Copied
    from the ECHO brand kit; the shadcn variables below map onto them. */
 @import "./echo-tokens.css";
+@import "./liquid-glass.css";
+@import "./desktop-workspace.css";
 
 /* Chat font-size uses the official `prose-sm|base|lg` class names
    (set in markdown-content.tsx), but the @tailwindcss/typography
@@ -166,13 +168,13 @@
     25% {
       transform: scale(1.12);
       filter: drop-shadow(
-        0 0 8px color-mix(in oklch, var(--primary) 60%, transparent)
+        0 0 8px color-mix(in oklab, var(--primary) 60%, transparent)
       );
     }
     60% {
       transform: scale(0.96);
       filter: drop-shadow(
-        0 0 4px color-mix(in oklch, var(--primary) 30%, transparent)
+        0 0 4px color-mix(in oklab, var(--primary) 30%, transparent)
       );
     }
     100% {
@@ -284,7 +286,7 @@
 /* Character color belongs to character content. Shared actions inherit the
    user's application palette, including dialogs rendered through portals. */
 .persona-shell[data-persona-theme] {
-  --persona-wash: color-mix(in oklch, var(--persona-companion) 9%, transparent);
+  --persona-wash: color-mix(in oklab, var(--persona-companion) 9%, transparent);
 }
 
 .dark .persona-shell[data-persona-theme] {
@@ -366,6 +368,12 @@
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);
+  /* Border tiers (subtle/default/strong, defined with the ECHO mapping):
+     ~760 border-border-* / bg-border-subtle uses compiled to nothing without
+     these, falling back to line-strong or drawing no divider at all. */
+  --color-border-subtle: var(--border-subtle);
+  --color-border-default: var(--border-default);
+  --color-border-strong: var(--border-strong);
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-chart-1: var(--chart-1);
@@ -392,6 +400,13 @@
   --color-resonance: var(--echo-resonance);
   --color-nano: var(--echo-nano);
   --color-breach: var(--echo-breach);
+  /* Categorical ramp: data categories only (see --cat-* below). */
+  --color-cat-1: var(--cat-1);
+  --color-cat-2: var(--cat-2);
+  --color-cat-3: var(--cat-3);
+  --color-cat-4: var(--cat-4);
+  --color-cat-5: var(--cat-5);
+  --color-cat-6: var(--cat-6);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
@@ -554,15 +569,21 @@
   /* Reading measure for the conversation column (message list + composer +
      loading skeleton, which must stay the same width or the composer visibly
      steps out of the text axis).
-     720px - 32px (px-4, border-box) - 44px (ml-11, the avatar gutter:
-     size-8 + gap-3) = 644px of assistant body text, i.e. ~40 CJK characters
-     or ~80 Latin characters per line. Typography's comfortable measure tops
-     out around 40 CJK / 75-80 Latin; the previous --container-width-md (816px)
-     put this at ~46 CJK / ~92 Latin, past the point where the eye starts
-     losing its place on the return sweep.
-     Deliberately NOT widened on large viewports: a longer line is worse to
-     read, not better. Wide screens should spend their space on side panels. */
+     Narrow windows keep 720px - 32px (px-4, border-box) - 44px (ml-11, the
+     avatar gutter: size-8 + gap-3) = 644px of assistant body text, i.e.
+     ~40 CJK characters or ~80 Latin characters per line. Typography's
+     comfortable measure tops out around 40 CJK / 75-80 Latin.
+     On ≥1024px viewports the column widens to 960px (body ≈ 884px, ~55 CJK):
+     wide windows read as "narrow centered strip with dead margins" at 720px,
+     and the layout spends the extra width on the content axis instead of
+     more side panels. */
   --conversation-column: calc(var(--spacing) * 180);
+}
+
+@media (min-width: 1024px) {
+  :root {
+    --conversation-column: calc(var(--spacing) * 240);
+  }
 }
 
 /* ECHO is the default palette. Every color maps onto the family tokens in
@@ -631,9 +652,9 @@
   --shadow-modal: var(--shadow-xl);
 
   /* Border opacity tiers — subtle to prominent */
-  --border-subtle: color-mix(in oklch, var(--border) 30%, transparent);
-  --border-default: color-mix(in oklch, var(--border) 60%, transparent);
-  --border-strong: color-mix(in oklch, var(--border) 85%, transparent);
+  --border-subtle: color-mix(in oklab, var(--border) 30%, transparent);
+  --border-default: color-mix(in oklab, var(--border) 60%, transparent);
+  --border-strong: color-mix(in oklab, var(--border) 85%, transparent);
 }
 
 /* Single ECHO palette (AI-27): the optional rouge/steel/apricot/mint/…
@@ -645,29 +666,62 @@
   --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.25);
 }
 
+/* Streamdown draws blockquotes italic. Chinese has no italic face, so the
+   browser slants the glyphs; a quote keeps its rule and tint instead.
+   Unlayered on purpose: it must win over the library's `italic` utility. */
+[data-streamdown="blockquote"] {
+  font-style: normal;
+}
+
+/* Categorical ramp (AI-45): the one palette for data that has no other
+   channel (knowledge-graph entity types, collaborator cursors, user-picked
+   group colours). Core, signal, resonance and nano at low chroma and equal
+   lightness, then graphite and a deep core, so no category shouts. Chrome
+   never uses it: modules and kinds are told apart by icon and label.
+   Literal hex so canvas/WebGL can read them with getPropertyValue
+   (lib/categorical-palette.ts). Snow on :root, Graphite on .dark. */
+:root,
+[data-echo-theme="snow"] {
+  --cat-1: #147684;
+  --cat-2: #4e699a;
+  --cat-3: #8f536b;
+  --cat-4: #686097;
+  --cat-5: #6d7279;
+  --cat-6: #1d4e60;
+}
+.dark,
+[data-echo-theme="graphite"] {
+  --cat-1: #82ccd5;
+  --cat-2: #a4beef;
+  --cat-3: #e5aac3;
+  --cat-4: #beb6eb;
+  --cat-5: #a6abb2;
+  --cat-6: #6394a8;
+}
+
 /* 浏览器首页「跟随配色」默认背景。
    由 --primary / --background 等语义变量驱动，随浅/深色实时同步。 */
 .browser-backdrop-palette {
   background-image:
     radial-gradient(
       circle at 22% 14%,
-      color-mix(in oklch, var(--primary) 22%, transparent),
+      color-mix(in oklab, var(--primary) 22%, transparent),
       transparent 30%
     ),
     radial-gradient(
       circle at 78% 18%,
-      color-mix(in oklch, var(--primary) 12%, transparent),
+      color-mix(in oklab, var(--primary) 12%, transparent),
       transparent 28%
     ),
     radial-gradient(
       circle at 70% 88%,
-      color-mix(in oklch, var(--primary) 16%, transparent),
+      color-mix(in oklab, var(--primary) 16%, transparent),
       transparent 35%
     ),
     linear-gradient(
       145deg,
       var(--background) 0%,
-      color-mix(in oklch, var(--background) 55%, var(--muted)) 50%,
+      color-mix(in oklab, var(--background) 55%, var(--muted)) 50%,
       var(--background) 100%
     );
 }
@@ -678,8 +732,6 @@
     var(--background) 100%
   );
 }
-
-@import "./liquid-glass.css";
 
 @layer base {
   * {
@@ -892,7 +944,7 @@
     height: 0.45rem;
     margin-left: 0.2rem;
     border-radius: 9999px;
-    background: color-mix(in oklch, var(--muted-foreground) 62%, transparent);
+    background: color-mix(in oklab, var(--muted-foreground) 62%, transparent);
     vertical-align: 0.06em;
     animation: kimi-stream-tail-pulse 1.05s ease-in-out infinite;
   }
@@ -918,7 +970,7 @@
   .codex-skeleton {
     position: relative;
     overflow: visible;
-    background: color-mix(in oklch, var(--muted) 65%, transparent);
+    background: color-mix(in oklab, var(--muted) 65%, transparent);
   }
   .codex-skeleton::before {
     content: "";
@@ -927,9 +979,9 @@
     background-image: linear-gradient(
       112deg,
       transparent 22%,
-      color-mix(in oklch, var(--foreground) 5%, transparent) 38%,
-      color-mix(in oklch, var(--foreground) 14%, transparent) 49%,
-      color-mix(in oklch, var(--foreground) 5%, transparent) 56%,
+      color-mix(in oklab, var(--foreground) 5%, transparent) 38%,
+      color-mix(in oklab, var(--foreground) 14%, transparent) 49%,
+      color-mix(in oklab, var(--foreground) 5%, transparent) 56%,
       transparent 74%
     );
     background-position: 140% 0;
@@ -950,15 +1002,15 @@
   /* Frosted command palette surface. Radix Dialog sets the
      positioning; we just tune the glass, border radius, and item feel. */
   .codex-command-surface {
-    background-color: color-mix(in oklch, var(--popover) 90%, transparent);
-    border: 1px solid color-mix(in oklch, var(--border) 75%, transparent);
+    background-color: color-mix(in oklab, var(--popover) 90%, transparent);
+    border: 1px solid color-mix(in oklab, var(--border) 75%, transparent);
     border-radius: var(--radius-3xl);
     box-shadow:
       0 16px 32px -8px rgba(0, 0, 0, 0.28),
       0 2px 6px -2px rgba(0, 0, 0, 0.12);
   }
   .dark .codex-command-surface {
-    background-color: color-mix(in oklch, var(--popover) 80%, transparent);
+    background-color: color-mix(in oklab, var(--popover) 80%, transparent);
     box-shadow:
       0 16px 40px -8px rgba(0, 0, 0, 0.55),
       0 2px 6px -2px rgba(0, 0, 0, 0.3);
@@ -1003,7 +1055,7 @@
     background: linear-gradient(
       90deg,
       var(--muted) 25%,
-      color-mix(in oklch, var(--muted-foreground) 10%, transparent) 50%,
+      color-mix(in oklab, var(--muted-foreground) 10%, transparent) 50%,
       var(--muted) 75%
     );
     background-size: 200% 100%;
@@ -1023,16 +1075,16 @@
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background: color-mix(in oklch, var(--muted-foreground) 20%, transparent);
+    background: color-mix(in oklab, var(--muted-foreground) 20%, transparent);
     border-radius: 8px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: color-mix(in oklch, var(--muted-foreground) 40%, transparent);
+    background: color-mix(in oklab, var(--muted-foreground) 40%, transparent);
   }
 
   /* Selection is a core (ring) state; legacy palettes keep ring = primary. */
   ::selection {
-    background: color-mix(in oklch, var(--ring) 28%, transparent);
+    background: color-mix(in oklab, var(--ring) 28%, transparent);
     color: var(--foreground);
   }
 
@@ -1086,14 +1138,6 @@
     @media (width >= 80rem) {
       max-width: 80rem;
     }
-  }
-
-  .golden-text {
-    background: linear-gradient(135deg, #d19e1d 0%, #e9c665 50%, #e3a812 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
-    text-fill-color: transparent;
   }
 
   .css-starfield {
@@ -1167,7 +1211,7 @@
     background:
       linear-gradient(
         180deg,
-        color-mix(in oklch, var(--background) 94%, white 6%),
+        color-mix(in oklab, var(--background) 94%, white 6%),
         var(--background) 28rem
       ),
       var(--background);
@@ -1177,94 +1221,94 @@
     background:
       linear-gradient(
         180deg,
-        color-mix(in oklch, var(--background) 90%, white 3%),
+        color-mix(in oklab, var(--background) 90%, white 3%),
         var(--background) 28rem
       ),
       var(--background);
   }
 
   .workspace-panel {
-    border: 1px solid color-mix(in oklch, var(--border) 88%, transparent);
+    border: 1px solid color-mix(in oklab, var(--border) 88%, transparent);
     border-radius: var(--appearance-radius-panel);
-    background: color-mix(in oklch, var(--card) 92%, var(--background) 8%);
+    background: color-mix(in oklab, var(--card) 92%, var(--background) 8%);
     transition:
       background 0.2s ease,
       border-color 0.2s ease;
   }
 
   .workspace-panel:hover {
-    border-color: color-mix(in oklch, var(--border) 76%, var(--primary) 24%);
-    background: color-mix(in oklch, var(--card) 96%, var(--background) 4%);
+    border-color: color-mix(in oklab, var(--border) 76%, var(--primary) 24%);
+    background: color-mix(in oklab, var(--card) 96%, var(--background) 4%);
   }
 
   .workspace-panel-subtle {
-    border: 1px solid color-mix(in oklch, var(--border) 84%, transparent);
+    border: 1px solid color-mix(in oklab, var(--border) 84%, transparent);
     border-radius: var(--appearance-radius-2xl);
-    background: color-mix(in oklch, var(--card) 84%, var(--background) 16%);
+    background: color-mix(in oklab, var(--card) 84%, var(--background) 16%);
     transition:
       background 0.2s ease,
       border-color 0.2s ease;
   }
 
   .workspace-panel-subtle:hover {
-    border-color: color-mix(in oklch, var(--border) 72%, var(--primary) 28%);
-    background: color-mix(in oklch, var(--card) 92%, var(--background) 8%);
+    border-color: color-mix(in oklab, var(--border) 72%, var(--primary) 28%);
+    background: color-mix(in oklab, var(--card) 92%, var(--background) 8%);
   }
 
   .dark .workspace-panel {
-    border-color: color-mix(in oklch, var(--border) 86%, transparent);
-    background: color-mix(in oklch, var(--card) 90%, var(--background) 10%);
+    border-color: color-mix(in oklab, var(--border) 86%, transparent);
+    background: color-mix(in oklab, var(--card) 90%, var(--background) 10%);
     transition:
       background 0.2s ease,
       border-color 0.2s ease;
   }
 
   .dark .workspace-panel:hover {
-    border-color: color-mix(in oklch, var(--border) 70%, var(--primary) 30%);
-    background: color-mix(in oklch, var(--card) 94%, var(--background) 6%);
+    border-color: color-mix(in oklab, var(--border) 70%, var(--primary) 30%);
+    background: color-mix(in oklab, var(--card) 94%, var(--background) 6%);
   }
 
   .dark .workspace-panel-subtle {
-    border-color: color-mix(in oklch, var(--border) 78%, transparent);
-    background: color-mix(in oklch, var(--card) 80%, var(--background) 20%);
+    border-color: color-mix(in oklab, var(--border) 78%, transparent);
+    background: color-mix(in oklab, var(--card) 80%, var(--background) 20%);
     transition:
       background 0.2s ease,
       border-color 0.2s ease;
   }
 
   .dark .workspace-panel-subtle:hover {
-    border-color: color-mix(in oklch, var(--border) 64%, var(--primary) 36%);
-    background: color-mix(in oklch, var(--card) 88%, var(--background) 12%);
+    border-color: color-mix(in oklab, var(--border) 64%, var(--primary) 36%);
+    background: color-mix(in oklab, var(--card) 88%, var(--background) 12%);
   }
 
   :root [data-slot="input"],
   :root [data-slot="textarea"],
   :root [data-slot="select-trigger"] {
-    background: color-mix(in oklch, var(--card) 82%, var(--background) 18%);
-    border-color: color-mix(in oklch, var(--input) 88%, transparent);
+    background: color-mix(in oklab, var(--card) 82%, var(--background) 18%);
+    border-color: color-mix(in oklab, var(--input) 88%, transparent);
   }
 
   .dark [data-slot="input"],
   .dark [data-slot="textarea"],
   .dark [data-slot="select-trigger"] {
-    background: color-mix(in oklch, var(--input) 68%, transparent);
-    border-color: color-mix(in oklch, var(--border) 92%, transparent);
+    background: color-mix(in oklab, var(--input) 68%, transparent);
+    border-color: color-mix(in oklab, var(--border) 92%, transparent);
   }
 
   :root [data-slot="input"]:focus,
   :root [data-slot="textarea"]:focus,
   :root [data-slot="select-trigger"]:focus {
     background: var(--card);
-    border-color: color-mix(in oklch, var(--ring) 48%, var(--border) 52%);
+    border-color: color-mix(in oklab, var(--ring) 48%, var(--border) 52%);
   }
 
   :root [data-slot="button"][data-variant="default"] {
-    box-shadow: 0 1px 2px color-mix(in oklch, var(--primary) 14%, transparent);
+    box-shadow: 0 1px 2px color-mix(in oklab, var(--primary) 14%, transparent);
   }
 
   :root [data-slot="button"][data-variant="outline"],
   :root [data-slot="button"][data-variant="secondary"] {
-    border-color: color-mix(in oklch, var(--border) 88%, transparent);
+    border-color: color-mix(in oklab, var(--border) 88%, transparent);
   }
 
   :root :is(.workspace-panel, .workspace-panel-subtle) {
@@ -1369,7 +1413,7 @@
      so the chip loses its edge. Lift it onto the lighter card surface.
      Scoped to .is-user so the assistant stream is untouched. */
   .is-user :where(code):not(pre code) {
-    background: color-mix(in oklch, var(--card) 70%, transparent);
+    background: color-mix(in oklab, var(--card) 70%, transparent);
     border: 1px solid var(--border);
   }
 
@@ -1501,17 +1545,16 @@
   }
 
   .chat-markdown [data-streamdown="table-row"] {
-    border-color: color-mix(in oklch, var(--border) 55%, transparent);
+    border-color: color-mix(in oklab, var(--border) 55%, transparent);
   }
 
   .chat-markdown [data-streamdown="table-header-cell"] {
     min-width: 8.5rem;
     padding: 0.45rem 0.75rem;
     border-bottom: 1px solid
-      color-mix(in oklch, var(--foreground) 20%, transparent);
-    color: color-mix(in oklch, var(--primary) 72%, var(--foreground));
+      color-mix(in oklab, var(--foreground) 20%, transparent);
+    color: color-mix(in oklab, var(--primary) 72%, var(--foreground));
     font-size: 0.82em;
-    letter-spacing: 0.01em;
   }
 
   .chat-markdown [data-streamdown="table-cell"] {
@@ -1527,7 +1570,7 @@
     [data-streamdown="table-wrapper"]
     > div:first-child:has(button) {
     min-height: 1.25rem;
-    opacity: 0.45;
+    opacity: 1;
     transition: opacity 120ms ease;
   }
 
@@ -1562,18 +1605,18 @@
      adapt automatically. Shiki-highlighted code blocks are untouched
      (inline `code` only; `:not(pre code)` guard). */
   .chat-markdown :where(h1, h2, h3, h4) {
-    color: color-mix(in oklch, var(--foreground) 82%, var(--primary));
+    color: color-mix(in oklab, var(--foreground) 82%, var(--primary));
   }
 
   .chat-markdown :where(h1) {
     padding-bottom: 0.4rem;
     border-bottom: 1px solid
-      color-mix(in oklch, var(--primary) 26%, transparent);
+      color-mix(in oklab, var(--primary) 26%, transparent);
   }
 
   .chat-markdown :where(code):not(pre code) {
-    background: color-mix(in oklch, var(--primary) 12%, transparent);
-    color: color-mix(in oklch, var(--foreground) 78%, var(--primary));
+    background: color-mix(in oklab, var(--primary) 12%, transparent);
+    color: color-mix(in oklab, var(--foreground) 78%, var(--primary));
     border-radius: 0.3rem;
     padding: 0.14em 0.36em;
     font-size: 0.875em;
@@ -1584,7 +1627,7 @@
 
   .chat-markdown :where(blockquote) {
     border-left: 3px solid var(--primary);
-    background: color-mix(in oklch, var(--primary) 7%, transparent);
+    background: color-mix(in oklab, var(--primary) 7%, transparent);
     padding: 0.4rem 0.9rem;
     border-radius: 0 0.5rem 0.5rem 0;
   }
@@ -1595,11 +1638,11 @@
   }
 
   .chat-markdown :where(hr) {
-    border-color: color-mix(in oklch, var(--primary) 32%, transparent);
+    border-color: color-mix(in oklab, var(--primary) 32%, transparent);
   }
 
   .chat-markdown :where(strong) {
-    color: color-mix(in oklch, var(--foreground) 90%, var(--primary));
+    color: color-mix(in oklab, var(--foreground) 90%, var(--primary));
   }
 
   /* Heading sizes in em so they scale with the prose size steps
@@ -1640,9 +1683,9 @@
     cursor: pointer;
     appearance: none;
     -webkit-appearance: none;
-    border: 1px solid color-mix(in oklch, var(--border) 65%, transparent);
+    border: 1px solid color-mix(in oklab, var(--border) 65%, transparent);
     border-radius: 999px;
-    background: color-mix(in oklch, var(--muted) 72%, transparent);
+    background: color-mix(in oklab, var(--muted) 72%, transparent);
     outline: none;
   }
 
@@ -1658,17 +1701,17 @@
     margin-top: -6px;
     appearance: none;
     -webkit-appearance: none;
-    border: 1px solid color-mix(in oklch, white 70%, var(--primary) 30%);
+    border: 1px solid color-mix(in oklab, white 70%, var(--primary) 30%);
     border-radius: 999px;
     background: radial-gradient(
       circle at 35% 28%,
-      color-mix(in oklch, white 96%, transparent),
-      color-mix(in oklch, white 64%, var(--primary) 24%) 58%,
-      color-mix(in oklch, var(--primary) 60%, white 24%)
+      color-mix(in oklab, white 96%, transparent),
+      color-mix(in oklab, white 64%, var(--primary) 24%) 58%,
+      color-mix(in oklab, var(--primary) 60%, white 24%)
     );
     box-shadow:
-      inset 0 1px 0 color-mix(in oklch, white 82%, transparent),
-      0 7px 18px color-mix(in oklch, var(--primary) 22%, transparent);
+      inset 0 1px 0 color-mix(in oklab, white 82%, transparent),
+      0 7px 18px color-mix(in oklab, var(--primary) 22%, transparent);
   }
 
   .octo-appearance-step-slider::-moz-range-track {
@@ -1680,22 +1723,22 @@
   .octo-appearance-step-slider::-moz-range-thumb {
     width: 24px;
     height: 24px;
-    border: 1px solid color-mix(in oklch, white 70%, var(--primary) 30%);
+    border: 1px solid color-mix(in oklab, white 70%, var(--primary) 30%);
     border-radius: 999px;
     background: radial-gradient(
       circle at 35% 28%,
-      color-mix(in oklch, white 96%, transparent),
-      color-mix(in oklch, white 64%, var(--primary) 24%) 58%,
-      color-mix(in oklch, var(--primary) 60%, white 24%)
+      color-mix(in oklab, white 96%, transparent),
+      color-mix(in oklab, white 64%, var(--primary) 24%) 58%,
+      color-mix(in oklab, var(--primary) 60%, white 24%)
     );
     box-shadow:
-      inset 0 1px 0 color-mix(in oklch, white 82%, transparent),
-      0 7px 18px color-mix(in oklch, var(--primary) 22%, transparent);
+      inset 0 1px 0 color-mix(in oklab, white 82%, transparent),
+      0 7px 18px color-mix(in oklab, var(--primary) 22%, transparent);
   }
 
   .octo-appearance-step-slider:focus-visible {
     box-shadow:
-      0 0 0 4px color-mix(in oklch, var(--ring) 18%, transparent),
+      0 0 0 4px color-mix(in oklab, var(--ring) 18%, transparent),
       0 10px 26px rgb(15 23 42 / 0.08);
   }
 }
@@ -1731,7 +1774,7 @@
     border-radius: inherit;
     background: radial-gradient(
       circle at top right,
-      color-mix(in oklch, var(--primary) 5%, transparent),
+      color-mix(in oklab, var(--primary) 5%, transparent),
       transparent 60%
     );
     pointer-events: none;
@@ -1792,8 +1835,12 @@
     justify-content: center;
     padding: 0;
   }
-  [data-composer-placement="floating"] [data-testid="permission-mode-trigger"] > span,
-  [data-composer-placement="floating"] [data-testid="permission-mode-trigger"] > svg:last-child {
+  [data-composer-placement="floating"]
+    [data-testid="permission-mode-trigger"]
+    > span,
+  [data-composer-placement="floating"]
+    [data-testid="permission-mode-trigger"]
+    > svg:last-child {
     display: none;
   }
   [data-composer-placement="floating"] [data-testid="chat-tools-trigger"] {
@@ -1855,12 +1902,12 @@
   }
 
   .timeline-item-linkage-highlight {
-    background-color: color-mix(in oklch, var(--primary) 12%, transparent);
+    background-color: color-mix(in oklab, var(--primary) 12%, transparent);
     border-radius: var(--radius-md, 6px);
-    outline: 1.5px solid color-mix(in oklch, var(--primary) 55%, transparent);
+    outline: 1.5px solid color-mix(in oklab, var(--primary) 55%, transparent);
     outline-offset: 1px;
     box-shadow: inset 2px 0 0
-      color-mix(in oklch, var(--primary) 60%, transparent);
+      color-mix(in oklab, var(--primary) 60%, transparent);
     transform: scale(1.02);
   }
 
@@ -1877,7 +1924,74 @@
    own container query. Wrapper-level collapse rules live beside the JSX as
    named-container variants. */
 @layer utilities {
-  @container realtime-header (width <= 720px) {
+  /* Chat typography must win over Streamdown's per-element utilities.
+     Keep the selected prose font size; use a restrained heading scale and
+     one spacing rhythm instead of stacking space-y and paragraph margins. */
+  .chat-markdown {
+    line-height: 1.65;
+  }
+  .chat-markdown > * {
+    margin-block: 0.75em 0;
+  }
+  .chat-markdown > :first-child {
+    margin-top: 0;
+  }
+  .chat-markdown > :last-child {
+    margin-bottom: 0;
+  }
+  .chat-markdown :where(p, ul, ol, blockquote) {
+    line-height: inherit;
+  }
+  .chat-markdown :where(li) > p {
+    margin-block: 0.35em;
+  }
+  .chat-markdown h1,
+  .chat-markdown h2,
+  .chat-markdown h3,
+  .chat-markdown h4,
+  .chat-markdown h5,
+  .chat-markdown h6 {
+    margin-block: 1.2em 0.4em;
+    padding: 0;
+    border: 0;
+    color: var(--foreground);
+    font-weight: 600;
+    line-height: 1.4;
+  }
+  .chat-markdown h1 {
+    font-size: 1.35em;
+  }
+  .chat-markdown h2 {
+    font-size: 1.2em;
+  }
+  .chat-markdown h3 {
+    font-size: 1.1em;
+  }
+  .chat-markdown h4,
+  .chat-markdown h5,
+  .chat-markdown h6 {
+    font-size: 1em;
+  }
+
+  /* Icon-only header buttons are 32px tall on desktop (sm:h-8) so the row
+     stays dense. A 32px target is below the 44px touch guideline, so the
+     clickable area is extended vertically only: the header is 44px tall, and
+     a vertical extension cannot overlap the 2px gap between neighbours.
+     The visual box (border, background, icon) is untouched. */
+  .header-icon-hit-area {
+    position: relative;
+  }
+
+  .header-icon-hit-area::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    top: 50%;
+    height: 44px;
+    transform: translateY(-50%);
+  }
+
+  @container realtime-header (width <= 600px) {
     .realtime-group-header__members [data-slot="task-collaborator-label"] {
       display: none;
     }
@@ -1909,41 +2023,44 @@
   }
 }
 
-  /* Shared starting position in the content area below either 44px header. */
-  .workspace-start-position,
-  [data-workspace-start="true"] {
-    position: absolute;
-    inset-inline: 0;
-    top: clamp(48px, 40%, 360px);
-    bottom: auto;
-    padding-top: 0;
-    background: none;
-  }
-  .workspace-start-composer {
-    width: 100%;
-    max-width: 720px;
-    translate: none;
-    transform: none;
-  }
-  .workspace-start-heading {
-    height: 80px;
-    max-width: 720px;
-    padding: 0;
-    justify-content: flex-start;
-  }
-  /* Holds the location/address chip: sized by its label (a folder, or an
+/* Shared starting position in the content area below either 44px header. */
+.workspace-start-position,
+[data-workspace-start="true"] {
+  position: absolute;
+  inset-inline: 0;
+  top: clamp(48px, 40%, 360px);
+  bottom: auto;
+  padding-top: 0;
+  background: none;
+}
+.workspace-start-composer {
+  width: 100%;
+  /* Same measure as the started-thread composer (--conversation-column):
+       the first message flips the thread state without a width jump. */
+  max-width: var(--conversation-column);
+  translate: none;
+  transform: none;
+}
+.workspace-start-heading {
+  /* Grows with the starter chips instead of spilling under the composer. */
+  min-height: 80px;
+  max-width: var(--conversation-column);
+  padding: 0;
+  justify-content: flex-start;
+}
+/* Holds the location/address chip: sized by its label (a folder, or an
      SSH / WSL / node name), truncating long ones. */
-  .composer-workspace-control {
-    display: flex;
-    width: auto;
-    max-width: 160px;
-    min-width: 0;
-    flex-shrink: 1;
-  }
-  .composer-workspace-control > * {
-    width: 100%;
-    min-width: 0;
-  }
+.composer-workspace-control {
+  display: flex;
+  width: auto;
+  max-width: 160px;
+  min-width: 0;
+  flex-shrink: 1;
+}
+.composer-workspace-control > * {
+  width: 100%;
+  min-width: 0;
+}
 
 /* Touch screens: composer controls are rem-sized and shrink with the density
    scale (32px became 30px), well under the 44px touch target. */
@@ -1960,9 +2077,10 @@
    light and dark, room for it on the right, a visible keyboard focus
    ring). Unlayered on purpose so it wins over per-call `px-*` /
    `outline-none`; sizing, border and background stay with each call site. */
-:where(select:not([multiple]):not([size])) {
+select:not([multiple]):not([size]) {
   appearance: none;
   -webkit-appearance: none;
+  -moz-appearance: none;
   padding-inline-end: 1.75rem;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238b8b94' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-position: right 0.5rem center;
@@ -1970,7 +2088,10 @@
   background-repeat: no-repeat;
   cursor: pointer;
 }
-:where(select:not([multiple]):not([size])):disabled {
+select:not([multiple]):not([size])::picker-icon {
+  display: none;
+}
+select:not([multiple]):not([size]):disabled {
   cursor: not-allowed;
   opacity: 0.6;
 }
@@ -1979,19 +2100,64 @@
   outline-offset: 1px;
 }
 
-/* ECHO type rule (BRAND.md): Chinese is never letter-spaced. Eyebrow and
-   caps labels take their text from the locale, so in a Chinese UI the
-   positive tracking tiers fall back to normal spacing. Unlayered so it wins
-   over the utility layer. A Latin-only telemetry label that should keep its
-   spacing marks itself `lang="en"`. */
-:lang(zh):is(
-    .tracking-eyebrow,
-    .tracking-caps,
-    .tracking-wide,
-    .tracking-wider,
-    .tracking-widest,
-    [class*="tracking-[0."]
-  ) {
+/* Disclosure marker: one lucide chevron-right for every <details> (app
+   panels and Streamdown markdown alike) instead of the browser's filled
+   triangle; it turns down when open. Summaries that draw their own icon
+   carry `list-none` and are left alone. Sized in em so it tracks the
+   summary's text; inline in list-item summaries, a fixed item in flex ones.
+   In @layer base so a utility on a summary still wins. */
+@layer base {
+  summary {
+    list-style: none;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  summary:not(.list-none)::before {
+    content: "";
+    display: inline-block;
+    flex: none;
+    width: 1em;
+    height: 1em;
+    margin-inline-end: 0.375em;
+    vertical-align: -0.125em;
+    background-color: currentColor;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E")
+      center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E")
+      center / contain no-repeat;
+    transition: transform var(--echo-duration-fast, 120ms)
+      var(--echo-ease, cubic-bezier(0.2, 0.8, 0.2, 1));
+  }
+  details[open] > summary:not(.list-none)::before {
+    transform: rotate(90deg);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    summary:not(.list-none)::before {
+      transition: none;
+    }
+  }
+}
+
+/* ECHO type rule (BRAND.md): CJK text is never letter-spaced. Eyebrows,
+   caps labels and headings take their text from the locale, so in a
+   Chinese, Japanese or Korean UI every tracking tier, wide or tight, falls
+   back to normal spacing; command-palette group headings get theirs from a
+   parent variant. Unlayered so it wins over the utility layer. Matched per
+   element, so a Latin-only eyebrow or telemetry label keeps its spacing by
+   marking itself `lang="en"` (font-mono is no proxy: several mono
+   eyebrows carry locale text). */
+:is(:lang(zh), :lang(ja), :lang(ko)):is(
+  .tracking-eyebrow,
+  .tracking-caps,
+  .tracking-tighter,
+  .tracking-tight,
+  .tracking-wide,
+  .tracking-wider,
+  .tracking-widest,
+  [class*="tracking-["],
+  [cmdk-group-heading]
+) {
   letter-spacing: normal;
 }
 

@@ -6,6 +6,7 @@ Extracted from ``react_context.py``. Pure builders — no behaviour change.
 from __future__ import annotations
 
 import logging
+import os
 from typing import Any
 
 _logger = logging.getLogger(__name__)
@@ -13,6 +14,7 @@ _logger = logging.getLogger(__name__)
 
 _PROJECT_RULES_FILES = [
     ".echo/rules.md",
+    "AGENTS.md",
     ".cursorrules",
     "CLAUDE.md",
 ]
@@ -26,8 +28,14 @@ def _load_project_rules(workspace_path: str) -> str:
     for name in _PROJECT_RULES_FILES:
         p = root / name
         try:
-            if p.is_file() and p.stat().st_size <= _PROJECT_RULES_MAX_BYTES:
-                return p.read_text(encoding="utf-8", errors="replace").strip()
+            if not p.is_file():
+                continue
+            text = p.read_text(encoding="utf-8", errors="replace").strip()
+            if not text:
+                continue
+            if len(text) > _PROJECT_RULES_MAX_BYTES:
+                return text[:_PROJECT_RULES_MAX_BYTES].rstrip() + "\n...[truncated]"
+            return text
         except OSError:
             continue
     return ""
@@ -57,15 +65,19 @@ def _git_status_summary(root: Any) -> str:
         return ""
 
     def _git(*args: str, timeout: float = 1.5) -> str:
+        run_kwargs: dict[str, Any] = {
+            "cwd": str(root),
+            "stdin": subprocess.DEVNULL,
+            "capture_output": True,
+            "text": True,
+            "timeout": timeout,
+            "check": False,
+            "env": {**os.environ, "GIT_OPTIONAL_LOCKS": "0"},
+        }
+        if os.name == "nt":
+            run_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         try:
-            r = subprocess.run(
-                ["git", *args],
-                cwd=str(root),
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-                check=False,
-            )
+            r = subprocess.run(["git", "-c", "core.fsmonitor=false", *args], **run_kwargs)
         except (OSError, subprocess.SubprocessError):
             return ""
         if r.returncode != 0:

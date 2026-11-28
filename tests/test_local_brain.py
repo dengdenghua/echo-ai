@@ -120,3 +120,37 @@ def test_storage_start_returns_same_origin_proxy_without_storage_token(monkeypat
         "base_url": "/api/storage",
         "auth_token": None,
     }
+
+
+def test_status_probes_managed_storage_service_before_fallback(monkeypatch) -> None:
+    from runtime.execution.suckers import storage_skills
+    from runtime.platform.plugins import knowledge_storage
+    from runtime.sensing.gateway.local_brain_router import create_local_brain_router
+
+    called: list[tuple[str, str]] = []
+
+    class FakeService:
+        running = True
+
+        def request(self, method: str, path: str):
+            called.append((method, path))
+            return {"status": "ok", "capabilities": {"images": True}}
+
+    monkeypatch.setattr(knowledge_storage, "managed_service", lambda _req: FakeService())
+    monkeypatch.setattr(
+        storage_skills,
+        "storage_manifest",
+        lambda: (_ for _ in ()).throw(
+            AssertionError("should not fall back when managed service is running")
+        ),
+    )
+    monkeypatch.setattr(lb, "probe_ollama", lambda: None)
+
+    app = FastAPI()
+    app.include_router(create_local_brain_router())
+    client = TestClient(app)
+    resp = client.get("/api/local-brain/status")
+    assert resp.status_code == 200
+    assert called == [("GET", "/v1/manifest")]
+    storage_item = next(item for item in resp.json()["items"] if item["id"] == "storage")
+    assert storage_item["ok"] is True

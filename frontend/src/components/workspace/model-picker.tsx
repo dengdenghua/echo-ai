@@ -1,5 +1,4 @@
-import { getBackendBaseURL } from "@/core/config";
-import { authHeaders } from "@/core/auth/api";
+import { apiGet } from "@/core/api/request";
 import { openCustomModelSetup } from "@/core/models/setup";
 import { supportedReasoningEfforts } from "@/core/models/execution-capabilities";
 import {
@@ -16,175 +15,34 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useI18n } from "@/core/i18n/hooks";
+import { coderEngineCopy } from "@/core/i18n/locales/coder-engine";
+import { modelSelectorUxCopy } from "@/core/i18n/locales/model-selector-ux";
 import type { Translations } from "@/core/i18n/locales/types";
-import { DEFAULT_CONTEXT_WINDOW_TOKENS } from "@/core/models/context-window";
 import type { ReasoningEffort } from "@/core/threads";
 import { cn } from "@/lib/utils";
+import { moveTabFocusWithin } from "@/lib/menu-tab-focus";
 
-/** Minimal slice of the backend model shape used by the picker. */
-export interface PickerModel {
-  id?: string | null;
-  name: string;
-  display_name?: string | null;
-  source_display_name?: string | null;
-  description?: string | null;
-  entry_id?: string | null;
-  selection_id?: string | null;
-  model?: string | null;
-  supports_thinking?: boolean;
-  supports_vision?: boolean;
-  supports_tool_use?: boolean;
-  is_free?: boolean;
-  supports_reasoning_effort?: boolean;
-  /** UI effort tiers this model genuinely accepts. undefined/null = full
-   *  default set; [] = no meaningful effort control (picker hides it). */
-  reasoning_efforts?: ReasoningEffort[] | null;
-  context_window?: number | null;
-  context_profile?: string | null;
-  [key: string]: unknown;
-}
+import {
+  contextSelectionValue,
+  contextWindowTokens,
+  deduplicatePickerModels,
+  filterPickerModelsByTerms,
+  formatContextWindow,
+  isFreePickerModel,
+  modelFamilyKey,
+  modelMatchesValue,
+  partitionModelReleases,
+  resolveEffectiveEffort,
+  selectionValue,
+  uniquePickerModels,
+  type PickerModel,
+} from "./model-picker-selection";
 
-function selectionValue(model: PickerModel): string {
-  return model.selection_id || model.entry_id || model.name;
-}
+// Kept as a re-export: ChatComposer / coder-engine-control import these from
+// this module, and moving the implementation must not move the import site.
+export type { PickerModel } from "./model-picker-selection";
+export { isFreePickerModel, partitionModelReleases } from "./model-picker-selection";
 
-export function isFreePickerModel(model: PickerModel | undefined): boolean {
-  // A provider name is not a price guarantee. Unknown or explicitly paid
-  // models must not inherit the free styling from their Zen connection.
-  return model?.is_free === true;
-}
-
-/** Compare series releases and keep the two newest numbered generations per family. */
-export function partitionModelReleases(
-  models: PickerModel[],
-  value?: string | null,
-) {
-  const releases = models.map((model) => {
-    const name = (model.model || model.name).toLowerCase();
-    const match = name.match(
-      /^(claude-(?:opus|sonnet|haiku|fable)-|gpt-|gemini-|grok-|glm-|kimi-k|minimax-m|muse-spark-|qwen|deepseek-v|mimo-v|nemotron-|ling-)([0-9]+(?:[.-][0-9]+)*)(.*)$/,
-    );
-    return {
-      model,
-      generationKey: match
-        ? [
-            model.entry_id || "",
-            match[1]!.startsWith("claude-") ? "claude" : match[1],
-            Boolean(model.is_free),
-          ].join(":")
-        : null,
-      key: match
-        ? [
-            model.entry_id || "",
-            match[1],
-            match[3],
-            Boolean(model.is_free),
-          ].join(":")
-        : null,
-      version: match ? match[2]!.split(/[.-]/).map(Number) : [],
-    };
-  });
-  const compare = (a: number[], b: number[]) => {
-    for (let i = 0; i < Math.max(a.length, b.length); i++) {
-      const delta = (a[i] || 0) - (b[i] || 0);
-      if (delta) return delta;
-    }
-    return 0;
-  };
-  const latest = new Map<string, number[]>();
-  const generations = new Map<string, number[][]>();
-  for (const item of releases) {
-    if (!item.generationKey) continue;
-    const versions = generations.get(item.generationKey) || [];
-    if (!versions.some((version) => compare(version, item.version) === 0)) {
-      versions.push(item.version);
-      versions.sort((a, b) => compare(b, a));
-    }
-    generations.set(item.generationKey, versions);
-  }
-  for (const item of releases)
-    if (
-      item.key &&
-      (!latest.has(item.key) ||
-        compare(item.version, latest.get(item.key)!) > 0)
-    )
-      latest.set(item.key, item.version);
-  const current: PickerModel[] = [],
-    older: PickerModel[] = [];
-  for (const item of releases) {
-    const hidden =
-      ((item.key && compare(item.version, latest.get(item.key)!) < 0) ||
-        (item.generationKey &&
-          generations
-            .get(item.generationKey)!
-            .findIndex((version) => compare(version, item.version) === 0) >=
-            2)) &&
-      !modelMatchesValue(item.model, value);
-    (hidden ? older : current).push(item.model);
-  }
-  return { current, older };
-}
-
-function deduplicatePickerModels(models: PickerModel[]): PickerModel[] {
-  const seen = new Set<string>();
-  return models.filter((model) => {
-    if (model.context_profile === "1m") return false;
-    const key = selectionValue(model);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-}
-
-function longContextSelectionValue(model: PickerModel): string {
-  // Older catalogs have no selection_id; their routable 1M alias is the
-  // ``variant::1m`` name, not the entry id (which means the default profile).
-  return model.selection_id || model.name;
-}
-
-function modelFamilyKey(model: PickerModel): string {
-  if (model.entry_id && model.model) {
-    return `${model.entry_id}\u0000${model.model}`;
-  }
-  return model.name.replace(/::1m$/, "");
-}
-
-function modelMatchesValue(
-  model: PickerModel,
-  value: string | null | undefined,
-): boolean {
-  if (!value) return false;
-  return [
-    model.selection_id,
-    model.entry_id,
-    model.name,
-    model.model,
-    model.id,
-  ].includes(value);
-}
-
-function contextSelectionValue(model: PickerModel): string {
-  return model.context_profile === "1m"
-    ? longContextSelectionValue(model)
-    : selectionValue(model);
-}
-
-function contextWindowTokens(model: PickerModel): number {
-  const explicit = Number(model.context_window);
-  if (Number.isFinite(explicit) && explicit > 0) return Math.floor(explicit);
-  return model.context_profile === "1m"
-    ? 1_000_000
-    : DEFAULT_CONTEXT_WINDOW_TOKENS;
-}
-
-function formatContextWindow(tokens: number): string {
-  if (tokens >= 1_000_000) {
-    const millions = tokens / 1_000_000;
-    return `${Number.isInteger(millions) ? millions : millions.toFixed(1)}M`;
-  }
-  if (tokens >= 1_000) return `${Math.round(tokens / 1_000)}K`;
-  return tokens.toLocaleString();
-}
 
 export function ModelContextSetting({
   models,
@@ -221,7 +79,14 @@ export function ModelContextSetting({
 
   // This is a quick *choice*, not a model-spec readout. Keep the existing
   // picker unchanged for models that only expose one context window.
-  if (!selected || options.length < 2) return null;
+  if (!selected || selected.unavailable) return null;
+  if (options.length < 2) {
+    const tokens = Number(selected.context_window);
+    return <section data-testid="model-context-setting" className={cn("flex items-center justify-between gap-2 text-ui", className)}>
+      <span className="text-muted-foreground">{t.modelPicker.contextLength}</span>
+      <span>{Number.isFinite(tokens) && tokens > 0 ? `${formatContextWindow(tokens)}${selected.context_source === "official_api" ? "（官方 API 上限）" : selected.context_source === "engine_input" ? "（输入上限）" : ""}` : "由引擎管理（未上报上限）"}</span>
+    </section>;
+  }
 
   const current =
     options.find((model) => modelMatchesValue(model, value)) ??
@@ -281,7 +146,7 @@ export function ModelContextSetting({
               )}
             >
               <span className="truncate">{profileLabel}</span>
-              <span className="shrink-0 tabular-nums text-[11px] opacity-70">
+              <span className="shrink-0 tabular-nums text-xs text-muted-foreground">
                 {formatted}
               </span>
             </button>
@@ -292,7 +157,7 @@ export function ModelContextSetting({
   );
 }
 
-interface OfficialMeta {
+interface BuiltInMeta {
   key: string;
   displayName: string;
   id: string;
@@ -302,9 +167,9 @@ interface OfficialMeta {
 
 /**
  * Echo Mix — the built-in mixture-of-agents virtual model. Surfaces in the
- * Official tab when the backend advertises ``echo-mix`` via /api/llm-models.
+ * model list when the backend advertises ``echo-mix`` via /api/llm-models.
  */
-const MIX_META: OfficialMeta = {
+const MIX_META: BuiltInMeta = {
   key: "echo-mix",
   id: "echo-mix",
   displayName: "mix",
@@ -312,39 +177,7 @@ const MIX_META: OfficialMeta = {
   recommended: true,
 };
 
-/** Rough strength scale used to map an unsupported effort onto the nearest
- *  tier a provider genuinely accepts (the wire value may differ). */
-const EFFORT_STRENGTH: Record<ReasoningEffort, number> = {
-  off: 0,
-  minimal: 1,
-  low: 2,
-  medium: 3,
-  high: 4,
-  xhigh: 5,
-  max: 6,
-};
-
-function resolveEffectiveEffort(
-  current: ReasoningEffort,
-  offered: ReasoningEffort[],
-): ReasoningEffort {
-  if (offered.includes(current)) return current;
-  const base = EFFORT_STRENGTH[current] ?? 0;
-  // Prefer the smallest offered tier at or above the selection (the backend
-  // promotes below-high efforts for DeepSeek-style providers); otherwise the
-  // largest offered tier.
-  let candidate: ReasoningEffort | undefined;
-  for (const tier of offered) {
-    if ((EFFORT_STRENGTH[tier] ?? 0) >= base) {
-      candidate = tier;
-      break;
-    }
-  }
-  if (candidate) return candidate;
-  return offered[offered.length - 1] ?? "high";
-}
-
-function reasoningEffortLabel(
+export function reasoningEffortLabel(
   effort: ReasoningEffort,
   t: Translations,
 ): string {
@@ -361,12 +194,14 @@ function reasoningEffortLabel(
       return t.inputBox.reasoningEffortHigh;
     case "xhigh":
       return t.inputBox.reasoningEffortXHigh;
+    case "ultra": return "Ultra";
     case "max":
       return t.inputBox.reasoningEffortMax;
   }
 }
 
 function ReasoningEffortSetting({
+  automatic = false,
   value,
   disabled,
   efforts,
@@ -374,6 +209,7 @@ function ReasoningEffortSetting({
 }: {
   value?: ReasoningEffort;
   disabled?: boolean;
+  automatic?: boolean;
   efforts?: ReasoningEffort[] | null;
   onChange: (effort: ReasoningEffort) => void;
 }) {
@@ -393,11 +229,11 @@ function ReasoningEffortSetting({
         </span>
         <span className="text-ui text-muted-foreground">
           {t.inputBox.reasoningEffortCurrent(
-            reasoningEffortLabel(effective, t),
+            automatic ? "跟随引擎" : reasoningEffortLabel(effective, t),
           )}
         </span>
       </div>
-      {mapped && (
+      {!automatic && mapped && (
         <div className="mb-1 px-1 text-xs text-muted-foreground">
           {t.inputBox.reasoningEffortMapped(
             reasoningEffortLabel(rawCurrent, t),
@@ -414,7 +250,7 @@ function ReasoningEffortSetting({
         }}
       >
         {offered.map((effort) => {
-          const selected = effort === effective;
+          const selected = !automatic && effort === effective;
           return (
             <button
               key={effort}
@@ -477,7 +313,7 @@ function PickerRow({
           "cursor-not-allowed opacity-35 hover:opacity-35 hover:bg-transparent",
         selected &&
           !disabled &&
-          "opacity-100 bg-[color:color-mix(in_oklch,var(--sidebar-accent)_55%,transparent)] before:absolute before:left-0 before:top-1 before:bottom-1 before:w-[2px] before:rounded-r before:bg-primary/70",
+          "opacity-100 bg-[color:color-mix(in_oklab,var(--sidebar-accent)_55%,transparent)] before:absolute before:left-0 before:top-1 before:bottom-1 before:w-[2px] before:rounded-r before:bg-primary/70",
       )}
     >
       <button
@@ -507,26 +343,33 @@ function PickerRow({
   );
 }
 
-/**
- * Official rows are named by tier ("极速"); the upstream id tells the user
- * which model that tier is. Shown as telemetry when the two differ.
- */
-function officialModelId(model: PickerModel): string | null {
-  if (model.entry_id !== "official") return null;
-  const id = (model.model ?? model.name ?? "").replace(/^official\//, "");
-  return id && id !== model.display_name ? id : null;
+export interface ModelPickerRowState {
+  searching: boolean;
+  recent: boolean;
 }
 
 export interface ModelPickerProps {
   models: PickerModel[];
+  searchModels?: PickerModel[];
+  searchPlaceholder?: string;
+  recentModels?: PickerModel[];
   value?: string | null;
   onChange: (name: string) => void;
   reasoningEffort?: ReasoningEffort;
+  reasoningEffortAutomatic?: boolean;
   reasoningEffortDisabled?: boolean;
   onReasoningEffortChange?: (effort: ReasoningEffort) => void;
   /** Render prop for a custom trigger. */
   renderTrigger?: (selected: PickerModel | undefined) => ReactNode;
+  renderRowRight?: (model: PickerModel, state: ModelPickerRowState) => ReactNode;
   showSettingsLink?: boolean;
+  showSources?: boolean;
+  showAutoOption?: boolean;
+  panelClassName?: string;
+  footer?: ReactNode;
+  header?: ReactNode;
+  emptyMessage?: ReactNode;
+  disabled?: boolean;
   engineSource?: "opencode";
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -534,18 +377,31 @@ export interface ModelPickerProps {
 
 export function ModelPicker({
   models,
+  searchModels,
+  searchPlaceholder,
+  recentModels,
   value,
   onChange,
   reasoningEffort,
+  reasoningEffortAutomatic,
   reasoningEffortDisabled,
   onReasoningEffortChange,
   renderTrigger,
+  renderRowRight,
   showSettingsLink = true,
+  showSources = false,
+  showAutoOption = true,
+  panelClassName,
+  footer,
+  header,
+  emptyMessage,
+  disabled,
   engineSource,
   open: controlledOpen,
   onOpenChange,
 }: ModelPickerProps) {
   const { t, locale } = useI18n();
+  const ux = modelSelectorUxCopy(locale);
   const [showOlder, setShowOlder] = useState(false);
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
@@ -556,8 +412,9 @@ export function ModelPicker({
     "ko-KR": ["모델 또는 제공업체 검색", "일치하는 모델이 없습니다"],
     "en-US": ["Search models or providers", "No matching models"],
   }[locale];
+  const searchPlaceholderText = searchPlaceholder ?? searchCopy[0];
   const [openCodeSource, setOpenCodeSource] = useState<
-    "opencode-zen" | "opencode-go" | "official" | "api"
+    "opencode-zen" | "opencode-go" | "custom"
   >(() =>
     models.some(
       (m) => m.entry_id === "opencode-go" && modelMatchesValue(m, value),
@@ -572,13 +429,22 @@ export function ModelPicker({
     if (!open || engineSource !== "opencode" || !value) return;
     const controller = new AbortController();
     setNativeEfforts(null);
-    void fetch(`${getBackendBaseURL()}/api/opencode/reasoning-variants?model=${encodeURIComponent(value)}`, {
-      headers: authHeaders(), signal: controller.signal,
-    }).then(async (response) => {
-      if (!response.ok) return;
-      const data = await response.json();
-      if (!controller.signal.aborted) setNativeEfforts({model: value, efforts: data.reasoning_efforts ?? []});
-    }).catch(() => {});
+    void apiGet("/api/opencode/reasoning-variants", {
+      query: { model: value },
+      signal: controller.signal,
+    })
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        const raw =
+          typeof data === "object" && data !== null
+            ? Reflect.get(data, "reasoning_efforts")
+            : undefined;
+        const efforts = Array.isArray(raw)
+          ? raw.filter((item): item is string => typeof item === "string")
+          : [];
+        setNativeEfforts({ model: value, efforts });
+      })
+      .catch(() => {});
     return () => controller.abort();
   }, [open, engineSource, value]);
   const setOpen = (nextOpen: boolean) => {
@@ -628,8 +494,8 @@ export function ModelPicker({
     t.modelPicker.autoModelDescription,
   ]);
 
-  const officialMetas = useMemo(() => {
-    // Surface the built-in Mix model in the Official tab only when the
+  const builtInMetas = useMemo(() => {
+    // Surface the built-in Mix model only when the
     // backend actually advertises it (via /api/llm-models).
     const hasMix = models.some(
       (m) => m.name === MIX_META.id || m.model === MIX_META.id,
@@ -640,14 +506,14 @@ export function ModelPicker({
   const selectedMeta = useMemo(() => {
     if (!selected) return null;
     return (
-      officialMetas.find(
+      builtInMetas.find(
         (meta) =>
           meta.id === selected.name ||
           meta.id === selected.model ||
           meta.displayName === selected.display_name,
       ) ?? null
     );
-  }, [officialMetas, selected]);
+  }, [builtInMetas, selected]);
 
   /**
    * One flat list, in the order the backend returned.
@@ -655,7 +521,7 @@ export function ModelPicker({
    * The dropdown used to split Official / Custom across tabs. With a handful
    * of configured endpoints that cost two clicks to reach a neighbouring
    * model and hid the selected row behind whichever tab opened by default.
-   * Unconfigured official rows are dropped here rather than rendered grey —
+   * Unconfigured rows are dropped here rather than rendered grey —
    * they are a settings concern, and a column of unclickable placeholders is
    * the bulk of what made this panel feel heavy.
    *
@@ -668,7 +534,7 @@ export function ModelPicker({
         .filter(
           (model) =>
             !engineSource ||
-            (openCodeSource === "official"
+            (openCodeSource === "custom"
               ? Boolean(
                   model.entry_id &&
                   !["opencode-zen", "opencode-go"].includes(model.entry_id),
@@ -676,11 +542,8 @@ export function ModelPicker({
               : model.entry_id === openCodeSource),
         )
         .sort((a, b) =>
-          engineSource
-            ? openCodeSource === "official"
-              ? Number(a.entry_id === "official") -
-                Number(b.entry_id === "official")
-              : Number(isFreePickerModel(b)) - Number(isFreePickerModel(a))
+          engineSource && openCodeSource !== "custom"
+            ? Number(isFreePickerModel(b)) - Number(isFreePickerModel(a))
             : 0,
         ),
     [models, engineSource, openCodeSource],
@@ -688,35 +551,35 @@ export function ModelPicker({
 
   const releaseGroups = useMemo(
     () =>
-      engineSource && openCodeSource === "official"
+      engineSource && openCodeSource === "custom"
         ? { current: flatEntries, older: [] }
         : partitionModelReleases(flatEntries, value),
     [flatEntries, value, engineSource, openCodeSource],
   );
+  const searchableModels = useMemo(
+    () => (searchModels ? deduplicatePickerModels(searchModels) : flatEntries),
+    [searchModels, flatEntries],
+  );
   const searchTerms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const searchResults = searchTerms.length
-    ? flatEntries.filter((model) => {
-        const text = [
-          model.name,
-          model.display_name,
-          model.model,
-          model.provider,
-          model.source_display_name,
-        ]
-          .filter(Boolean)
-          .join(" ")
-          .toLowerCase();
-        return searchTerms.every((term) => text.includes(term));
-      })
+    ? filterPickerModelsByTerms(searchableModels, searchTerms)
     : null;
-  const olderLabel =
-    locale === "zh-CN"
-      ? "旧版模型"
-      : locale === "ja-JP"
-        ? "旧バージョン"
-        : locale === "ko-KR"
-          ? "이전 모델"
-          : "Older models";
+  const visibleRecentModels = useMemo(
+    () => (recentModels?.length ? uniquePickerModels(recentModels) : []),
+    [recentModels],
+  );
+  const recentKeys = useMemo(
+    () => new Set(visibleRecentModels.map(selectionValue)),
+    [visibleRecentModels],
+  );
+  const currentReleaseModels = useMemo(
+    () => releaseGroups.current.filter((m) => !recentKeys.has(selectionValue(m))),
+    [releaseGroups, recentKeys],
+  );
+  const olderReleaseModels = useMemo(
+    () => releaseGroups.older.filter((m) => !recentKeys.has(selectionValue(m))),
+    [releaseGroups, recentKeys],
+  );
   const handleSelect = (name: string) => {
     onChange(name);
     setOpen(false);
@@ -741,36 +604,37 @@ export function ModelPicker({
       t.modelPicker.selectModel;
   const selectedIsFree = isFreePickerModel(selected);
 
-  const renderModelRow = (m: PickerModel) => {
+  const renderModelRow = (
+    m: PickerModel,
+    state: ModelPickerRowState = { searching: false, recent: false },
+  ) => {
     // selection_id identifies endpoint + upstream variant +
     // context profile. Legacy catalogs fall back to entry/name.
     const selectKey = selectionValue(m);
+    const rowKey = `${state.recent ? "recent:" : state.searching ? "search:" : ""}${selectKey}`;
     const selectedFamily =
       !isAutoMode && selected && modelFamilyKey(m) === modelFamilyKey(selected);
+    const defaultRight =
+      engineSource &&
+      ["opencode-zen", "opencode-go"].includes(m.entry_id || "") ? (
+        <span aria-hidden="true" className="text-muted-foreground">
+          {m.entry_id === "opencode-go" ? "Go" : "Zen"}
+        </span>
+      ) : showSources ? (
+        <span className="max-w-28 truncate text-xs text-muted-foreground">
+          {m.source_display_name}
+        </span>
+      ) : undefined;
     return (
       <PickerRow
-        key={selectKey}
+        key={rowKey}
         label={
           <span className={cn(isFreePickerModel(m) && "text-core")}>
             {m.display_name || m.name}
           </span>
         }
         selected={Boolean(selectedFamily)}
-        right={
-          engineSource &&
-          ["opencode-zen", "opencode-go"].includes(m.entry_id || "") ? (
-            <span aria-hidden="true" className="text-muted-foreground">
-              {m.entry_id === "opencode-go" ? "Go" : "Zen"}
-            </span>
-          ) : officialModelId(m) ? (
-            <span
-              aria-hidden="true"
-              className="block max-w-32 truncate font-mono text-muted-foreground"
-            >
-              {officialModelId(m)}
-            </span>
-          ) : undefined
-        }
+        right={renderRowRight ? renderRowRight(m, state) : defaultRight}
         onSelect={() => handleSelect(selectKey)}
       />
     );
@@ -781,13 +645,14 @@ export function ModelPicker({
       type="button"
       data-testid="model-picker-trigger"
       className={cn(
-        "inline-flex h-8 min-w-0 items-center gap-1 rounded-lg border border-transparent",
+        "inline-flex h-[42px] min-w-0 items-center gap-1 rounded-lg border border-transparent sm:h-8",
         "bg-transparent px-1.5 py-1 text-ui text-muted-foreground transition outline-none",
         "hover:border-border-default hover:bg-muted/60 hover:text-foreground",
         "data-[state=open]:bg-muted data-[state=open]:text-foreground",
         "focus-visible:ring-2 focus-visible:ring-ring/50",
       )}
       aria-label={t.modelPicker.selectModel}
+      disabled={disabled}
       title={
         selectedIsFree
           ? `${selectedDisplayLabel} · ${t.modelPicker.freeBadge}`
@@ -819,21 +684,37 @@ export function ModelPicker({
     <DropdownMenuTrigger asChild>{triggerButton}</DropdownMenuTrigger>
   );
 
+  const recentSection =
+    visibleRecentModels.length > 0 ? (
+      <div
+        className={
+          flatEntries.length === 0
+            ? "mt-1 border-t border-border-subtle pt-1"
+            : "mb-1 border-b border-border-subtle pb-1"
+        }
+      >
+        <div className="px-2 py-1 text-xs font-medium text-muted-foreground">
+          {ux.recentModels}
+        </div>
+        {visibleRecentModels.map((model) =>
+          renderModelRow(model, { searching: false, recent: true }),
+        )}
+      </div>
+    ) : null;
+
   return (
     <DropdownMenu
       open={open}
       onOpenChange={(nextOpen) => {
         if (
           nextOpen &&
-          ["opencode-zen", "opencode-go", "official"].includes(
-            selected?.entry_id || "",
-          )
+          ["opencode-zen", "opencode-go"].includes(selected?.entry_id || "")
         ) {
           setOpenCodeSource(
-            selected!.entry_id as "opencode-zen" | "opencode-go" | "official",
+            selected!.entry_id as "opencode-zen" | "opencode-go",
           );
         } else if (nextOpen && selected?.entry_id) {
-          setOpenCodeSource("official");
+          setOpenCodeSource("custom");
         }
         setOpen(nextOpen);
       }}
@@ -850,7 +731,12 @@ export function ModelPicker({
         align="end"
         side="top"
         sideOffset={6}
-        className="w-72 p-1.5"
+        className={cn(
+          "max-w-[calc(100vw-1.5rem)] p-1.5",
+          showSources ? "w-80" : "w-72",
+          panelClassName,
+        )}
+        onKeyDown={moveTabFocusWithin}
         onFocus={(event) => {
           if (event.target === event.currentTarget) searchRef.current?.focus();
         }}
@@ -872,8 +758,8 @@ export function ModelPicker({
             autoCapitalize="off"
             spellCheck={false}
             value={query}
-            aria-label={searchCopy[0]}
-            placeholder={searchCopy[0]}
+            aria-label={searchPlaceholderText}
+            placeholder={searchPlaceholderText}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Escape" && !event.nativeEvent.isComposing)
@@ -890,19 +776,25 @@ export function ModelPicker({
                   ?.querySelector<HTMLButtonElement>("button:not(:disabled)")
                   ?.focus();
               }
-              if (event.key === "Enter") event.preventDefault();
+              if (event.key === "Enter") {
+                event.preventDefault();
+                if (searchResults && searchResults.length > 0) {
+                  handleSelect(selectionValue(searchResults[0]!));
+                }
+              }
             }}
             className="min-w-0 flex-1 bg-transparent text-ui-caption outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
           />
         </div>
+        {header}
         {engineSource && (
           <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted/45 p-0.5">
-            {(["official", "opencode-zen"] as const).map((source) => (
+            {(["custom", "opencode-zen"] as const).map((source) => (
               <button
                 type="button"
                 key={source}
                 aria-pressed={
-                  (openCodeSource === "official") === (source === "official")
+                  (openCodeSource === "custom") === (source === "custom")
                 }
                 onClick={() => {
                   setOpenCodeSource(source);
@@ -910,18 +802,18 @@ export function ModelPicker({
                 }}
                 className={cn(
                   "h-7 rounded-md text-xs",
-                  (openCodeSource === "official") === (source === "official")
+                  (openCodeSource === "custom") === (source === "custom")
                     ? "bg-background font-medium shadow-sm"
                     : "text-muted-foreground",
                 )}
               >
-                {source === "official" ? "官方模型" : "OpenCode"}
+                {source === "custom" ? t.modelPicker.tabCustom : "OpenCode"}
               </button>
             ))}
           </div>
         )}
-        {engineSource && openCodeSource !== "official" && (
-          <div className="my-1 flex gap-1 px-1" aria-label="OpenCode 服务">
+        {engineSource && openCodeSource !== "custom" && (
+          <div className="my-1 flex gap-1 px-1" aria-label={coderEngineCopy(locale).opencodeService}>
             {(["opencode-zen", "opencode-go"] as const).map((source) => (
               <button
                 key={source}
@@ -932,7 +824,7 @@ export function ModelPicker({
                   setShowOlder(false);
                 }}
                 className={cn(
-                  "h-6 flex-1 rounded-md text-xs",
+                  "h-7 flex-1 rounded-md text-xs",
                   openCodeSource === source
                     ? "bg-muted font-medium text-foreground"
                     : "text-muted-foreground hover:bg-muted/50",
@@ -944,7 +836,7 @@ export function ModelPicker({
           </div>
         )}
         {/* Echo routing is not a concrete OpenCode provider model. */}
-        {!engineSource && (
+        {!engineSource && showAutoOption && (
           <div className="p-1 pb-0">
             <PickerRow
               label={
@@ -966,6 +858,7 @@ export function ModelPicker({
 
         {onReasoningEffortChange && (
           <ReasoningEffortSetting
+            automatic={reasoningEffortAutomatic}
             value={reasoningEffort}
             disabled={reasoningEffortDisabled}
             efforts={engineSource === "opencode"
@@ -988,50 +881,65 @@ export function ModelPicker({
         <div className="p-1 pt-0.5">
           <div
             ref={resultsRef}
-            className="flex max-h-44 flex-col gap-0.5 overflow-y-auto"
+            className="flex max-h-60 flex-col gap-0.5 overflow-y-auto"
           >
             {searchResults ? (
               searchResults.length ? (
-                searchResults.map(renderModelRow)
+                <>
+                  {searchModels && (
+                    <div className="px-2 py-1 text-xs text-muted-foreground">
+                      {ux.searchMatchesAcrossEngines(searchResults.length)}
+                    </div>
+                  )}
+                  {searchResults.map((m) =>
+                    renderModelRow(m, { searching: true, recent: false }),
+                  )}
+                </>
               ) : (
                 <div
                   role="status"
                   className="px-2 py-4 text-center text-ui text-muted-foreground"
                 >
-                  {searchCopy[1]}
+                  {ux.searchNoResults}
                 </div>
               )
             ) : flatEntries.length === 0 ? (
-              <div className="px-2 py-4 text-center text-ui text-muted-foreground">
-                {!engineSource
-                  ? t.modelPicker.noCustomModels
-                  : openCodeSource === "official"
-                    ? t.modelPicker.officialEmpty
-                    : openCodeSource === "opencode-go"
-                      ? t.modelPicker.openCodeGoEmpty
-                      : t.modelPicker.openCodeZenEmpty}
-                {engineSource && openCodeSource !== "official" && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOpen(false);
-                      // Zen and Go connections live in Settings → Models.
-                      window.dispatchEvent(
-                        new CustomEvent("echo:open-settings", {
-                          detail: { tab: "models" },
-                        }),
-                      );
-                    }}
-                    className="mt-2 block w-full rounded-md px-2 py-1.5 text-ui text-foreground hover:bg-accent"
-                  >
-                    {t.modelPicker.connectOpenCode}
-                  </button>
-                )}
-              </div>
+              <>
+                <div className="px-2 py-4 text-center text-ui text-muted-foreground">
+                  {emptyMessage ?? (!engineSource
+                    ? t.modelPicker.noCustomModels
+                    : openCodeSource === "custom"
+                      ? t.modelPicker.noCustomModels
+                      : openCodeSource === "opencode-go"
+                        ? t.modelPicker.openCodeGoEmpty
+                        : t.modelPicker.openCodeZenEmpty)}
+                  {engineSource && openCodeSource !== "custom" && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpen(false);
+                        // Zen and Go connections live in Settings → Models.
+                        window.dispatchEvent(
+                          new CustomEvent("echo:open-settings", {
+                            detail: { tab: "models" },
+                          }),
+                        );
+                      }}
+                      className="mt-2 block w-full rounded-md px-2 py-1.5 text-ui text-foreground hover:bg-accent"
+                    >
+                      {t.modelPicker.connectOpenCode}
+                    </button>
+                  )}
+                </div>
+                {recentSection}
+              </>
             ) : (
               <>
-                {releaseGroups.current.map(renderModelRow)}
-                {releaseGroups.older.length > 0 && (
+                {recentSection}
+                {currentReleaseModels.map((m) =>
+                  renderModelRow(m, { searching: false, recent: false }),
+                )}
+                {olderReleaseModels.length > 0 && (
                   <>
                     <button
                       type="button"
@@ -1040,7 +948,7 @@ export function ModelPicker({
                       className="mt-1 flex w-full items-center justify-between rounded-md border-t border-border-subtle px-2 py-2 text-xs text-muted-foreground hover:bg-muted/60"
                     >
                       <span>
-                        {olderLabel} · {releaseGroups.older.length}
+                        {ux.olderModels} · {olderReleaseModels.length}
                       </span>
                       <ChevronDownIcon
                         className={cn(
@@ -1049,7 +957,10 @@ export function ModelPicker({
                         )}
                       />
                     </button>
-                    {showOlder && releaseGroups.older.map(renderModelRow)}
+                    {showOlder &&
+                      olderReleaseModels.map((m) =>
+                        renderModelRow(m, { searching: false, recent: false }),
+                      )}
                   </>
                 )}
               </>
@@ -1070,10 +981,11 @@ export function ModelPicker({
                 )}
               >
                 <PlusIcon className="size-3.5" />
-                {locale === "zh-CN" ? "添加自定义模型" : "Add custom model"}
+                {coderEngineCopy(locale).addCustomModel}
               </button>
             </div>
           )}
+          {footer}
         </div>
       </DropdownMenuContent>
     </DropdownMenu>

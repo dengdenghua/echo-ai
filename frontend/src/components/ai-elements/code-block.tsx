@@ -4,6 +4,7 @@ import { swallow } from "@/core/utils/log";
 import { copyTextToClipboard } from "@/core/clipboard";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/core/i18n/hooks";
+import { horizontalScrollKey } from "@/components/ui/horizontal-scroll-region";
 import { ArrowLeftRight, CheckIcon, CopyIcon, WrapText } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useLocalStorage } from "@/hooks/use-local-storage";
@@ -56,6 +57,37 @@ const lineNumberTransformer: ShikiTransformer = {
   },
 };
 
+const _HIGHLIGHT_HTML_CACHE_MAX = 200;
+const _HIGHLIGHT_HTML_CACHE = new Map<string, string>();
+
+function highlightCacheKey(
+  theme: string,
+  showLineNumbers: boolean,
+  language: string,
+  code: string,
+): string {
+  return `${theme}\0${showLineNumbers ? "1" : "0"}\0${language}\0${code}`;
+}
+
+function getCachedSanitizedHighlight(key: string): string | undefined {
+  const hit = _HIGHLIGHT_HTML_CACHE.get(key);
+  if (hit === undefined) return undefined;
+  // Refresh LRU order on read.
+  _HIGHLIGHT_HTML_CACHE.delete(key);
+  _HIGHLIGHT_HTML_CACHE.set(key, hit);
+  return hit;
+}
+
+function setCachedSanitizedHighlight(key: string, html: string): void {
+  if (_HIGHLIGHT_HTML_CACHE.has(key)) {
+    _HIGHLIGHT_HTML_CACHE.delete(key);
+  } else if (_HIGHLIGHT_HTML_CACHE.size >= _HIGHLIGHT_HTML_CACHE_MAX) {
+    const oldest = _HIGHLIGHT_HTML_CACHE.keys().next().value;
+    if (oldest !== undefined) _HIGHLIGHT_HTML_CACHE.delete(oldest);
+  }
+  _HIGHLIGHT_HTML_CACHE.set(key, html);
+}
+
 export async function highlightCode(
   code: string,
   language: BundledLanguage,
@@ -85,7 +117,8 @@ const PRE_CLASS_OVERRIDES =
   "[&>pre]:m-0 [&>pre]:p-4 [&>pre]:text-sm [&>pre]:leading-6 " +
   "[&>pre]:bg-transparent! [&_code]:font-mono [&_code]:text-sm";
 
-const WRAP_PRE_CLASS = "[&>pre]:whitespace-pre-wrap";
+const WRAP_PRE_CLASS =
+  "[&>pre]:whitespace-pre-wrap [&>pre]:[overflow-wrap:anywhere]";
 const SCROLL_PRE_CLASS = "[&>pre]:whitespace-pre";
 
 function LightweightCodeBlock({ code, wrap }: { code: string; wrap: boolean }) {
@@ -96,7 +129,9 @@ function LightweightCodeBlock({ code, wrap }: { code: string; wrap: boolean }) {
     <pre
       className={cn(
         "m-0 p-4 text-sm leading-6 bg-transparent font-mono",
-        wrap ? "whitespace-pre-wrap" : "whitespace-pre",
+        wrap
+          ? "whitespace-pre-wrap [overflow-wrap:anywhere]"
+          : "whitespace-pre",
       )}
     >
       <code>{code}</code>
@@ -144,7 +179,15 @@ export const CodeBlock = ({
   const { t } = useI18n();
   const isDark = resolvedTheme === "dark";
   const shikiTheme = isDark ? "one-dark-pro" : "one-light";
-  const [html, setHtml] = useState<string>("");
+  const cacheKey = highlightCacheKey(
+    shikiTheme,
+    showLineNumbers,
+    language,
+    code,
+  );
+  const [html, setHtml] = useState<string>(() =>
+    !isStreaming ? (getCachedSanitizedHighlight(cacheKey) ?? "") : "",
+  );
   const [wrap, setWrap] = useLocalStorage("echo:code-block-wrap", true);
   const mountedRef = useRef(false);
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -152,12 +195,14 @@ export const CodeBlock = ({
 
   useEffect(() => {
     mountedRef.current = true;
+    const requestRef = highlightRequestRef;
+    const timerRef = highlightTimerRef;
     return () => {
       mountedRef.current = false;
-      highlightRequestRef.current++;
-      if (highlightTimerRef.current) {
-        clearTimeout(highlightTimerRef.current);
-        highlightTimerRef.current = null;
+      requestRef.current++;
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
       }
     };
   }, []);
@@ -168,10 +213,20 @@ export const CodeBlock = ({
       highlightTimerRef.current = null;
     }
 
+    if (!isStreaming) {
+      const cached = getCachedSanitizedHighlight(cacheKey);
+      if (cached !== undefined) {
+        setHtml(cached);
+        return;
+      }
+    }
+
     const requestId = ++highlightRequestRef.current;
     const applyHighlight = (result: string) => {
+      const clean = DOMPurify.sanitize(result);
+      setCachedSanitizedHighlight(cacheKey, clean);
       if (mountedRef.current && highlightRequestRef.current === requestId) {
-        setHtml(result);
+        setHtml(clean);
       }
     };
 
@@ -210,7 +265,7 @@ export const CodeBlock = ({
         highlightTimerRef.current = null;
       }
     };
-  }, [code, language, showLineNumbers, isStreaming, shikiTheme]);
+  }, [cacheKey, code, language, showLineNumbers, isStreaming, shikiTheme]);
 
   const showHighlighted = !!html;
   const streamingHeader = isStreaming && !showHighlighted;
@@ -218,14 +273,16 @@ export const CodeBlock = ({
   return (
     <CodeBlockContext.Provider value={{ code, isStreaming }}>
       <div
+        data-testid="code-block"
+        data-language={language}
         className={cn(
-          "group bg-muted/30 text-foreground relative size-full overflow-hidden rounded-lg border",
+          "group bg-muted/30 text-foreground relative min-w-0 w-full overflow-hidden rounded-lg border",
           className,
         )}
         {...props}
       >
-        <div className="flex h-8 items-center justify-between gap-2 border-b bg-muted/40 px-3">
-          <div className="flex items-center gap-2">
+        <div className="flex min-h-10 flex-wrap items-center justify-between gap-2 border-b bg-muted/40 px-3 py-1">
+          <div className="flex min-w-0 items-center gap-2">
             <span className="text-micro text-muted-foreground font-mono uppercase">
               {language}
             </span>
@@ -244,7 +301,7 @@ export const CodeBlock = ({
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="shrink-0 h-6 w-6"
+                className="shrink-0 size-8"
                 title={
                   wrap ? t.streaming.codeBlockScroll : t.streaming.codeBlockWrap
                 }
@@ -260,19 +317,27 @@ export const CodeBlock = ({
           </div>
         </div>
 
-        <div className="relative size-full">
+        <div className="relative min-w-0 w-full">
           {showHighlighted ? (
             <div
               className={cn(
-                "size-full overflow-auto",
+                "w-full min-w-0 overflow-auto overscroll-x-contain focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                 PRE_CLASS_OVERRIDES,
                 wrap ? WRAP_PRE_CLASS : SCROLL_PRE_CLASS,
               )}
-              // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized via DOMPurify (audit C3/M4).
-              dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(html) }}
+              role="region"
+              tabIndex={0}
+              aria-label={`${language} · ${wrap ? t.streaming.codeBlockWrap : t.streaming.codeBlockScroll}`}
+              data-testid="code-block-scroll"
+              onKeyDown={horizontalScrollKey}
+              // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized via DOMPurify before state/cache insertion.
+              dangerouslySetInnerHTML={{ __html: html }}
             />
           ) : isStreaming ? (
-            <div className="size-full overflow-auto">
+            <div
+              className="w-full min-w-0 overflow-auto overscroll-x-contain"
+              data-testid="code-block-scroll"
+            >
               <LightweightCodeBlock code={code} wrap={wrap} />
             </div>
           ) : (
@@ -303,7 +368,9 @@ export const CodeBlockCopyButton = ({
   className,
   ...props
 }: CodeBlockCopyButtonProps) => {
+  const { t } = useI18n();
   const [isCopied, setIsCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
   const { code, isStreaming } = useContext(CodeBlockContext);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -313,39 +380,56 @@ export const CodeBlockCopyButton = ({
     };
   }, []);
 
-  const copyToClipboard = async () => {
-    if (typeof window === "undefined" || !navigator?.clipboard?.writeText) {
-      onError?.(new Error("Clipboard API not available"));
-      return;
-    }
+  useEffect(() => {
+    setIsCopied(false);
+    setCopyFailed(false);
+    if (timerRef.current) clearTimeout(timerRef.current);
+  }, [code]);
 
+  const copyToClipboard = async () => {
     try {
+      setCopyFailed(false);
       await copyTextToClipboard(code);
       setIsCopied(true);
       onCopy?.();
       if (timerRef.current) clearTimeout(timerRef.current);
       timerRef.current = setTimeout(() => setIsCopied(false), timeout);
     } catch (error) {
+      setIsCopied(false);
+      setCopyFailed(true);
       swallow(error);
       onError?.(error as Error);
     }
   };
 
   const Icon = isCopied ? CheckIcon : CopyIcon;
+  const label = copyFailed
+    ? t.clipboard.failedToCopyToClipboard
+    : isCopied
+      ? t.clipboard.copiedToClipboard
+      : t.clipboard.copyToClipboard;
 
   if (isStreaming && !showWhileStreaming) {
     return null;
   }
 
   return (
-    <Button
-      className={cn("shrink-0 h-6 w-6", className)}
-      onClick={copyToClipboard}
-      size="icon"
-      variant="ghost"
-      {...props}
-    >
-      {children ?? <Icon size={12} />}
-    </Button>
+    <>
+      <Button
+        type="button"
+        aria-label={label}
+        title={label}
+        className={cn("shrink-0 size-8", className)}
+        onClick={copyToClipboard}
+        size="icon"
+        variant="ghost"
+        {...props}
+      >
+        {children ?? <Icon size={12} />}
+      </Button>
+      <span className="sr-only" role="status" aria-live="polite">
+        {isCopied || copyFailed ? label : ""}
+      </span>
+    </>
   );
 };

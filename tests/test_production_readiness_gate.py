@@ -152,7 +152,7 @@ def test_static_only_gate_passes_without_claiming_release_proof(
     assert data["notice"].startswith("NON-RELEASE PROOF")
     assert data["failures"] == []
     assert data["scorecard_calibration"]["ready"] is True
-    assert data["scorecard_calibration"]["context"]["as_of"] == "2026-08-04"
+    assert data["scorecard_calibration"]["context"]["as_of"] == "2026-11-28"
     assert data["e2e"]["ready"] is False
     assert "behavioral:bundle_present" in data["e2e"]["failed_checks"]
 

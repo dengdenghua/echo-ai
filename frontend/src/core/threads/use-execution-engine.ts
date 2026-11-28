@@ -3,7 +3,22 @@ import { useCallback, useEffect, useState } from "react";
 
 import { coderQueryKeys, getCoderModelProfile } from "@/core/coder/api";
 import { apiGet } from "@/core/api/request";
+import { parseCodeBuddyStatus } from "@/core/agents/codebuddy-status";
+import { fetchAntigravityStatus } from "@/core/agents/antigravity-status";
+import { fetchDshStatus } from "@/core/agents/dsh-status";
+import { useCustomAcpStatus } from "@/core/engines/acp-api";
 import type { EngineCapabilityChecks } from "@/core/agents/engine-capability-checks";
+import { useModels } from "@/core/models/hooks";
+import { DEFAULT_MODEL_ROUTE_EVENT } from "@/core/realtime/default-model-route";
+import {
+  hasAnsweringModel,
+  opencodeServesSelection,
+} from "@/core/models/readiness";
+import {
+  canAnswerOn,
+  defaultExecutionEngine,
+  type EngineReadiness,
+} from "@/core/realtime/default-engine";
 import {
   executionEnginePreference,
   previewExecutionEngine,
@@ -26,6 +41,7 @@ export function useExecutionEngine({
   roleBackend,
   codingTask,
   orchestrated,
+  modelName,
   enabled,
 }: {
   threadId: string;
@@ -35,9 +51,13 @@ export function useExecutionEngine({
   codingTask: boolean;
   orchestrated: boolean;
   nativeTopology?: boolean;
+  /** The conversation's model pick; OpenCode needs one it can serve. */
+  modelName?: string | null;
   enabled: boolean;
 }) {
   const storageKey = `echo:execution-engine:${principal}:${threadId}`;
+  // The person's last explicit pick, offered to their next new conversation.
+  const lastChoiceKey = `echo:execution-engine-last:${principal}`;
   const parentStorageKey = parentThreadId
     ? `echo:execution-engine:${principal}:${parentThreadId}`
     : null;
@@ -46,10 +66,34 @@ export function useExecutionEngine({
     key: storageKey,
     value: readPreference(storageKey) ?? inherited,
   }));
+  const [lastChoice, setLastChoice] = useState(() => ({
+    key: lastChoiceKey,
+    value: readPreference(lastChoiceKey),
+  }));
+  useEffect(() => {
+    const changed = (event: Event) => {
+      if (!(event instanceof CustomEvent)) return;
+      const detail: unknown = event.detail;
+      if (
+        typeof detail !== "object" ||
+        detail === null ||
+        !("principal" in detail)
+      )
+        return;
+      if (detail?.principal === principal)
+        setLastChoice({
+          key: lastChoiceKey,
+          value: readPreference(lastChoiceKey),
+        });
+    };
+    window.addEventListener(DEFAULT_MODEL_ROUTE_EVENT, changed);
+    return () => window.removeEventListener(DEFAULT_MODEL_ROUTE_EVENT, changed);
+  }, [principal, lastChoiceKey]);
   useEffect(() => {
     const saved = readPreference(storageKey);
     const parent = parentStorageKey ? readPreference(parentStorageKey) : null;
     setSelection({ key: storageKey, value: saved ?? parent });
+    setLastChoice({ key: lastChoiceKey, value: readPreference(lastChoiceKey) });
     if (saved === null && parent !== null) {
       try {
         window.localStorage.setItem(storageKey, parent);
@@ -57,7 +101,7 @@ export function useExecutionEngine({
         /* Optional storage. */
       }
     }
-  }, [storageKey, parentStorageKey]);
+  }, [storageKey, parentStorageKey, lastChoiceKey]);
   const opencode = useQuery({
     queryKey: ["opencode-status", principal],
     queryFn: async ({ signal }) =>
@@ -73,24 +117,79 @@ export function useExecutionEngine({
     enabled,
     staleTime: 30_000,
   });
+  const codebuddy = useQuery({
+    queryKey: ["codebuddy-status", principal],
+    queryFn: async ({ signal }) =>
+      parseCodeBuddyStatus(
+        await apiGet("/api/config/codebuddy/status", { signal }),
+      ),
+    enabled,
+    staleTime: 30_000,
+  });
+  const antigravity = useQuery({
+    queryKey: ["antigravity-status", principal],
+    queryFn: ({ signal }) => fetchAntigravityStatus(signal),
+    enabled,
+    staleTime: 30_000,
+  });
+  const dsh = useQuery({
+    queryKey: ["dsh-status", principal],
+    queryFn: ({ signal }) => fetchDshStatus(signal),
+    enabled,
+    staleTime: 30_000,
+  });
+  const acp = useCustomAcpStatus(enabled);
+  const profile = useQuery({
+    queryKey: coderQueryKeys(principal).profile,
+    queryFn: ({ signal }) => getCoderModelProfile(signal),
+    enabled,
+    staleTime: 30_000,
+  });
+  const catalog = useModels({ enabled });
   // The slim desktop installer has no OpenCode until the store installs it;
   // Auto then runs on Echo's own models instead of failing the first message.
   const opencodeMissing = opencode.data?.reason_code === "not_installed";
+  const catalogKnown = !catalog.isLoading && !catalog.error;
+  const opencodeHasModel = opencodeServesSelection(catalog.models, modelName);
+  const codexAvailable = profile.data?.execution_available === true;
+  const readiness: EngineReadiness = {
+    known:
+      opencode.isSuccess &&
+      !profile.isPending &&
+      !codebuddy.isPending &&
+      !antigravity.isPending &&
+      !dsh.isPending &&
+      !acp.isPending &&
+      catalogKnown,
+    opencodeMissing,
+    opencodeReady: opencode.data?.available === true && opencodeHasModel,
+    codexReady: codexAvailable,
+    codebuddyReady: codebuddy.data?.available === true,
+    antigravityReady: antigravity.data?.available === true,
+    dshReady: dsh.data?.available === true,
+    acpReady: acp.data?.available === true,
+    echoReady: !catalogKnown || hasAnsweringModel(catalog.models),
+  };
   const savedPreference =
     (selection.key === storageKey
       ? selection.value
       : readPreference(storageKey)) ?? inherited;
   // Default synchronously: waiting for readiness would briefly submit Auto
-  // and could send an early request to another provider. Readiness only
-  // controls availability, never the user's model/engine ownership.
+  // and could send an early request to another provider. Once readiness
+  // arrives, an unpicked conversation starts on an engine that can answer;
+  // a pick the person made is never replaced.
   const preference =
     savedPreference ??
-    (enabled &&
-    !orchestrated &&
-    !opencodeMissing &&
-    roleBackend !== "codex_app_server"
-      ? "opencode"
-      : "auto");
+    defaultExecutionEngine({
+      independent:
+        enabled && !orchestrated && roleBackend !== "codex_app_server",
+      lastChoice:
+        lastChoice.key === lastChoiceKey
+          ? lastChoice.value
+          : readPreference(lastChoiceKey),
+      modelHint: modelName,
+      readiness,
+    });
   const rememberForThread = useCallback(
     (id: string) => {
       setSelection({ key: storageKey, value: preference });
@@ -108,42 +207,84 @@ export function useExecutionEngine({
   const setPreference = useCallback(
     (value: ExecutionEnginePreference) => {
       setSelection({ key: storageKey, value });
+      setLastChoice({ key: lastChoiceKey, value });
       try {
         window.localStorage.setItem(storageKey, value);
+        window.localStorage.setItem(lastChoiceKey, value);
       } catch {
         /* Storage is optional. */
       }
     },
-    [storageKey],
+    [storageKey, lastChoiceKey],
   );
-  const profile = useQuery({
-    queryKey: coderQueryKeys(principal).profile,
-    queryFn: ({ signal }) => getCoderModelProfile(signal),
-    enabled,
-    staleTime: 30_000,
+  const engine = previewExecutionEngine({
+    preference,
+    roleBackend,
+    codingTask,
+    orchestrated,
+    codexAvailable,
+    opencodeMissing,
+    opencodeNoModel:
+      opencode.data?.available === true && catalogKnown && !opencodeHasModel,
+    echoReady: readiness.echoReady,
   });
-  const codexAvailable = profile.data?.execution_available === true;
   return {
     preference,
     setPreference,
     rememberForThread,
-    engine: previewExecutionEngine({
-      preference,
-      roleBackend,
-      codingTask,
-      orchestrated,
-      codexAvailable,
-      opencodeMissing,
-    }),
+    engine,
+    /** Whether the engine this conversation runs on can answer; null while
+     * that is still being checked, false when it could not be checked. */
+    engineReady:
+      engine === "codebuddy"
+        ? codebuddy.isPending
+          ? null
+          : codebuddy.data?.available === true
+        : engine === "antigravity"
+            ? antigravity.isPending
+              ? null
+              : antigravity.data?.available === true
+            : engine === "dsh"
+              ? dsh.isPending
+                ? null
+                : dsh.data?.available === true
+              : engine === "acp"
+                ? acp.isPending
+                  ? null
+                  : acp.data?.available === true
+              : readiness.known
+                ? canAnswerOn(engine, readiness)
+                : enabled &&
+                    (opencode.isPending || profile.isPending || catalog.isLoading)
+                  ? null
+                  : false,
+    codebuddyAvailable: codebuddy.data?.available === true,
+    codebuddyUnavailableReason: codebuddy.data?.reason ?? null,
+    codebuddyCapabilityChecks: codebuddy.data?.capability_checks,
+    antigravityAvailable: antigravity.data?.available === true,
+    antigravityUnavailableReason: antigravity.data?.reason ?? null,
+    antigravityCapabilityChecks: antigravity.data?.capability_checks,
+    dshAvailable: dsh.data?.available === true,
+    dshUnavailableReason: dsh.data?.reason ?? null,
+    dshCapabilityChecks: dsh.data?.capability_checks,
+    acpAvailable: acp.data?.available === true,
+    acpUnavailableReason: acp.data?.reason ?? null,
     codexAvailable,
+    /** The model Codex turns run on, as the composer's Codex control shows it. */
+    codexModel:
+      profile.data?.selected_model || profile.data?.effective_model || null,
     codexCapabilityChecks: profile.data?.capability_checks,
     opencodeCapabilityChecks: opencode.data?.capability_checks,
     opencodeAvailable: opencode.data?.available === true,
-    opencodeUnavailableReason:
-      opencode.data?.reason ??
-      (opencode.isPending
-        ? "正在检查 OpenCode 配置"
-        : "暂时无法读取 OpenCode 配置"),
+    opencodeUnavailableReason: opencode.data?.reason ?? null,
+    /** Readiness is still loading — not a failure, so nothing is flagged yet. */
+    engineChecking:
+      profile.isPending ||
+      opencode.isPending ||
+      (engine === "codebuddy" && codebuddy.isPending) ||
+      (engine === "antigravity" && antigravity.isPending) ||
+      (engine === "dsh" && dsh.isPending) ||
+      (engine === "acp" && acp.isPending),
     codexUnavailableReason:
       profile.data?.execution_unavailable_reason ??
       (profile.isError

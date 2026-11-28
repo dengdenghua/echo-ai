@@ -1,4 +1,4 @@
-import { act, screen } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, expect, it, vi } from "vitest";
 
@@ -11,6 +11,12 @@ const mocks = vi.hoisted(() => ({
   getToken: vi.fn(),
   getStoredUser: vi.fn(),
   clearTokens: vi.fn(),
+  desktopOwnerLogin: vi.fn(),
+  logout: vi.fn(),
+  packaged: false,
+}));
+vi.mock("@/core/backend/desktop-shell", () => ({
+  isPackagedShell: () => mocks.packaged,
 }));
 
 vi.mock("@/core/auth/api", () => ({
@@ -20,16 +26,25 @@ vi.mock("@/core/auth/api", () => ({
   getToken: mocks.getToken,
   getUser: mocks.getStoredUser,
   login: mocks.login,
-  logout: vi.fn(),
+  logout: mocks.logout,
   refreshToken: vi.fn(),
   register: vi.fn(),
   _writeToken: vi.fn(),
   _clearTokens: mocks.clearTokens,
+  desktopOwnerLogin: mocks.desktopOwnerLogin,
+  currentActorScope: () => "oct:user@example.com",
 }));
 
 vi.mock("@/core/oct/api", () => ({
   octAuthApi: { emailLogin: vi.fn() },
 }));
+
+import {
+  readRoomOutbox,
+  roomOutboxKey,
+  writeRoomOutbox,
+} from "@/components/workspace/collab/room-message-state";
+import { workspaceWebShortcutKey } from "@/core/workbench/apps";
 
 import { AuthProvider, useAuth } from "./AuthProvider";
 
@@ -46,8 +61,11 @@ function AuthState() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.packaged = false;
+  sessionStorage.clear();
   mocks.getToken.mockReturnValue(null);
   mocks.getStoredUser.mockReturnValue(null);
+  mocks.desktopOwnerLogin.mockResolvedValue(null);
   mocks.getAuthStatus.mockResolvedValue({
     enabled: true,
     jwt_available: true,
@@ -121,11 +139,14 @@ it("still asks when a tab-scoped token exists without a cookie", async () => {
   expect(mocks.getMe).toHaveBeenCalledTimes(1);
 });
 
-it("drops the in-memory actor when a protected request reports expiry", async () => {
+it("drops the in-memory actor and query cache when a protected request reports expiry", async () => {
+  const queryClient = new QueryClient();
+  queryClient.setQueryData(["threads", "search"], [{ thread_id: "previous" }]);
   renderWithProviders(
     <AuthProvider>
       <AuthState />
     </AuthProvider>,
+    { queryClient },
   );
   expect(await screen.findByText("authenticated")).toBeInTheDocument();
 
@@ -135,10 +156,56 @@ it("drops the in-memory actor when a protected request reports expiry", async ()
 
   expect(await screen.findByText("anonymous")).toBeInTheDocument();
   expect(mocks.clearTokens).toHaveBeenCalled();
+  expect(queryClient.getQueryData(["threads", "search"])).toBeUndefined();
   expect(window.fetch).toHaveBeenCalledWith("/api/auth/logout", {
     method: "POST",
     credentials: "include",
   });
+});
+
+it("clears the signing-out account's durable queues before leaving", async () => {
+  const scope = "oct:user@example.com";
+  const queryClient = new QueryClient();
+  queryClient.setQueryData(["threads", "search"], [{ thread_id: "previous" }]);
+  writeRoomOutbox(
+    "room-1",
+    "browser-1",
+    [
+      {
+        client_message_id: "pending",
+        text: "unsent",
+        created_at: "2026-10-25T00:00:00Z",
+      },
+    ],
+    scope,
+  );
+  window.localStorage.setItem(
+    workspaceWebShortcutKey(scope),
+    JSON.stringify([{ id: "web:x", name: "X", url: "https://x.test/" }]),
+  );
+  let signOut!: ReturnType<typeof useAuth>["logout"];
+  function Capture() {
+    signOut = useAuth().logout;
+    return <AuthState />;
+  }
+  renderWithProviders(
+    <AuthProvider>
+      <Capture />
+    </AuthProvider>,
+    { queryClient },
+  );
+  expect(await screen.findByText("authenticated")).toBeVisible();
+
+  await act(async () => signOut());
+
+  expect(queryClient.getQueryData(["threads", "search"])).toBeUndefined();
+  await waitFor(() => {
+    expect(readRoomOutbox("room-1", "browser-1", scope)).toEqual([]);
+    expect(window.localStorage.getItem(workspaceWebShortcutKey(scope))).toBeNull();
+  });
+  expect(
+    window.localStorage.getItem(roomOutboxKey("room-1", "browser-1", scope)),
+  ).toBeNull();
 });
 
 it("exposes a retryable error when the auth status endpoint is unavailable", async () => {
@@ -241,4 +308,164 @@ it("reads the account's roles right after an interactive sign-in", async () => {
 
   expect(await screen.findByText("user,local,admin")).toBeInTheDocument();
   expect(mocks.getMe).toHaveBeenCalledTimes(1);
+});
+
+it("requires an explicit desktop sign-in and then reads the owner's roles", async () => {
+  // Regression: the owner is an admin, but the shell's login response has no
+  // roles, so 广场 and every workbench card said 请联系管理员.
+  mocks.getAuthStatus.mockResolvedValue({
+    enabled: true,
+    jwt_available: true,
+    allow_registration: false,
+    exempt_paths: [],
+    credential_present: false,
+  });
+  mocks.desktopOwnerLogin.mockResolvedValue({
+    user_id: "local:owner",
+    actor_id: "local:owner",
+    username: "Administrator",
+    provider: "local",
+  });
+  mocks.getMe.mockResolvedValue({
+    user_id: "local:owner",
+    actor_id: "local:owner",
+    username: "owner",
+    roles: ["user", "local", "admin"],
+    permissions: [],
+    is_active: true,
+  });
+  let signIn!: ReturnType<typeof useAuth>["desktopLogin"];
+  function Roles() {
+    const { isLoading, user, desktopLogin } = useAuth();
+    signIn = desktopLogin;
+    return (
+      <div>
+        {isLoading ? "loading" : (user?.roles ?? []).join(",") || "signed out"}
+      </div>
+    );
+  }
+
+  renderWithProviders(
+    <AuthProvider>
+      <Roles />
+    </AuthProvider>,
+  );
+
+  expect(await screen.findByText("signed out")).toBeInTheDocument();
+  expect(mocks.desktopOwnerLogin).not.toHaveBeenCalled();
+  await act(async () => signIn());
+  expect(await screen.findByText("user,local,admin")).toBeInTheDocument();
+  expect(mocks.desktopOwnerLogin).toHaveBeenCalledTimes(1);
+});
+
+it("does not create an owner session while signed out, including on quiet retry", async () => {
+  mocks.packaged = true;
+  mocks.getAuthStatus.mockResolvedValue({
+    enabled: true,
+    credential_present: false,
+  });
+  mocks.desktopOwnerLogin.mockResolvedValue({
+    user_id: "local:owner",
+    actor_id: "local:owner",
+    username: "owner",
+  });
+  let retry!: ReturnType<typeof useAuth>["retryAuth"];
+  function State() {
+    retry = useAuth().retryAuth;
+    return <AuthState />;
+  }
+  renderWithProviders(
+    <AuthProvider>
+      <State />
+    </AuthProvider>,
+  );
+  expect(await screen.findByText("anonymous")).toBeVisible();
+  await act(async () => retry({ quiet: true }));
+  expect(mocks.desktopOwnerLogin).not.toHaveBeenCalled();
+  expect(mocks.getMe).not.toHaveBeenCalled();
+});
+
+it("ends an old silently-created desktop owner cookie before showing sign-in", async () => {
+  mocks.packaged = true;
+  mocks.getMe.mockResolvedValue({
+    user_id: "local:owner",
+    actor_id: "local:owner",
+    username: "owner",
+  });
+  renderWithProviders(
+    <AuthProvider>
+      <AuthState />
+    </AuthProvider>,
+  );
+  expect(await screen.findByText("anonymous")).toBeVisible();
+  expect(mocks.logout).toHaveBeenCalledOnce();
+  expect(mocks.desktopOwnerLogin).not.toHaveBeenCalled();
+});
+
+it("restores an explicitly chosen desktop owner session on reload in the same window", async () => {
+  mocks.packaged = true;
+  const owner = {
+    user_id: "local:owner",
+    actor_id: "local:owner",
+    username: "owner",
+  };
+  mocks.getAuthStatus.mockResolvedValue({
+    enabled: true,
+    credential_present: false,
+  });
+  mocks.desktopOwnerLogin.mockResolvedValue(owner);
+  mocks.getMe.mockResolvedValue(owner);
+  let signIn!: ReturnType<typeof useAuth>["desktopLogin"];
+  function State() {
+    signIn = useAuth().desktopLogin;
+    return <AuthState />;
+  }
+  const first = renderWithProviders(
+    <AuthProvider>
+      <State />
+    </AuthProvider>,
+  );
+  expect(await screen.findByText("anonymous")).toBeVisible();
+  await act(async () => signIn());
+  expect(await screen.findByText("authenticated")).toBeVisible();
+  first.unmount();
+  mocks.getAuthStatus.mockResolvedValue({
+    enabled: true,
+    credential_present: true,
+  });
+  renderWithProviders(
+    <AuthProvider>
+      <AuthState />
+    </AuthProvider>,
+  );
+  expect(await screen.findByText("authenticated")).toBeVisible();
+  expect(mocks.desktopOwnerLogin).toHaveBeenCalledOnce();
+  expect(mocks.logout).not.toHaveBeenCalled();
+});
+
+it("names the account by its display name after a reload", async () => {
+  // Regression: a reload put the desktop owner's handle ("owner") in the
+  // sidebar where the sign-in had shown the OS account name.
+  mocks.getToken.mockReturnValue("tab-token");
+  mocks.getMe.mockResolvedValue({
+    user_id: "local:owner",
+    actor_id: "local:owner",
+    username: "owner",
+    display_name: "Administrator",
+    roles: ["user", "local", "admin"],
+    permissions: [],
+    is_active: true,
+  });
+  function Name() {
+    const { isLoading, user } = useAuth();
+    return <div>{isLoading ? "loading" : `name:${user?.username}`}</div>;
+  }
+
+  renderWithProviders(
+    <AuthProvider>
+      <Name />
+    </AuthProvider>,
+  );
+
+  expect(await screen.findByText("name:Administrator")).toBeInTheDocument();
 });

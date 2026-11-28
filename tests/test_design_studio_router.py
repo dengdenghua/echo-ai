@@ -599,8 +599,13 @@ def test_project_canvas_presence_heartbeats_lists_leaves_and_expires(monkeypatch
         },
     )
     assert first.status_code == 200
-    assert first.json()["items"][0]["display_name"] == "Alice"
-    assert first.json()["items"][0]["color"].startswith("#")
+    alice = first.json()["items"][0]
+    assert alice["display_name"] == "Alice"
+    # A slot on the UI's categorical ramp, never a hex colour of the server's own.
+    assert "color" not in alice
+    assert alice["color_index"] in range(6)
+    again = client.post(base, json={"client_id": "client-alpha", "display_name": "Alice"})
+    assert again.json()["items"][0]["color_index"] == alice["color_index"]
 
     second = client.post(
         base,
@@ -906,3 +911,79 @@ def test_project_asset_upload_publishes_durable_artifact_and_serves_bytes(
     served = client.get(artifact["url"])
     assert served.status_code == 200
     assert served.content == b"\x89PNG-test"
+
+
+def test_comfyui_prompt_id_validation_zip_bomb_and_operator_auth(monkeypatch, tmp_path) -> None:
+    from runtime.safety.auth import Identity, IdentityStore
+
+    class _HistoryResp:
+        status_code = 200
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict:
+            return {"ok-prompt_1.json": {"outputs": {}, "status": {"completed": True}}}
+
+    class _HistoryClient:
+        def __init__(self, **_kwargs) -> None:
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def get(self, _url: str):
+            return _HistoryResp()
+
+    monkeypatch.setattr(design_studio_router.httpx, "AsyncClient", _HistoryClient)
+    assert _client().get("/api/design/comfyui/history/bad..prompt").status_code == 404
+    assert _client().get("/api/design/comfyui/history/ok-prompt_1.json").status_code == 200
+
+    monkeypatch.setattr(design_studio_router, "_asset_library_dir", lambda: tmp_path)
+    monkeypatch.setattr(design_studio_router, "_MAX_PROJECT_ASSET_BYTES", 64)
+    bombed = BytesIO()
+    with ZipFile(bombed, "w", ZIP_DEFLATED) as bundle:
+        bundle.writestr(
+            "manifest.json",
+            json.dumps(
+                {"assets": [{"path": "files/huge.png", "name": "huge", "category": "角色"}]}
+            ),
+        )
+        bundle.writestr("files/huge.png", b"A" * 512)
+    boom_resp = _client().post(
+        "/api/design/assets/import-pack",
+        files={"file": ("boom.zip", bombed.getvalue(), "application/zip")},
+    )
+    assert boom_resp.status_code == 413
+
+    store = IdentityStore()
+    store.add(Identity(actor_id="viewer", roles=("viewer",)), api_key_plaintext="sk-viewer")
+    store.add(Identity(actor_id="ops", roles=("operator",)), api_key_plaintext="sk-ops")
+    monkeypatch.setattr(design_studio_router, "start_comfyui", lambda: "started")
+
+    app = FastAPI()
+    app.include_router(
+        design_studio_router.create_design_studio_router(
+            identity_store=store,
+            require_auth=True,
+        )
+    )
+    auth_client = TestClient(app)
+    assert auth_client.post("/api/design/comfyui/start").status_code == 401
+    assert (
+        auth_client.post(
+            "/api/design/comfyui/start",
+            headers={"Authorization": "Bearer sk-viewer"},
+        ).status_code
+        == 403
+    )
+    assert (
+        auth_client.post(
+            "/api/design/comfyui/start",
+            headers={"Authorization": "Bearer sk-ops"},
+        ).status_code
+        == 200
+    )

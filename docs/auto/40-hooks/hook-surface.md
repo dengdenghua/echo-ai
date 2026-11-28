@@ -12,11 +12,11 @@ tier: "standard"
 ## `notification` · 10 处
 
 - `runtime/execution/suckers/plan_mode.py:205`
-- `runtime/execution/tool_engine/_executor_helpers.py:869`
-- `runtime/execution/tool_engine/executor.py:571`
-- `runtime/execution/tool_engine/executor.py:574`
-- `runtime/execution/tool_engine/executor.py:609`
-- `runtime/execution/tool_engine/executor.py:612`
+- `runtime/execution/tool_engine/_executor_helpers.py:888`
+- `runtime/execution/tool_engine/executor.py:475`
+- `runtime/execution/tool_engine/executor.py:478`
+- `runtime/execution/tool_engine/executor.py:513`
+- `runtime/execution/tool_engine/executor.py:516`
 - `runtime/sensing/model_router/anthropic_router.py:240`
 - `runtime/sensing/model_router/anthropic_router.py:251`
 - `runtime/sensing/model_router/anthropic_router.py:532`
@@ -24,11 +24,11 @@ tier: "standard"
 
 ## `post_tool` · 1 处
 
-- `runtime/execution/tool_engine/executor.py:1027`
+- `runtime/execution/tool_engine/executor.py:708`
 
 ## `pre_tool` · 1 处
 
-- `runtime/execution/tool_engine/executor.py:432`
+- `runtime/execution/tool_engine/_executor_fileops.py:308`
 
 ## `session_start` · 2 处
 

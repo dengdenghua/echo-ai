@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 
+from runtime.execution.misc.desktop_intent import desktop_capture_requested
+
 _CHITCHAT_RE = re.compile(
     r"^\s*("
     r"你好|您好|早上好|晚上好|嗨|哈喽|hello|hi|hey|"
@@ -39,12 +41,46 @@ _KNOWLEDGE_QA_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Whole-message greetings and pleasantries beyond _CHITCHAT_RE's single
+# words. "你好吗" or "在吗" went to the tool-carrying path (a live run on
+# 2026-10-17 put "你好吗" in Codex's tool thread, 9.2 s to the first word).
+_GREETING_RE = re.compile(
+    r"^\s*(?:"
+    r"(?:你好|您好|哈喽|嗨+|hello|hi|hey)\s*(?:呀|啊|哇|吗|么|嘛|there)?|"
+    r"早|早安|午安|晚安|早上好|中午好|下午好|晚上好|好久不见|辛苦了?|"
+    r"最近(?:怎么样|好吗|还好吗)|在吗|在不在|在么|在嘛|你是谁|你叫什么(?:名字)?|"
+    r"how\s+are\s+you(?:\s+doing)?|good\s+(?:morning|afternoon|evening|night)|"
+    r"nice\s+to\s+meet\s+you"
+    r")\s*[!！。.?？~～,，]*\s*$",
+    re.IGNORECASE,
+)
+
+# Today's date and weekday, relative days and the year. Every engine has the
+# date in its own context: OpenCode's environment block, Codex's
+# <current_date>, and the date line of Echo's own prompts. The time of day is
+# deliberately absent: no engine is given the clock.
+_CALENDAR_QA_RE = re.compile(
+    r"^\s*(?:请问|问一下)?\s*(?:"
+    r"(?:今天|明天|昨天|后天|前天|今日)(?:的)?(?:是|为)?\s*"
+    r"(?:(?:星期|周|礼拜)几|几号|几月几[号日]|哪一?天|(?:什么|啥)日子|几月|(?:日期|几日)(?:是)?(?:多少|什么)?)|"
+    r"今年(?:是)?(?:哪一?年|几几年|多少年)|"
+    r"现在(?:是)?(?:几月|哪一?年|几几年)|"
+    r"what(?:'s|\s+is)\s+(?:the\s+)?(?:date|day)(?:\s+of\s+the\s+week)?(?:\s+(?:is\s+it\s+)?today)?|"
+    r"what\s+day\s+is\s+(?:it|today)(?:\s+today)?|"
+    r"(?:what(?:'s|\s+is)\s+)?today'?s\s+date|"
+    r"what\s+year\s+is\s+it|"
+    r"(?:今日|明日|昨日)は(?:何曜日|何日|何月何日)(?:です)?か?|"
+    r"(?:오늘|내일|어제)(?:은|이)?\s*(?:무슨\s*요일|며칠)(?:이에요|이야|인가요)?"
+    r")\s*(?:呀|啊|呢|吗|嘛)?\s*[？?。.!！~]*\s*$",
+    re.IGNORECASE,
+)
+
 _NO_TOOL_DIRECTIVE_RE = re.compile(
     r"("
-    r"(?:不要|不需要|无需|不用|别).{0,16}"
-    r"(?:调用|使用|执行|打开|启动).{0,16}"
+    r"(?:不要|不需要|无需|不用|别)[^\n。！？!?；;，,]{0,16}"
+    r"(?:调用|使用|执行|打开|启动)[^\n。！？!?；;，,]{0,16}"
     r"(?:工具|外部工具|浏览器|桌面|搜索|联网|截图)|"
-    r"(?:不要|不需要|无需|不用|别).{0,16}"
+    r"(?:不要|不需要|无需|不用|别)[^\n。！？!?；;，,]{0,16}"
     r"(?:工具|外部工具|浏览器|桌面|搜索|联网|截图)|"
     r"\b(?:do\s+not|don't|dont|without|no)\s+"
     r"(?:(?:call|use|run|open)\s+)?"
@@ -126,7 +162,34 @@ def _is_short_chitchat(text: str) -> bool:
 
 
 def _has_explicit_non_tool_directive(text: str) -> bool:
-    return bool(_NO_TOOL_DIRECTIVE_RE.search(text or ""))
+    text = text or ""
+    # A global tools prohibition remains stronger than an action request.
+    # Restrictions on one surface (e.g. screenshots) must not remove all
+    # tools needed for a separately requested click, keyboard edit or file read.
+    if re.search(
+        r"(?:不要|不需要|无需|不用|别)\s*(?:(?:调用|使用|执行)\s*)?"
+        r"(?:(?:任何|所有|全部|外部)\s*)?工具|"
+        r"\b(?:do\s+not|don't|dont|without|no)\s+(?:(?:call|use|run)\s+)?"
+        r"(?:(?:any|all|external)\s+)?tools?\b",
+        text,
+        re.IGNORECASE,
+    ):
+        return True
+    if not _NO_TOOL_DIRECTIVE_RE.search(text):
+        return False
+    remaining = _NO_TOOL_DIRECTIVE_RE.sub("", text)
+    return not bool(
+        _TOOL_INTENT_RE.search(remaining)
+        or _DESKTOP_ACTION_RE.search(remaining)
+        or desktop_capture_requested(remaining)
+    )
+
+
+_DESKTOP_ACTION_RE = re.compile(
+    r"computer_[a-z_]+|点击|单击|双击|键盘|输入框|按下|"
+    r"\b(?:click|double.click|keypress|press\s+(?:tab|enter|ctrl)|type\s+into)\b",
+    re.IGNORECASE,
+)
 
 
 def _requests_role_tool(text: str) -> bool:
@@ -158,9 +221,16 @@ def looks_like_plain_chat(goal: str) -> bool:
         return False
     if _has_explicit_non_tool_directive(g):
         return True
+    if desktop_capture_requested(g):
+        return False
     if _DIRECT_REPLY_RE.search(g) and not _FILE_SIGNAL_RE.search(g):
         return True
-    if _CHITCHAT_RE.match(g) or _is_short_chitchat(g):
+    if (
+        _CHITCHAT_RE.match(g)
+        or _is_short_chitchat(g)
+        or _GREETING_RE.match(g)
+        or _CALENDAR_QA_RE.match(g)
+    ):
         return True
     return bool(_KNOWLEDGE_QA_RE.match(g) and not _FILE_SIGNAL_RE.search(g))
 
@@ -178,7 +248,9 @@ def looks_like_tool_intent(goal: str) -> bool:
         return True
     if _TOOL_META_RE.search(g):
         return True
-    return bool(_TOOL_INTENT_RE.search(g))
+    return bool(
+        _TOOL_INTENT_RE.search(g) or _DESKTOP_ACTION_RE.search(g) or desktop_capture_requested(g)
+    )
 
 
 def _message_text(message: object) -> str:

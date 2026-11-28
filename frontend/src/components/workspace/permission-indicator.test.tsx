@@ -109,10 +109,51 @@ describe("<PermissionIndicator />", () => {
   });
 
   it("keeps discussion outside the permissions menu", async () => {
-    renderWithProviders(<PermissionIndicator mode="default" onModeChange={vi.fn()} />);
+    renderWithProviders(
+      <PermissionIndicator mode="default" onModeChange={vi.fn()} />,
+    );
     openPermissionMenu(screen.getByTestId("permission-mode-trigger"));
     await screen.findByTestId("permission-mode-option-default");
-    expect(screen.getAllByRole("menuitemradio")).toHaveLength(3);
-    expect(screen.queryByTestId("execution-mode-option-discussion")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("menuitemradio")).toHaveLength(4);
+    expect(
+      screen.getByTestId("permission-mode-option-autoSandbox"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByTestId("execution-mode-option-discussion"),
+    ).not.toBeInTheDocument();
   });
+});
+
+it("labels future permissions during an active task and keeps full-access confirmation", async () => {
+  const onModeChange = vi.fn();
+  renderWithProviders(
+    <PermissionIndicator
+      mode="default"
+      activeTask
+      onModeChange={onModeChange}
+    />,
+  );
+  const trigger = screen.getByTestId("permission-mode-trigger");
+  expect(trigger).toHaveAccessibleName(
+    "Next task permissions: Ask for approval",
+  );
+  expect(trigger).toHaveTextContent("Next · Ask for approval");
+  expect(trigger.title).toContain(
+    "pending approvals still need a separate decision",
+  );
+  openPermissionMenu(trigger);
+  expect(await screen.findByTestId("permission-scope-hint")).toHaveTextContent(
+    "The running task and follow-up instructions keep their existing permissions",
+  );
+  fireEvent.click(
+    screen.getByTestId("permission-mode-option-bypassPermissions"),
+  );
+  expect(
+    await screen.findByRole("dialog", { name: "Switch to Full access?" }),
+  ).toHaveTextContent("This setting applies to future tasks");
+  expect(onModeChange).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Enable Full access" }));
+  await waitFor(() =>
+    expect(onModeChange).toHaveBeenCalledWith("bypassPermissions"),
+  );
 });

@@ -13,61 +13,61 @@ tier: "standard"
 
 | Skill | Group | Atomic | In arms | Used by agents |
 | --- | --- | --- | --- | --- |
-| `analyze_soul_impact` | memory | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
+| `analyze_soul_impact` | memory | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
 | `api-and-interface-design` | agent_docs |  | — | — |
 | `append_text_file` | fs_write |  | fs_writer, vibe_selling | echo, eve, kane, leon, luna, zero |
 | `apply_candidate_patch` | delegation |  | — | — |
 | `apply_skill` | skill_library |  | — | — |
-| `ask_user_question` | ask_user | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
-| `auto_regression_check` | memory | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
+| `ask_user_question` | ask_user | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
+| `auto_regression_check` | memory | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
 | `background_exec` | shell |  | shell | echo, eve, kane, leon, zero |
-| `bb_keys` | blackboard | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
-| `bb_read` | blackboard | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
-| `bb_write` | blackboard | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
+| `bb_keys` | blackboard | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
+| `bb_read` | blackboard | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
+| `bb_write` | blackboard | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
 | `browser-testing-with-devtools` | agent_docs |  | — | — |
-| `browser_click` | browser |  | browser_interact | eve, leon |
-| `browser_extract` | browser |  | browser_read, ecommerce_mind, vibe_selling | eve, leon, luna, shion |
-| `browser_find` | browser |  | — | — |
-| `browser_get` | browser |  | browser_read, ecommerce_mind, vibe_selling | eve, leon, luna, shion |
-| `browser_navigate` | browser |  | browser_read, ecommerce_mind, vibe_selling | eve, leon, luna, shion |
-| `browser_screenshot` | browser |  | browser_read, ecommerce_mind, vibe_selling | eve, leon, luna, shion |
-| `browser_scroll` | browser |  | browser_interact | eve, leon |
-| `browser_state` | browser |  | — | — |
-| `browser_type` | browser |  | browser_interact | eve, leon |
-| `browser_upload` | browser |  | browser_interact | eve, leon |
-| `browser_wait` | browser |  | browser_interact | eve, leon |
+| `browser_click` | browser |  | browser_interact | eve, kane, leon |
+| `browser_extract` | browser |  | browser_read, ecommerce_mind, vibe_selling | eve, kane, leon, luna, shion |
+| `browser_find` | browser |  | browser_interact | eve, kane, leon |
+| `browser_get` | browser |  | browser_read, ecommerce_mind, vibe_selling | eve, kane, leon, luna, shion |
+| `browser_navigate` | browser |  | browser_read, ecommerce_mind, vibe_selling | eve, kane, leon, luna, shion |
+| `browser_screenshot` | browser |  | browser_read, ecommerce_mind, vibe_selling | eve, kane, leon, luna, shion |
+| `browser_scroll` | browser |  | browser_interact | eve, kane, leon |
+| `browser_state` | browser |  | browser_interact | eve, kane, leon |
+| `browser_type` | browser |  | browser_interact | eve, kane, leon |
+| `browser_upload` | browser |  | browser_interact | eve, kane, leon |
+| `browser_wait` | browser |  | browser_interact | eve, kane, leon |
 | `call_agent` | delegation |  | — | — |
 | `call_agent_background` | jobs |  | — | — |
 | `call_agent_parallel` | delegation |  | — | — |
 | `cancel_scheduled_task` | cron |  | — | — |
 | `code-quality` | agent_docs |  | — | — |
-| `code_analyze` | code_intel | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
-| `code_dependency_graph` | code_intel | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
+| `code_analyze` | code_intel | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
+| `code_dependency_graph` | code_intel | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
 | `code_edit_diff` | code_intel |  | — | — |
-| `code_find_symbol` | code_intel | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
-| `code_search` | code_intel | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
-| `collaboration` | agent_meta | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
-| `computer_execute_token` | computer |  | desktop_operator | eve, leon, raven |
-| `computer_observe` | computer |  | desktop_operator | eve, leon, raven |
-| `computer_plan_next` | computer |  | desktop_operator | eve, leon, raven |
-| `computer_preview_action` | computer |  | desktop_operator | eve, leon, raven |
-| `computer_uia_find` | computer |  | desktop_operator | eve, leon, raven |
-| `computer_uia_status` | computer |  | desktop_operator | eve, leon, raven |
-| `computer_uia_tree` | computer |  | desktop_operator | eve, leon, raven |
-| `count_words` | builtin | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
+| `code_find_symbol` | code_intel | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
+| `code_search` | code_intel | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
+| `collaboration` | agent_meta | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
+| `computer_execute_token` | computer |  | desktop_operator | eve, kane, leon, raven |
+| `computer_observe` | computer |  | desktop_operator | eve, kane, leon, raven |
+| `computer_plan_next` | computer |  | desktop_operator | eve, kane, leon, raven |
+| `computer_preview_action` | computer |  | desktop_operator | eve, kane, leon, raven |
+| `computer_uia_find` | computer |  | desktop_operator | eve, kane, leon, raven |
+| `computer_uia_status` | computer |  | desktop_operator | eve, kane, leon, raven |
+| `computer_uia_tree` | computer |  | desktop_operator | eve, kane, leon, raven |
+| `count_words` | builtin | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
 | `crawl_site` | crawler |  | ecommerce_mind, general, vibe_selling, web_read | echo, echo_mira_voss, eve, kane, leon, luna, noah, shion, zero |
 | `crop_and_replicate_assets_in_image` | kimi_compat |  | — | — |
 | `deep_evolve` | memory |  | — | — |
 | `deep_reflect` | memory |  | — | — |
 | `deploy_website` | kimi_compat |  | — | — |
-| `diary_write` | memory | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
+| `diary_write` | memory | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
 | `edit_file` | fs_write |  | — | — |
 | `edit_text_file` | fs_write |  | fs_writer, vibe_selling | echo, eve, kane, leon, luna, zero |
 | `exec_shell` | shell |  | shell | echo, eve, kane, leon, zero |
-| `execute_skill` | agent_meta | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
-| `exit_plan_mode` | mode | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
+| `execute_skill` | agent_meta | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
+| `exit_plan_mode` | mode | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
 | `fetch_url` | web |  | ecommerce_mind, general, vibe_selling, web_read | echo, echo_mira_voss, eve, kane, leon, luna, noah, shion, zero |
-| `file_stats` | builtin | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
+| `file_stats` | builtin | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
 | `find_asset_bbox` | kimi_compat |  | — | — |
 | `format_code` | code_quality |  | — | — |
 | `frontend-design` | agent_docs |  | — | — |
@@ -76,89 +76,89 @@ tier: "standard"
 | `generate_sound_effects` | kimi_compat |  | — | — |
 | `generate_speech` | kimi_compat |  | — | — |
 | `generate_video` | kimi_compat |  | — | — |
-| `get_available_voices` | kimi_compat | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
+| `get_available_voices` | kimi_compat | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
 | `get_data_source` | kimi_compat |  | — | — |
-| `get_data_source_desc` | kimi_compat | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
+| `get_data_source_desc` | kimi_compat | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
 | `git_add` | git |  | git | echo, eve, kane, leon |
 | `git_branch` | git |  | git | echo, eve, kane, leon |
 | `git_commit` | git |  | git | echo, eve, kane, leon |
 | `git_diff` | git |  | git | echo, eve, kane, leon |
 | `git_log` | git |  | git | echo, eve, kane, leon |
 | `git_status` | git |  | git | echo, eve, kane, leon |
-| `glob_files` | fs_search | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
-| `grep_text` | fs_search | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
-| `hash_text` | builtin | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
+| `glob_files` | fs_search | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
+| `grep_text` | fs_search | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
+| `hash_text` | builtin | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
 | `inspect_candidate_patch` | delegation |  | — | — |
 | `ipython` | shell |  | — | — |
-| `job_kill` | jobs | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
-| `job_list` | jobs | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
+| `job_kill` | jobs | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
+| `job_list` | jobs | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
 | `job_output` | jobs |  | — | — |
-| `keyboard_press` | computer |  | desktop_operator | eve, leon, raven |
-| `keyboard_type` | computer |  | desktop_operator | eve, leon, raven |
-| `kg_query` | memory | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
+| `keyboard_press` | computer |  | desktop_operator | eve, kane, leon, raven |
+| `keyboard_type` | computer |  | desktop_operator | eve, kane, leon, raven |
+| `kg_query` | memory | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
 | `kill_background_exec` | shell |  | shell | echo, eve, kane, leon, zero |
 | `kill_shell` | shell |  | shell | echo, eve, kane, leon, zero |
 | `learn_skill_from_text` | skill_library |  | — | — |
 | `lint_check` | code_quality |  | — | — |
-| `list_cwd` | builtin | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
-| `list_learned_skills` | skill_library | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
+| `list_cwd` | builtin | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
+| `list_learned_skills` | skill_library | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
 | `list_scheduled_tasks` | cron |  | — | — |
-| `list_soul_history` | memory | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
-| `live_browser_click` | browser_act |  | — | — |
-| `live_browser_current_url` | browser_act |  | — | — |
+| `list_soul_history` | memory | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
+| `live_browser_click` | browser_act |  | browser_interact | eve, kane, leon |
+| `live_browser_current_url` | browser_act |  | browser_interact | eve, kane, leon |
 | `live_browser_execute_js` | browser_act |  | — | — |
-| `live_browser_extract` | browser_act |  | — | — |
-| `live_browser_find` | browser_act |  | — | — |
-| `live_browser_navigate` | browser_act |  | — | — |
-| `live_browser_screenshot` | browser_act |  | — | — |
-| `live_browser_scroll` | browser_act |  | — | — |
-| `live_browser_state` | browser_act |  | — | — |
-| `live_browser_type` | browser_act |  | — | — |
-| `live_browser_wait` | browser_act |  | — | — |
+| `live_browser_extract` | browser_act |  | browser_interact | eve, kane, leon |
+| `live_browser_find` | browser_act |  | browser_interact | eve, kane, leon |
+| `live_browser_navigate` | browser_act |  | browser_interact | eve, kane, leon |
+| `live_browser_screenshot` | browser_act |  | browser_interact | eve, kane, leon |
+| `live_browser_scroll` | browser_act |  | browser_interact | eve, kane, leon |
+| `live_browser_state` | browser_act |  | browser_interact | eve, kane, leon |
+| `live_browser_type` | browser_act |  | browser_interact | eve, kane, leon |
+| `live_browser_wait` | browser_act |  | browser_interact | eve, kane, leon |
 | `lsp_definition` | lsp |  | — | — |
 | `lsp_document_symbols` | lsp |  | — | — |
 | `lsp_hover` | lsp |  | — | — |
 | `lsp_references` | lsp |  | — | — |
-| `mouse_click` | computer |  | desktop_operator | eve, leon, raven |
-| `mouse_move` | computer |  | desktop_operator | eve, leon, raven |
+| `mouse_click` | computer |  | desktop_operator | eve, kane, leon, raven |
+| `mouse_move` | computer |  | desktop_operator | eve, kane, leon, raven |
 | `multi_edit_file` | fs_write |  | — | — |
-| `note_user` | memory | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
+| `note_user` | memory | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
 | `platform_collect` | web |  | ecommerce_mind, general, vibe_selling, web_read | echo, echo_mira_voss, eve, kane, leon, luna, noah, shion, zero |
 | `platform_monitor` | web |  | ecommerce_mind, general, vibe_selling, web_read | echo, echo_mira_voss, eve, kane, leon, luna, noah, shion, zero |
 | `platform_read` | web |  | ecommerce_mind, general, vibe_selling, web_read | echo, echo_mira_voss, eve, kane, leon, luna, noah, shion, zero |
 | `platform_search` | web |  | ecommerce_mind, general, vibe_selling, web_read | echo, echo_mira_voss, eve, kane, leon, luna, noah, shion, zero |
-| `query_capability` | agent_meta | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
-| `query_skill` | agent_meta | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
+| `query_capability` | agent_meta | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
+| `query_skill` | agent_meta | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
 | `reach_doctor` | web |  | ecommerce_mind, general, vibe_selling, web_read | echo, echo_mira_voss, eve, kane, leon, luna, noah, shion, zero |
 | `react-best-practices` | agent_docs |  | — | — |
 | `read_background_output` | shell |  | shell | echo, eve, kane, leon, zero |
-| `read_file` | builtin | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
-| `read_file_range` | fs_search | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
+| `read_file` | builtin | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
+| `read_file_range` | fs_search | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
 | `read_shell_output` | shell |  | shell | echo, eve, kane, leon, zero |
-| `recall` | memory | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
-| `recall_scores` | memory | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
+| `recall` | memory | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
+| `recall_scores` | memory | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
 | `reconcile_candidate_patch` | delegation |  | — | — |
-| `remember` | memory | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
-| `revert_soul` | memory | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
+| `remember` | memory | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
+| `revert_soul` | memory | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
 | `run_tests` | code_quality |  | — | — |
 | `schedule_task` | cron |  | — | — |
-| `screen_capture` | computer |  | desktop_operator | eve, leon, raven |
-| `screen_info` | computer |  | desktop_operator | eve, leon, raven |
+| `screen_capture` | computer |  | desktop_operator | eve, kane, leon, raven |
+| `screen_info` | computer |  | desktop_operator | eve, kane, leon, raven |
 | `screenshot_web_full_page` | kimi_compat |  | — | — |
-| `search_capabilities` | agent_meta | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
+| `search_capabilities` | agent_meta | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
 | `search_image_by_image` | kimi_compat |  | — | — |
 | `search_image_by_text` | kimi_compat |  | — | — |
-| `search_skills` | agent_meta | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
-| `show_ui` | visual | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
+| `search_skills` | agent_meta | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
+| `show_ui` | visual | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
 | `show_visual` | visual |  | — | — |
-| `todo_read` | agent_meta | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
-| `todo_write` | agent_meta | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
-| `tree` | fs_search | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
+| `todo_read` | agent_meta | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
+| `todo_write` | agent_meta | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
+| `tree` | fs_search | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
 | `typescript-best-practices` | agent_docs |  | — | — |
-| `update_soul` | memory | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
-| `use_capability` | agent_meta | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
-| `use_chatgpt_connector` | builtin | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
-| `visual_guidelines` | visual | ✅ | — | build-agent, echo, echo_mira_voss, eve, kane, leon, luna, noah, policy-test-member, raven, research-agent, shion, zero |
+| `update_soul` | memory | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
+| `use_capability` | agent_meta | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
+| `use_chatgpt_connector` | builtin | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
+| `visual_guidelines` | visual | ✅ | — | echo, echo_mira_voss, eve, kane, leon, luna, noah, raven, shion, zero |
 | `visual_status` | visual |  | — | — |
 | `web_fetch` | web |  | ecommerce_mind, general, vibe_selling, web_read | echo, echo_mira_voss, eve, kane, leon, luna, noah, shion, zero |
 | `web_search` | web |  | ecommerce_mind, general, vibe_selling, web_read | echo, echo_mira_voss, eve, kane, leon, luna, noah, shion, zero |

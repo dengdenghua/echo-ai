@@ -42,8 +42,10 @@ export const koKR: Translations = {
     notAvailableInDemoMode: "데모 모드에서는 사용할 수 없습니다",
     loading: "로딩 중...",
     error: "오류",
+    skipToMainContent: "본문으로 건너뛰기",
     copy: "복사",
     copied: "복사됨",
+    tableContents: "표 내용",
     version: "버전",
     lastUpdated: "마지막 업데이트",
     code: "코드",
@@ -115,7 +117,7 @@ export const koKR: Translations = {
 
   // Input Box
   inputBox: {
-    placeholder: "오늘 무엇을 도와드릴까요?",
+    placeholder: "원하는 작업을 입력하세요 — @ 파일 참조, / 스킬",
     mode: "모드",
     flashMode: "채팅",
     flashModeDescription: "빠른 응답",
@@ -1135,7 +1137,7 @@ export const koKR: Translations = {
       legacyOnDemandAttachments:
         "이전 역할 대화에서는 더 이상 직접 실행하지 않습니다. 새 작업에서 파일을 다시 첨부한 뒤 전송하세요.",
       placeholderCode: "수정, 디버그 또는 검증할 프로젝트 작업을 설명하세요...",
-      placeholderNew: "구현, 생성, 디버그 또는 검증할 작업을 설명하세요...",
+      placeholderNew: "원하는 작업을 입력하세요 — @ 파일 참조, / 스킬",
       placeholderEcho: "그냥 말하세요: 진행 확인, 작업 위임, 구독 요약...",
     },
     recorder: {
@@ -1923,6 +1925,9 @@ export const koKR: Translations = {
     humanSave: "페이지 저장",
     humanCancel: "변경 취소",
     humanSaved: "페이지 변경 사항을 저장했습니다",
+    humanSaving: "저장 중…",
+    humanSaveUnconfirmed:
+      "저장이 확인되지 않았습니다. 편집 내용은 유지됩니다. 파일을 확인한 후 다시 시도하세요.",
     humanUndo: "마지막 저장 실행 취소",
     humanRestored: "저장 전 버전으로 복원했습니다",
     humanConflict:
@@ -2000,8 +2005,9 @@ export const koKR: Translations = {
     navIntelligence: "자동화",
     navAssistant: "어시스턴트",
     navPaperTrading: "모의 주식투자",
+    navSecurities: "증권 워크벤치",
     navPaperTradingDesc: "플랫폼 배자판 · 모의 거래(페이지 플러그인)",
-    navCommunity: "커뮤니티",
+    navCommunity: "광장",
     navMcp: "MCP",
     navEvolution: "자기 진화",
     navMail: "메일",
@@ -2009,7 +2015,7 @@ export const koKR: Translations = {
     navDesign: "디자인 캔버스",
     navNarrative: "스토리 공방",
     navPlugins: "플러그인",
-    navHR: "인재",
+    navHR: "HUB",
     navDesktopOrganizer: "데스크톱 정리",
     navArchitecture: "아키텍처",
     groupTools: "도구",
@@ -2100,7 +2106,7 @@ export const koKR: Translations = {
     modulePinned: "항상 표시",
     moduleGroupWorkspace: "워크스페이스",
     moduleGroupKnowledge: "지식 및 스토리지",
-    moduleGroupCommunity: "커뮤니티",
+    moduleGroupCommunity: "광장",
     moduleGroupGrowth: "성장",
     sectionTaskHistory: "작업 기록",
     noTaskHistory: "이전 작업이 없습니다",
@@ -3744,7 +3750,7 @@ export const koKR: Translations = {
       gepaDryRunBadge: "미리 보기",
       gepaAutoApplyBadge: "자동 적용",
       gepaDryRunHint:
-        "💡 GEPA가 dry-run 상태입니다. ECHO_GEPA_AUTO_APPLY=1로 설정해야 실제로 recipe 가중치가 업데이트됩니다.",
+        "GEPA가 dry-run 상태입니다. ECHO_GEPA_AUTO_APPLY=1로 설정해야 실제로 recipe 가중치가 업데이트됩니다.",
       notGenerated: "생성되지 않음",
       camouflageTitle: "프롬프트 진화(모델 기반)",
       camouflageDescription:
@@ -4159,13 +4165,7 @@ export const koKR: Translations = {
       deleteFailed: "모델 삭제에 실패했습니다",
       systemDefault: "시스템 기본값",
       setAsDefault: "기본값으로 설정",
-      noOfficialModels: "공식 모델을 찾을 수 없습니다",
-      gatewayHosted: "공식 모델 게이트웨이에서 호스팅",
       accountNotLinked: "계정이 연결되지 않음",
-      gatewayNotEnabled: "공식 모델 게이트웨이가 활성화되지 않음",
-      officialModels: "공식 모델",
-      officialModelsHint:
-        "공식 모델은 시스템에서 호스팅되며 API 키가 필요하지 않습니다",
       modelCount: (count: number) => `${count} 개의 모델`,
       modelList: {
         label: "모델 목록",
@@ -4227,20 +4227,6 @@ export const koKR: Translations = {
         tencent: "텐센트 클라우드 · 혼위안",
         volcengine: "화산 엔진 · 더우바오 (Ark)",
       },
-    },
-    echoMix: {
-      title: "Echo Mix · 멀티 모델 협업",
-      description:
-        "2개 이상의 모델을 proposer(독립적으로 초안 작성, 도구 없음)로 선택하고, aggregator를 하나 선택해 최종 답변을 합칩니다. 채팅에서 “Echo Mix”를 선택하면 이 설정을 사용하며, proposer 풀이 비어 있으면 기본 모델 × 수량으로 동작합니다.",
-      proposersLabel: "Proposers(초안을 작성하는 모델)",
-      noCandidates: "선택 가능한 모델이 없습니다",
-      aggregatorLabel: "Aggregator",
-      aggregatorDefault: "기본값",
-      nLabel: "풀이 없을 때 수량",
-      saveButton: "저장",
-      saveSuccess: "Echo Mix 설정이 저장되었습니다",
-      saveFailed: (status: number) => `저장 실패 (${status})`,
-      saveFailedFallback: "저장 실패",
     },
     dialog: {
       dragToResize: "드래그하여 크기 조정",
@@ -5061,7 +5047,7 @@ export const koKR: Translations = {
       searchOrUrl: "검색 또는 URL 입력",
       siteInfo: "사이트 정보",
       siteInfoDesc:
-        "로그인 상태, 쿠키, 로컬 데이터는 ECHO AI 브라우저에 유지되며 탭 간에 공유됩니다.",
+        "로그인 상태, 쿠키, 로컬 데이터는 AI 브라우저에 유지되며 탭 간에 공유됩니다.",
       clearData: "데이터 지우기",
       openExternally: "외부에서 열기",
       confirmClearSiteData:
@@ -6853,27 +6839,13 @@ export const koKR: Translations = {
   // Model Picker
   modelPicker: {
     selectModel: "모델 선택",
-    tabOfficial: "Official",
     tabCustom: "Custom",
     addModel: "모델 추가",
     noCustomModels: "커스텀 모델 없음",
-    openCodeZenEmpty: "OpenCode Zen이 연결되지 않았습니다. 모델을 고르지 않으면 Zen 무료 모델을 사용하며, 연결하면 여기서 더 많은 모델을 고를 수 있습니다.",
+    openCodeZenEmpty: "OpenCode Zen이 연결되지 않았습니다. 먼저 설정에서 OpenCode Zen을 연결하면(무료, API 키 필요) 여기서 모델을 고를 수 있습니다.",
     openCodeGoEmpty: "OpenCode Go 요금제가 연결되지 않았습니다. 연결하면 요금제 모델이 여기에 표시됩니다.",
-    officialEmpty: "사용할 수 있는 공식 모델이 없습니다.",
     connectOpenCode: "OpenCode 연결",
-    officialDisabled:
-      "공식 모델이 비활성화되었습니다. 설정에서 공식 모델 서비스를 활성화하세요.",
-    loginRequired: "로그인 필요",
-    enabling: "활성화 중…",
-    clickToEnable: "비활성화됨 · 클릭하여 활성화",
-    recommended: "Recommended",
-    bindAccountFirst: "먼저 로그인하세요",
-    bindAccountDesc:
-      "로그인 페이지에서 전화번호로 로그인 후 공식 모델을 활성화할 수 있습니다.",
-    modelEnabled: (name: string) => `${name} 활성화됨`,
-    enableFailed: "활성화 실패",
-    enableFailedWithMessage: (msg: string) => `활성화 실패: ${msg}`,
-    autoModelLabel: "Auto",
+    autoModelLabel: "자동",
     autoModelDescription: "시스템이 작업별로 최적의 모델을 선택하게 합니다",
     autoModelBadge: "Smart",
     freeBadge: "무료",
@@ -6893,6 +6865,9 @@ export const koKR: Translations = {
     privacyUnavailable:
       "개인정보 설정을 읽지 못했습니다. 다시 시도한 후 변경하세요.",
     creditsBalance: "크레딧 잔액",
+    autoLoginTitle: "시작 시 로컬 계정으로 자동 로그인",
+    autoLoginDescription:
+      "매번 클릭하지 않고 시작 후 바로 로컬 계정으로 들어갑니다.",
     octAccount: "공식 계정",
     available: "사용 가능",
     refreshing: "새로고침 중",
@@ -6902,7 +6877,7 @@ export const koKR: Translations = {
     expiredOrFrozen: "만료됨 / 동결됨",
     expired: "만료됨",
     creditsDescription:
-      "크레딧은 시스템에서 관리합니다. 채팅에서 공식 모델을 사용하면 배율에 따라 크레딧이 차감됩니다.",
+      "크레딧은 시스템에서 관리합니다.",
     creditsRefreshed: "크레딧이 새로고침되었습니다",
     refreshFailed: "새로고침에 실패했습니다",
     primaryAccount: "기본",
@@ -7746,7 +7721,7 @@ export const koKR: Translations = {
     noConcurrentTasksHint:
       "병렬 협업이 필요한 작업을 시작하면, 서브 Agent의 스킬 호출이 여기에 실시간으로 표시됩니다.",
     nestedSseNote:
-      "참고: 중첩된 sub_tool_start 이벤트는 채팅 SSE 내에 있습니다(단일 턴 내). 여기에 표시되는 것은 전역 저널 Step 이벤트 스트림입니다.",
+      "참고: 중첩된 도구 호출 상세 내역은 대화 스트림에 표시되며, 여기에는 전역 단계 이벤트가 표시됩니다.",
     journalEventStream: "저널 이벤트 스트림",
     // Tab names
     tabRuns: "실행",
@@ -7818,11 +7793,20 @@ export const koKR: Translations = {
     runReviewMetricTraj: (count) => `${count}개 궤적`,
     runReviewMetricRecipes: (count) => `${count}개 레시피`,
     // Regeneration panel
+    refresh: "새로고침",
     loading: "로드 중…",
     errorPrefix: "오류:",
     crossTenantAdminRequired: "테넌트 간 관리자 권한이 필요합니다.",
     trajectoryTotal: "전체 궤적",
     failureCount: "실패 수",
+    strategyLabels: {
+      intel_scan: "정보 스캔",
+      react_loop: "추론 루프",
+      native_tool_loop: "네이티브 도구 루프",
+      swarm: "멀티 에이전트 협업",
+      computer_use: "데스크톱 제어",
+      default: "기본",
+    },
     regenProducers: {
       skillForge: "SkillForge",
       skillForgeHint: "성공적인 궤적에서 추출한 재사용 가능한 스킬",
@@ -7841,7 +7825,7 @@ export const koKR: Translations = {
     latestCompose: "최신 컨텍스트 조합",
     noComposeRecords: "아직 컨텍스트 조합 기록이 없습니다",
     noComposeRecordsHint:
-      "planner가 ContextComposer.compose()를 호출하면 데이터가 나타납니다.",
+      "대화나 작업을 실행하면 예산 영역별 사용량이 여기에 표시됩니다.",
     total: "합계",
     historyPrefix: "기록 · 최근",
     hemolymphTable: {
@@ -8259,9 +8243,9 @@ export const koKR: Translations = {
 
   // Login page
   loginPage: {
-    appSubtitle: "로그인하여 에이전트 + 공식 모델 사용",
+    appSubtitle: "로그인하여 에이전트 사용",
     checkingProviders: "로그인 방법 확인 중…",
-    noProvidersTitle: "⚠️ 서버에 활성화된 로그인 방법이 없습니다",
+    noProvidersTitle: "서버에 활성화된 로그인 방법이 없습니다",
     noProvidersHint: "계정 로그인 또는 로컬 인증을 활성화하세요",
     tabPhone: "📱 전화번호",
     tabLocal: "💻 로컬",
@@ -8283,7 +8267,7 @@ export const koKR: Translations = {
     loginButton: "로그인",
     spinnerWait: "잠시만 기다려 주세요",
     localBanner:
-      "⚠️ 비밀번호 없음 · 사용자 이름을 입력하여 로그인 · 로컬/인트라넷 전용",
+      "비밀번호 없음 · 사용자 이름을 입력하여 로그인 · 로컬/인트라넷 전용",
     usernameLabel: "사용자 이름",
     displayNameLabel: "표시 이름 (선택 사항)",
     loggingIn: "로그인 중…",
@@ -8347,7 +8331,7 @@ export const koKR: Translations = {
         "회원가입 또는 로그인 불필요",
         "사용자 지정 모델 구성 사용 가능",
         "데이터는 로컬 브라우저에만 저장됩니다",
-        "크레딧 시스템 또는 공식 모델 없음",
+        "크레딧 시스템 없음",
       ],
     },
     errors: {
@@ -9270,7 +9254,6 @@ export const koKR: Translations = {
     header: {
       workspaceTooltip: "작업 공간 열기",
       brand: "ECHO AI",
-      accountModels: "공식 모델",
       desktopAssistant: "데스크톱 도우미",
       desktopCount: (count) => `데스크톱 ${count || "--"}`,
       market: "마켓",

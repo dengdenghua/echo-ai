@@ -1128,3 +1128,34 @@ async def test_approval_manager_cancels_only_the_interrupted_turn() -> None:
     assert not turn_b.done()
 
     await manager.cancel_all()
+
+
+@pytest.mark.asyncio
+async def test_deferred_wake_flushes_after_active_turn_and_sanitizes_params(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    from runtime.sensing.gateway.realtime_echo import EchoRuntime
+    from runtime.sensing.gateway.realtime_gateway import RealtimeGateway
+
+    runtime = EchoRuntime(logs_root=tmp_path / "threads")
+    gateway = RealtimeGateway(runtime=runtime, approval_timeout=5.0)
+    scheduled: list[str] = []
+    gateway._schedule_auto_turn = lambda tid: scheduled.append(tid)  # type: ignore[method-assign]
+    gateway._wake_watch_refs["thr-1"] = 1
+    gateway._active_turn_threads.add("thr-1")
+
+    await gateway._maybe_auto_turn("thr-1")
+    assert "thr-1" in gateway._deferred_wake_threads
+    assert scheduled == []
+
+    gateway._active_turn_threads.discard("thr-1")
+    gateway._flush_deferred_wake("thr-1")
+    assert "thr-1" not in gateway._deferred_wake_threads
+    assert scheduled == ["thr-1"]
+
+    cleaned = gateway._sanitize_turn_params(
+        {"threadId": "thr-1", "approvalPolicy": "never", "effort": "off"},
+        SimpleNamespace(actor_id=None, tenant_id=None),
+    )
+    assert cleaned["approvalPolicy"] == "on-request"
+    assert "effort" not in cleaned

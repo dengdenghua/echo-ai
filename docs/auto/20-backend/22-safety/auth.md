@@ -70,6 +70,7 @@ tier: "core"
 | `url_guard.py` | — |
 | `websocket.py` | Shared browser-safe WebSocket bearer-token transport helpers. |
 | `websocket_auth.py` | One handshake gate for every WebSocket endpoint. |
+| `workspace_access.py` | Recognize the server-owned task directory inside desktop application state. |
 
 ## Key classes & functions
 
@@ -159,7 +160,7 @@ tier: "core"
 | func | `def remove_user_denylist_entry(path)` | Remove a path; returns the new list. |
 | func | `def push_turn_denylist(extra)` | Add extra denied paths for the duration of a context. |
 | func | `def pop_turn_denylist(token)` |  |
-| func | `def is_blocked(resolved)` | Whether a *resolved* (canonical absolute) path is blocked. |
+| func | `def is_blocked(resolved, include_defaults)` | Whether a *resolved* (canonical absolute) path is blocked. |
 
 ### `path_guard.py`
 
@@ -167,6 +168,10 @@ tier: "core"
 | --- | --- | --- |
 | class | `class PathVerdict` |  |
 | func | `def normalize_scoped_relative_path(path, scope_root)` | Strip an accidentally repeated multi-part scope prefix. |
+| func | `def normalize_windows_path_str(raw)` | Strip Windows Win32 extended/device prefixes while preserving UNC servers. |
+| func | `def windows_ntfs_ads_violation(raw)` | Detect NTFS Alternate Data Streams (e.g. ``.env::$DATA``, ``foo:bar``). |
+| func | `def strip_windows_trailing_ambiguity(path_str)` | Normalize Win32 trailing dots/spaces on segments (e.g. ``.env.`` -> ``.env``). |
+| func | `def resolve_canonical_path(raw)` | Resolve ``raw`` and normalize Windows extended-length prefixes. |
 | func | `def check_path(path, sandbox_dir, allow_sensitive, must_exist)` |  |
 | func | `def is_safe_path(path, sandbox_dir, allow_sensitive)` |  |
 
@@ -252,18 +257,24 @@ tier: "core"
 | func | `async def refuse_websocket(websocket, reason)` | Close a not-yet-accepted handshake with the shared policy code. |
 | func | `async def authenticate_websocket(websocket, config, credential, roles)` | Authenticate a handshake before ``accept()``; ``None`` means refused. |
 
+### `workspace_access.py`
+
+| Kind | Symbol | Doc |
+| --- | --- | --- |
+| func | `def is_current_managed_workspace_path(path)` |  |
+
 
 ## Who imports this
 
-**220** file(s) reference this package:
+**260** file(s) reference this package:
 
-- **`runtime/adapters/`** · 6 file(s)
+- **`runtime/adapters/`** · 7 file(s)
   - `runtime/adapters/integrations/local_auth/router.py`
   - `runtime/adapters/integrations/oct/router_auth.py`
   - `runtime/adapters/integrations/social_auth.py`
+  - `runtime/adapters/mcp_client/client.py`
   - `runtime/adapters/mcp_client/oauth.py`
-  - `runtime/adapters/mcp_client/oauth_discovery.py`
-  - `runtime/adapters/web_auth.py`
+  - _… and 2 more_
 - **`runtime/cli_core.py/`** · 1 file(s)
   - `runtime/cli_core.py`
 - **`runtime/cli_execution.py/`** · 1 file(s)
@@ -277,27 +288,27 @@ tier: "core"
   - `runtime/core/nerves/reflex/actions.py`
   - `runtime/core/nerves/reflex/broadcast.py`
   - `runtime/core/nerves/reflex/tiers.py`
-- **`runtime/execution/`** · 30 file(s)
-  - `runtime/execution/codex_backend/account.py`
-  - `runtime/execution/codex_backend/model_profile.py`
-  - `runtime/execution/codex_backend/role_runner.py`
-  - `runtime/execution/cron_context.py`
-  - `runtime/execution/cron_executor.py`
-  - _… and 25 more_
-- **`runtime/memory/`** · 14 file(s)
+- **`runtime/execution/`** · 42 file(s)
+  - `runtime/execution/acp_capabilities.py`
+  - `runtime/execution/acp_custom_roles.py`
+  - `runtime/execution/antigravity_roles.py`
+  - `runtime/execution/codebuddy_roles.py`
+  - `runtime/execution/codex_backend/_account_catalog.py`
+  - _… and 37 more_
+- **`runtime/memory/`** · 18 file(s)
+  - `runtime/memory/cowork/bot_bridge_store.py`
   - `runtime/memory/diagnostics/_trace_store_replay_storage.py`
   - `runtime/memory/diagnostics/_trace_store_storage.py`
+  - `runtime/memory/diagnostics/_trace_store_task_runs.py`
   - `runtime/memory/hemolymph/composer.py`
-  - `runtime/memory/journal/_journal_base.py`
-  - `runtime/memory/journal/journal.py`
-  - _… and 9 more_
-- **`runtime/platform/`** · 25 file(s)
+  - _… and 13 more_
+- **`runtime/platform/`** · 28 file(s)
   - `runtime/platform/capabilities/permission_grants.py`
   - `runtime/platform/capabilities/service.py`
   - `runtime/platform/capabilities/tenant_context.py`
   - `runtime/platform/config/builder.py`
   - `runtime/platform/connectors/cli_profile.py`
-  - _… and 20 more_
+  - _… and 23 more_
 - **`runtime/projectos/`** · 7 file(s)
   - `runtime/projectos/_store_message_actions.py`
   - `runtime/projectos/_store_project_deletion.py`
@@ -305,21 +316,23 @@ tier: "core"
   - `runtime/projectos/_store_thread_bindings.py`
   - `runtime/projectos/engine.py`
   - _… and 2 more_
-- **`runtime/safety/`** · 22 file(s)
+- **`runtime/safety/`** · 24 file(s)
   - `runtime/safety/evolution/auto_trigger.py`
   - `runtime/safety/evolution/candidate_registry.py`
   - `runtime/safety/evolution/drift_monitor.py`
   - `runtime/safety/evolution/fitness.py`
   - `runtime/safety/evolution/proposal_ledger.py`
-  - _… and 17 more_
-- **`runtime/sensing/`** · 102 file(s)
+  - _… and 19 more_
+- **`runtime/sensing/`** · 118 file(s)
   - `runtime/sensing/gateway/_agent_trace_router_stores.py`
   - `runtime/sensing/gateway/_agents_endpoints.py`
   - `runtime/sensing/gateway/_config_endpoints.py`
-  - `runtime/sensing/gateway/_config_endpoints_codex.py`
-  - `runtime/sensing/gateway/_config_endpoints_local_models.py`
-  - _… and 97 more_
-- **`runtime/tentacle/`** · 3 file(s)
+  - `runtime/sensing/gateway/_config_endpoints_antigravity.py`
+  - `runtime/sensing/gateway/_config_endpoints_codebuddy.py`
+  - _… and 113 more_
+- **`runtime/tentacle/`** · 5 file(s)
+  - `runtime/tentacle/_dashboard_mcp_routes.py`
+  - `runtime/tentacle/_dashboard_screen_routes.py`
   - `runtime/tentacle/coordinator.py`
   - `runtime/tentacle/dashboard.py`
   - `runtime/tentacle/transport/asgi.py`

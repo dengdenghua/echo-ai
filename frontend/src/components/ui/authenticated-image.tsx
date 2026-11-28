@@ -1,14 +1,25 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+  type ImgHTMLAttributes,
+} from "react";
 
 import { swallow } from "@/core/utils/log";
-import { authHeaders, getToken } from "@/core/auth/api";
+import { untypedApi } from "@/core/api/request";
+import { getToken } from "@/core/auth/api";
 import { getBackendTransportBaseURL } from "@/core/config";
 
-interface AuthenticatedImageProps {
+interface AuthenticatedImageProps extends Omit<
+  ImgHTMLAttributes<HTMLImageElement>,
+  "src" | "alt"
+> {
   src: string;
   alt: string;
   className?: string;
   fallback?: ReactNode;
+  loadingFallback?: ReactNode;
 }
 
 function normalizeImageSrc(src: string): string {
@@ -66,6 +77,9 @@ export function AuthenticatedImage({
   alt,
   className,
   fallback = null,
+  loadingFallback = null,
+  onError,
+  ...imageProps
 }: AuthenticatedImageProps) {
   const normalizedSrc = useMemo(() => {
     const normalized = normalizeImageSrc(src);
@@ -113,13 +127,12 @@ export function AuthenticatedImage({
 
     async function loadProtectedImage() {
       try {
-        const res = await fetch(normalizedSrc, {
-          headers: authHeaders(),
+        const res = await untypedApi.fetch("get", normalizedSrc, {
+          reason: "Fetch authenticated image blob",
+          baseUrl: "",
           cache: "no-store",
+          errorMessage: (f) => `Failed to load image: ${f.status}`,
         });
-        if (!res.ok) {
-          throw new Error(`Failed to load image: ${res.status}`);
-        }
         const blob = await res.blob();
         if (cancelled) return;
         revokedUrl = URL.createObjectURL(blob);
@@ -143,16 +156,21 @@ export function AuthenticatedImage({
     };
   }, [normalizedSrc]);
 
-  if (failed || !resolvedSrc) {
+  if (failed) {
     return <>{fallback}</>;
   }
+  if (!resolvedSrc) return <>{loadingFallback}</>;
 
   return (
     <img
+      {...imageProps}
       src={resolvedSrc}
       alt={alt}
       className={className}
-      onError={() => setFailed(true)}
+      onError={(event) => {
+        setFailed(true);
+        onError?.(event);
+      }}
     />
   );
 }

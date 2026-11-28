@@ -31,7 +31,13 @@ export type ThreadSummary = {
 /** Subset of ``AgentRunState`` (components/workspace/agent-run-status.ts)
  *  that a sidebar thread row can display. Declared as a literal union so
  *  this core module does not depend on the components layer. */
-export type ThreadRunStatus = "running" | "waiting" | "pending" | "error";
+export type ThreadRunStatus =
+  | "running"
+  | "waiting"
+  | "pending"
+  | "error"
+  /** The last turn could not start because no model is connected yet. */
+  | "setup";
 
 export function syncThreadAgentSelection(agents: string[]) {
   if (agents.length !== 1) return;
@@ -188,13 +194,14 @@ export function teamTaskRunStatus(
 }
 
 export function normalizeThreadRunStatus(
-  status: "running" | "waiting" | "pending" | "error" | "done" | null,
+  status: "running" | "waiting" | "pending" | "error" | "setup" | "done" | null,
 ): ThreadRunStatus | null {
   if (
     status === "running" ||
     status === "waiting" ||
     status === "pending" ||
-    status === "error"
+    status === "error" ||
+    status === "setup"
   ) {
     return status;
   }
@@ -223,6 +230,7 @@ export function mergeThreadRunStatus(
     waiting: 3,
     running: 2,
     pending: 1,
+    setup: 0,
   };
   if (!current) return next;
   return priority[next] > priority[current] ? next : current;
@@ -412,6 +420,28 @@ function truncateThreadTitle(title: string): string {
   return title.length > 60 ? `${title.slice(0, 58)}...` : title;
 }
 
+const HEADLINE_MAX = 32;
+
+/** A prompt's headline: its first clause, cut at a comma or colon when still
+ *  long (mirrors runtime/memory/threads/session_title.fallback_headline). */
+export function threadHeadline(text: string): string {
+  let headline = text.trim();
+  const end = /[。！？!?；;\n]|\.(?=\s)/.exec(headline);
+  if (end && end.index >= 4) headline = headline.slice(0, end.index);
+  headline = headline.replace(/\s+/g, " ").trim();
+  if (headline.length > HEADLINE_MAX) {
+    const breaks = [...headline.matchAll(/[，,：:、]/g)]
+      .map((match) => match.index)
+      .filter((index) => index >= 6 && index <= HEADLINE_MAX);
+    const cut = breaks[breaks.length - 1];
+    headline =
+      cut !== undefined
+        ? headline.slice(0, cut)
+        : `${headline.slice(0, HEADLINE_MAX - 1)}…`;
+  }
+  return headline.replace(/^[\s，,：:、]+|[\s，,：:、]+$/g, "") || text.trim();
+}
+
 /** Best-effort thread title from `values`: first user message content,
  *  truncated. Falls back to metadata.title or a short thread-id. */
 export function deriveThreadTitle(thread: {
@@ -427,7 +457,7 @@ export function deriveThreadTitle(thread: {
   const projectedTitle = threadTitleFromContent(
     thread.values?.["sidebar_title_source"],
   );
-  if (projectedTitle) return truncateThreadTitle(projectedTitle);
+  if (projectedTitle) return threadHeadline(projectedTitle);
 
   const messages = thread.values?.["messages"];
   if (Array.isArray(messages)) {
@@ -439,7 +469,7 @@ export function deriveThreadTitle(thread: {
       ) {
         const content = (m as Record<string, unknown>).content;
         const title = threadTitleFromContent(content);
-        if (title) return truncateThreadTitle(title);
+        if (title) return threadHeadline(title);
       }
     }
   }
@@ -491,13 +521,16 @@ export function activeTeamTaskRoomId(
   if (firstString(metadata["mode"], values["mode"]) !== "team") {
     return null;
   }
-  return firstString(
+  const explicitRoomId = firstString(
     metadata["team_room_id"],
     metadata["room_id"],
     values["team_room_id"],
     values["room_id"],
-    thread?.thread_id,
   );
+  if (explicitRoomId) return explicitRoomId;
+  const fallbackId = firstString(thread?.thread_id);
+  if (!fallbackId) return null;
+  return fallbackId.startsWith("collab-") ? fallbackId : `collab-${fallbackId}`;
 }
 
 export function syncedSidebarPathname(

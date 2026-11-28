@@ -105,7 +105,15 @@ async def test_real_udp_discovery_uses_source_address_and_never_imports_credenti
             while not discovery.devices:
                 await asyncio.sleep(0.01)
         assert discovery.snapshot()["devices"] == [
-            {"id": "phone", "name": "Pixel", "platform": "android", "address": "127.0.0.1"}
+            {
+                "id": "phone",
+                "name": "Pixel",
+                "platform": "android",
+                "address": "127.0.0.1",
+                "brand": "",
+                "model": "",
+                "appVersion": "",
+            }
         ]
         discovery.devices["phone"]["seen"] -= 21
         assert discovery.snapshot()["devices"] == []

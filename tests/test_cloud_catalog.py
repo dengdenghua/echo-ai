@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from runtime.platform.plugins import cloud_catalog, install_errors
+from runtime.platform.plugins import _cloud_catalog_support, cloud_catalog, install_errors
 from runtime.platform.plugins.cloud_catalog import CloudCatalog
 
 
@@ -32,14 +32,14 @@ def test_individual_skill_download_is_verified_and_cached(tmp_path, monkeypatch)
             }
         ]
     }
-    monkeypatch.setattr(cloud_catalog, "CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setattr(_cloud_catalog_support, "CACHE_DIR", tmp_path / "cache")
     calls = []
 
     def fetch(url, **kwargs):
         calls.append(url)
         return body
 
-    monkeypatch.setattr(cloud_catalog, "fetch_public_https_bytes", fetch)
+    monkeypatch.setattr(_cloud_catalog_support, "fetch_public_https_bytes", fetch)
     monkeypatch.setattr(
         cat, "_archive_path", lambda: pytest.fail("must not download the full archive")
     )
@@ -63,8 +63,8 @@ def test_individual_skill_rejects_hash_mismatch(tmp_path, monkeypatch):
             }
         ]
     }
-    monkeypatch.setattr(cloud_catalog, "CACHE_DIR", tmp_path)
-    monkeypatch.setattr(cloud_catalog, "fetch_public_https_bytes", lambda *a, **k: b"bad")
+    monkeypatch.setattr(_cloud_catalog_support, "CACHE_DIR", tmp_path)
+    monkeypatch.setattr(_cloud_catalog_support, "fetch_public_https_bytes", lambda *a, **k: b"bad")
     with pytest.raises(ValueError, match="checksum mismatch"):
         cat.install_skill("bad", skills_dir=tmp_path / "installed")
     assert not (tmp_path / "installed/bad").exists()
@@ -265,8 +265,8 @@ class TestArchiveDownload:
             observed["max_bytes"] = max_bytes
             return b"archive"
 
-        monkeypatch.setattr(cloud_catalog, "CACHE_DIR", tmp_path)
-        monkeypatch.setattr(cloud_catalog, "fetch_public_https_bytes", _download)
+        monkeypatch.setattr(_cloud_catalog_support, "CACHE_DIR", tmp_path)
+        monkeypatch.setattr(_cloud_catalog_support, "fetch_public_https_bytes", _download)
 
         path = CloudCatalog("plugins", use_remote=False, use_cache=False)._archive_path()
 
@@ -283,8 +283,8 @@ class TestArchiveDownload:
                 "404", request=request, response=httpx.Response(404, request=request)
             )
 
-        monkeypatch.setattr(cloud_catalog, "CACHE_DIR", tmp_path)
-        monkeypatch.setattr(cloud_catalog, "fetch_public_https_bytes", _missing)
+        monkeypatch.setattr(_cloud_catalog_support, "CACHE_DIR", tmp_path)
+        monkeypatch.setattr(_cloud_catalog_support, "fetch_public_https_bytes", _missing)
 
         with pytest.raises(cloud_catalog.ContentPackUnavailableError, match="尚未在云端发布"):
             CloudCatalog("plugins", use_remote=False, use_cache=False)._archive_path()
@@ -534,6 +534,91 @@ class TestSyncCodexCache:
         n2 = codex_discovery.sync_codex_cache_to_echo(source=legacy, dest=dest)
         assert n2 == 0
 
+    def test_sync_skips_superseded_codex_plugins(self, tmp_path):
+        from runtime.platform.plugins import codex_discovery
+
+        legacy = tmp_path / "legacy-cache"
+        for name in ("browser", "chrome", "documents", "work-pets", "figma"):
+            d = legacy / "openai" / name / "1.0.0" / ".codex-plugin"
+            d.mkdir(parents=True)
+            (d / "plugin.json").write_text(
+                json.dumps({"name": name, "version": "1.0.0"}), encoding="utf-8"
+            )
+        dest = tmp_path / "echo-codex"
+        n = codex_discovery.sync_codex_cache_to_echo(source=legacy, dest=dest)
+        assert n == 1
+        assert (dest / "figma" / ".codex-plugin" / "plugin.json").exists()
+        for excluded in ("browser", "chrome", "documents", "work-pets"):
+            assert not (dest / excluded).exists()
+
+
+def test_cloud_catalog_filters_superseded_and_connector_duplicate_codex_items():
+    cat = CloudCatalog("plugins", use_remote=False, use_cache=False)
+    cat._store = {
+        "items": [
+            {"id": "wb_github", "plugin": "github", "kind": "connector", "version": "1.0.0"},
+            {"id": "wb_notion", "plugin": "notion", "kind": "connector", "version": "1.0.0"},
+            {
+                "id": "wb_linear-mcp",
+                "plugin": "linear-mcp",
+                "kind": "connector",
+                "version": "1.0.0",
+            },
+            {"id": "wb_canva-ai", "plugin": "canva-ai", "kind": "connector", "version": "1.0.0"},
+            {
+                "id": "codex_github",
+                "plugin": "github",
+                "source": "codex",
+                "kind": "plugin",
+                "version": "1.0.0",
+            },
+            {
+                "id": "codex_notion",
+                "plugin": "notion",
+                "source": "codex",
+                "kind": "plugin",
+                "version": "1.0.0",
+            },
+            {
+                "id": "codex_linear",
+                "plugin": "linear",
+                "source": "codex",
+                "kind": "plugin",
+                "version": "1.0.0",
+            },
+            {
+                "id": "codex_canva",
+                "plugin": "canva",
+                "source": "codex",
+                "kind": "plugin",
+                "version": "1.0.0",
+            },
+            {
+                "id": "codex_browser",
+                "plugin": "browser",
+                "source": "codex",
+                "kind": "plugin",
+                "version": "1.0.0",
+            },
+            {
+                "id": "codex_figma",
+                "plugin": "figma",
+                "source": "codex",
+                "kind": "plugin",
+                "version": "1.0.0",
+            },
+        ]
+    }
+    ids = {item["id"] for item in cat.items()}
+    assert {"wb_github", "wb_notion", "wb_linear-mcp", "wb_canva-ai", "codex_figma"}.issubset(ids)
+    assert not ids & {
+        "codex_github",
+        "codex_notion",
+        "codex_linear",
+        "codex_canva",
+        "codex_browser",
+    }
+
 
 def test_builtin_catalog_entries_use_current_brand_author():
     """Market cards print ``来自 <author>``; retired names must not resurface."""
@@ -545,3 +630,74 @@ def test_builtin_catalog_entries_use_current_brand_author():
         for entry in group
     }
     assert not authors & {"EchoAI", "EchoOS", "Octopus"}
+
+
+def test_cloud_skills_endpoint_curates_echo_source_and_preserves_unfiltered():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from runtime.execution.suckers.registry import SkillRegistry
+    from runtime.platform.plugins.codex_exclusions import ECHO_CURATED_HIDDEN_SKILLS
+    from runtime.sensing.gateway import agent_world_router
+
+    app = FastAPI()
+    app.include_router(agent_world_router.create_agent_world_router(skill_registry=SkillRegistry()))
+    client = TestClient(app)
+
+    curated_resp = client.get(
+        "/api/agent-market/cloud/skills", params={"source": "echo", "limit": 500}
+    )
+    assert curated_resp.status_code == 200
+    curated = curated_resp.json()
+    curated_names = {item["name"] for item in curated["items"]}
+
+    assert curated["total"] == 131
+    assert len(curated["items"]) == 131
+    assert not (curated_names & ECHO_CURATED_HIDDEN_SKILLS)
+    assert sum(1 for name in curated_names if name.startswith("creative-")) == 58
+    assert sorted(ECHO_CURATED_HIDDEN_SKILLS) == curated["meta"]["curated_hidden_skills"]
+    for item in curated["items"]:
+        desc = (item.get("description") or "").strip()
+        assert desc not in ("", "|", ">", "|-", ">-")
+
+    raw_resp = client.get("/api/agent-market/cloud/skills", params={"limit": 500})
+    assert raw_resp.status_code == 200
+    raw = raw_resp.json()
+    assert raw["total"] == 178
+
+
+def test_build_skill_registry_frontmatter_parses_multiline_and_ignores_nested_desc():
+    import importlib.util
+
+    script = (
+        Path(__file__).resolve().parents[1]
+        / "extensions"
+        / "workbuddy-experts"
+        / "scripts"
+        / "build-skill-registry.py"
+    )
+    spec = importlib.util.spec_from_file_location("build_skill_registry_test", script)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    parsed_pipe = module.frontmatter(
+        "---\n"
+        "name: academic-paper-expert\n"
+        "version: 1.0.0\n"
+        "description: |\n"
+        "  First line.\n"
+        "  Second line.\n"
+        "env:\n"
+        "  API_KEY:\n"
+        "    description: Should not overwrite top-level description\n"
+        "---\n"
+        "# Body\n"
+    )
+    assert parsed_pipe["name"] == "academic-paper-expert"
+    assert parsed_pipe["description"] == "First line. Second line."
+
+    parsed_folded = module.frontmatter(
+        "---\nname: deep-research\ndescription: >\n  Exhaustive research\n  workflow.\n---\n"
+    )
+    assert parsed_folded["description"] == "Exhaustive research workflow."

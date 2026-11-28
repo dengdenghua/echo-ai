@@ -1,6 +1,72 @@
-import { SendHorizontalIcon } from "lucide-react";
+import { useState } from "react";
+import { Loader2Icon, SendHorizontalIcon, WifiOffIcon } from "lucide-react";
+import { toast } from "sonner";
+import { cn } from "@/lib/utils";
 import type { Locale } from "@/core/i18n";
 import { useI18n } from "@/core/i18n/hooks";
+import { composerActionsCopy } from "@/core/i18n/locales/composer-actions";
+
+export function ConnectionStatusBanner({
+  connectionPhase,
+  connectionBlockedLabel,
+  onRetryConnection,
+}: {
+  connectionPhase: string;
+  connectionBlockedLabel: string;
+  onRetryConnection?: () => Promise<void> | void;
+}) {
+  const { t } = useI18n();
+  const [retryingConnection, setRetryingConnection] = useState(false);
+  return (
+    <div
+      data-testid="chat-connection-status"
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+      className={cn(
+        "mx-2 mt-2 flex min-h-7 items-center gap-2 rounded-lg px-2 py-1 text-xs",
+        connectionPhase === "recovery_error"
+          ? "bg-destructive/8 text-destructive"
+          : "bg-muted/50 text-muted-foreground",
+      )}
+    >
+      {connectionPhase === "recovery_error" ? (
+        <WifiOffIcon className="size-3.5 shrink-0" aria-hidden="true" />
+      ) : (
+        <Loader2Icon className="size-3.5 shrink-0 animate-spin" aria-hidden="true" />
+      )}
+      <span className="min-w-0 flex-1">{connectionBlockedLabel}</span>
+      {connectionPhase === "recovery_error" && onRetryConnection ? (
+        <button
+          type="button"
+          data-testid="chat-connection-retry"
+          disabled={retryingConnection}
+          className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 font-medium underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current/30 disabled:opacity-60"
+          onClick={() => {
+            if (retryingConnection) return;
+            setRetryingConnection(true);
+            void new Promise((resolve) => {
+              resolve(onRetryConnection());
+            })
+              .catch((error: unknown) => {
+                toast.error(
+                  error instanceof Error ? error.message : t.common.error,
+                );
+              })
+              .finally(() => {
+                setRetryingConnection(false);
+              });
+          }}
+        >
+          {retryingConnection ? (
+            <Loader2Icon className="size-3 animate-spin" aria-hidden="true" />
+          ) : null}
+          {t.chatInputBox.retryConnection}
+        </button>
+      ) : null}
+    </div>
+  );
+}
 
 const groupCopy: Record<Locale, { label: string; title: string }> = {
   "en-US": {
@@ -37,35 +103,36 @@ export function StreamingSendActions({
 }) {
   const { locale } = useI18n();
   const copy = groupCopy[locale];
+  const actions = composerActionsCopy(locale);
   return (
     <>
       {!group && (
         <button
           type="button"
-          title="当前回复结束后执行；附件请在任务结束后发送"
+          title={actions.queueLaterHint}
           disabled={busy || blocked || hasAttachments}
-          className="shrink-0 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted disabled:opacity-50"
+          className="flex h-[42px] shrink-0 items-center rounded-lg px-2.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50 sm:h-8"
           onClick={onQueueLater}
         >
-          稍后执行
+          {actions.queueLater}
         </button>
       )}
       <button
         type="button"
         onClick={onSubmit}
         data-testid={group ? "chat-queue-button" : "chat-steer-button"}
-        disabled={busy || blocked}
+        disabled={busy || blocked || (!group && hasAttachments)}
         className="flex size-[42px] items-center justify-center rounded-lg bg-foreground text-background transition-all duration-base hover:bg-foreground/90 active:scale-95 disabled:cursor-wait disabled:opacity-70 sm:size-8"
         title={
           blocked
             ? blockedLabel
             : group
               ? copy.title
-              : "现在补充，不中断当前操作"
+              : actions.steerNowHint
         }
-        aria-label={group ? copy.label : "现在补充"}
+        aria-label={group ? copy.label : actions.steerNow}
       >
-        <SendHorizontalIcon className="size-3.5" />
+        <SendHorizontalIcon className="size-3.5" aria-hidden="true" />
       </button>
     </>
   );

@@ -11,12 +11,14 @@ operational cheat-sheet.
 React/Vite frontend in `frontend/`). Python `>=3.11`. One of the Echo family
 of repos (agent / mobile / os / enterprise / storage).
 
-## Toolchain (this machine)
+## Toolchain
 
 Independent toolchains — **not** the system ones:
-- Python venv: `.venv/` (created via `uv`). Run Python as `.venv/bin/python`.
-- `uv` lives at `~/.local/echo-tools/uv`; Node/pnpm at `~/.local/node/bin`.
-- Frontend uses **pnpm** (`frontend/`).
+- Python venv: `.venv/` (created via `uv`). Prefer `uv run ...`, or invoke the venv directly:
+  - Linux / macOS: `.venv/bin/python`
+  - Windows: `.venv/Scripts/python.exe` (system `python` / `python3` may be Windows Store stubs)
+- Frontend uses **pnpm** (`frontend/`); use `corepack pnpm` if `pnpm` is not on PATH.
+- On Windows without `make`, expand `Makefile` recipes by hand (e.g. `uv run pytest`, `uv run ruff check`).
 
 ## Common commands (Makefile)
 
@@ -65,3 +67,6 @@ Frontend (in `frontend/`): `pnpm dev` (port 3310), `pnpm build`, `pnpm test`
   verify a diff is yours vs. a tooling regeneration before committing.
 - Agents live under `agents/<name>/` (profile.jsonc, agent-core/, visuals/).
 - Don't commit broad pathspecs while concurrent sessions are running in this repo.
+- Several sessions edit and commit this checkout at once. Make changes in your own short-lived
+  `git worktree` on a new branch, then bring the finished commits into the shared branch and remove
+  the worktree; on the Windows workstation the recipe is in `E:\AGENT\CLAUDE.md`.

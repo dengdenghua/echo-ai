@@ -2,14 +2,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from runtime.safety.evolution.proposal_ledger import ProposalLedger
-from runtime.safety.evolution.repair_route_quality import (
+from runtime.safety.evolution.certifications.repair_route_quality import (
     PROMOTION_CANDIDATE_SCHEMA,
     PROMOTION_QUEUE_SCHEMA,
     SCHEMA,
     compute_repair_route_quality,
     queue_repair_route_promotion_candidates,
 )
+from runtime.safety.evolution.proposal_ledger import ProposalLedger
 
 
 def test_repair_route_quality_groups_failed_turn_routes(tmp_path: Path) -> None:

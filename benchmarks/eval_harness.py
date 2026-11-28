@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
-from runtime.safety.evolution.behavioral_surpass_evidence import (
+from runtime.safety.evolution.certifications.behavioral_surpass_evidence import (
     BUNDLE_SCHEMA,
     behavioral_system_provenance_digest,
     validate_behavioral_system_provenance,

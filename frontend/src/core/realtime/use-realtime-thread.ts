@@ -36,7 +36,11 @@ import {
 } from "./items";
 import { reduce, type ReducerDiagnostic } from "./reducer";
 import { isConversationEvent } from "./event-guards";
-import { replayEvents, type SequencedLoggedEvent } from "./replay";
+import {
+  collectBoundedEventPages,
+  replayEvents,
+  type SequencedLoggedEvent,
+} from "./replay";
 import {
   createDefaultReplayCache,
   type ReplayCacheStore,
@@ -262,7 +266,7 @@ export interface UseRealtimeThreadValue {
     sandboxPolicy?: SandboxPolicy;
     planningMode?: boolean;
     model?: string;
-    executionEngine?: "auto" | "echo" | "codex" | "opencode";
+    executionEngine?: "auto" | "echo" | "codex" | "opencode" | "codebuddy" | "antigravity" | "dsh" | "acp";
     effort?: ReasoningEffort;
     metadata?: Record<string, unknown>;
     /** Optional topology id for callers that explicitly need the
@@ -347,6 +351,7 @@ interface ThreadEventsResponse {
 // Events fetched per thread/events page. Paging keeps a single response
 // bounded for threads with huge logs; the client loops until hasMore.
 const EVENTS_PAGE_LIMIT = 5000;
+const MAX_RECOVERY_EVENT_PAGES = 200;
 
 // Recovery requests must not hold the resume barrier forever on a live but
 // wedged socket. Unlike turn/start, these bounded read requests are safe to
@@ -749,29 +754,22 @@ export function useRealtimeThread(
       client: RealtimeClient,
       afterSequence: number,
       eventStreamId: string | null,
-    ): Promise<EventFetchOutcome> => {
-      const fetchPage = (after: number): Promise<ThreadEventsResponse> =>
-        client.request<ThreadEventsResponse>(
-          "thread/events",
-          {
-            threadId: args.threadId,
-            afterSequence: after,
-            ...(eventStreamId ? { eventStreamId } : {}),
-            limit: EVENTS_PAGE_LIMIT,
-          },
-          { timeoutMs: RECOVERY_REQUEST_TIMEOUT_MS },
-        );
-      let page = await fetchPage(afterSequence);
-      if (page.requiresReset === true) return { reset: true };
-      const events = [...(page.events ?? [])];
-      while (page.hasMore === true && events.length > 0) {
-        const lastSequence = events[events.length - 1]!.sequence;
-        page = await fetchPage(lastSequence);
-        if (page.requiresReset === true) return { reset: true };
-        events.push(...(page.events ?? []));
-      }
-      return { reset: false, events, finalPage: page };
-    };
+    ): Promise<EventFetchOutcome> =>
+      collectBoundedEventPages(
+        (after: number) =>
+          client.request<ThreadEventsResponse>(
+            "thread/events",
+            {
+              threadId: args.threadId,
+              afterSequence: after,
+              ...(eventStreamId ? { eventStreamId } : {}),
+              limit: EVENTS_PAGE_LIMIT,
+            },
+            { timeoutMs: RECOVERY_REQUEST_TIMEOUT_MS },
+          ),
+        afterSequence,
+        MAX_RECOVERY_EVENT_PAGES,
+      );
 
     /** Fold one authoritative event slice and advance the shared cursor.
      * Returns null when drift makes a snapshot reset necessary. */

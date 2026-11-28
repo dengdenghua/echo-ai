@@ -1,28 +1,20 @@
 import type { Message } from "@/core/api/types";
 import type { CoworkRoomMessage } from "@/core/cowork";
 import {
-  CheckCircle2Icon,
   CopyIcon,
-  DnaIcon,
-  FileIcon,
   GitForkIcon,
-  Loader2Icon,
   MessageSquareQuoteIcon,
   PencilIcon,
   RefreshCwIcon,
   ThumbsDownIcon,
   ThumbsUpIcon,
-  XCircleIcon,
 } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   memo,
   useCallback,
-  useEffect,
+  useContext,
   useMemo,
-  useRef,
-  useState,
-  type ComponentProps,
   type ImgHTMLAttributes,
   type ReactNode,
 } from "react";
@@ -35,75 +27,44 @@ import {
   MessageResponse as AIElementMessageResponse,
 } from "@/components/ai-elements/message";
 import { Task, TaskTrigger } from "@/components/ai-elements/task";
-import { Badge } from "@/components/ui/badge";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { RoutedWebLink } from "@/components/ui/routed-web-link";
-import {
-  artifactRefFromMarkdownHref,
-  dispatchOpenArtifact,
-} from "@/core/artifacts/open-artifact";
-import { resolveArtifactURL } from "@/core/artifacts/utils";
-import { jsonAuthHeaders } from "@/core/auth/api";
-import { canAccessOperatorControlPlane } from "@/core/auth/control-plane-access";
-import { getBackendBaseURL } from "@/core/config";
+import { apiFetch } from "@/core/api/request";
 import { copyTextToClipboard } from "@/core/clipboard";
 import { useI18n } from "@/core/i18n/hooks";
-import {
-  getDualHelixShadowStatus,
-  queueDualHelixShadowRun,
-  type DualHelixShadowStatus,
-} from "@/core/evolution/api";
+import { messageActionsCopy } from "@/core/i18n/locales/message-actions";
 import { useForkThread } from "@/core/threads/hooks";
-import type { ExecutionPlan } from "@/core/threads/types";
 import {
   extractContentFromMessage,
   extractTextFromMessage,
   parseUploadedFiles,
   stripInternalToolProtocol,
-  stripLeakedRendererMarkup,
   stripUploadedFilesTag,
   type FileInMessage,
 } from "@/core/messages/utils";
 import { useRehypeSplitWordsIntoSpans } from "@/core/rehype";
 import { useHumanMessagePlugins } from "@/core/streamdown";
 import { cn } from "@/lib/utils";
-import { useOptionalAuth } from "@/providers/AuthProvider";
 
 import {
   CoworkRoomMessageActions,
   type CoworkRoomMessageActionsProps,
 } from "../collab";
-import { emitOpenAgentWorkbench } from "../agent-workbench-events";
 import {
-  ExecutionPlanReview,
   isExecutionPlanMessage,
   getExecutionPlanFromMessage,
 } from "../execution-plan-review";
 import {
-  TaskProgressChecklist,
   isTaskChecklistMessage,
   getChecklistPlanFromMessage,
 } from "../task-progress-checklist";
-import { normalizeExecutionPlan } from "../execution-plan-utils";
 
 import { MarkdownContent } from "./markdown-content";
+import { ThreadMetaContext } from "./context";
 import { ProjectResultContent } from "./project-result-content";
 import { ProjectCommandContent } from "./project-command-content";
-import { useThreadValues } from "./context";
 import {
   STREAMING_TYPE_PRESETS,
   useStreamingTextBuffer,
 } from "@/hooks/use-streaming-text-buffer";
-import {
-  RETRY_PENDING_MESSAGE_EVENT,
-  type OutboundDeliveryState,
-} from "@/core/threads/optimistic-messages";
 import { ClarificationChoiceCard } from "./clarification-choice-card";
 import { GroundingChip } from "./grounding-chip";
 import {
@@ -112,6 +73,33 @@ import {
   type MessageMenuAction,
 } from "./message-action-menu";
 import { extractClarificationQuestionnaire } from "../clarification-questionnaire";
+import {
+  HumanMessageDeliveryStatus,
+  outboundDeliveryState,
+} from "./message-delivery-status";
+import {
+  buildReasoningSummary,
+  containsProtocolMarkers,
+  messageClipboardText,
+  splitInlineThinkingDetails,
+  stripInternalTraceDetails,
+  stripLegacySubagentBudgetPlaceholder,
+} from "./message-list-item-text";
+import {
+  LiveExecutionPlanContent,
+  LiveTaskChecklistContent,
+} from "./message-live-plan-content";
+import { RichFilesList } from "./message-rich-files";
+import { MessageImage, RoutedMessageLink } from "./routed-message-link";
+import { SegmentedReasoningPanel } from "./segmented-reasoning-panel";
+import { ShadowReviewAction, type ShadowReviewContext } from "./message-shadow-review";
+export { ShadowReviewAction, type ShadowReviewContext } from "./message-shadow-review";
+export { HumanMessageDeliveryStatus } from "./message-delivery-status";
+export {
+  containsProtocolMarkers,
+  messageClipboardText,
+} from "./message-list-item-text";
+export { RoutedMessageLink } from "./routed-message-link";
 
 export interface MessageListProjectActions extends Omit<
   CoworkRoomMessageActionsProps,
@@ -119,180 +107,6 @@ export interface MessageListProjectActions extends Omit<
 > {
   /** Metadata from the hidden room mirror, keyed by source_message_id. */
   messageMetadataBySourceId?: Record<string, CoworkRoomMessage["metadata"]>;
-}
-
-export interface ShadowReviewContext {
-  goal: string;
-  primaryEngine: "echo" | "codex";
-  primaryOutput: string;
-  threadId: string;
-  messageId: string;
-  workspacePath?: string | null;
-}
-
-type ShadowRun = DualHelixShadowStatus["runs"][number];
-
-function isShadowRunActive(run: ShadowRun | null): boolean {
-  return Boolean(
-    run && ["queued", "snapshotting", "running"].includes(run.status),
-  );
-}
-
-export function ShadowReviewAction({
-  context,
-  showLabel = false,
-}: {
-  context: ShadowReviewContext;
-  showLabel?: boolean;
-}) {
-  const auth = useOptionalAuth();
-  const canReview = canAccessOperatorControlPlane(
-    auth?.authStatus ?? null,
-    auth?.user ?? null,
-  );
-  const [run, setRun] = useState<ShadowRun | null>(null);
-  const [queueing, setQueueing] = useState(false);
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const terminalNotified = useRef(false);
-
-  useEffect(() => {
-    if (!canReview) return undefined;
-    let active = true;
-    void getDualHelixShadowStatus()
-      .then((status) => {
-        if (!active) return;
-        const previous = status.runs.find(
-          (item) =>
-            item.source_thread_id === context.threadId &&
-            item.source_message_id === context.messageId,
-        );
-        if (previous) {
-          terminalNotified.current = ["completed", "failed"].includes(
-            previous.status,
-          );
-          setRun(previous);
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, [canReview, context.messageId, context.threadId]);
-
-  useEffect(() => {
-    if (!isShadowRunActive(run)) return;
-    const timer = window.setInterval(() => {
-      void getDualHelixShadowStatus()
-        .then((status) => {
-          const current = status.runs.find(
-            (item) => item.run_id === run?.run_id,
-          );
-          if (!current) return;
-          setRun(current);
-          if (
-            !terminalNotified.current &&
-            ["completed", "failed"].includes(current.status)
-          ) {
-            terminalNotified.current = true;
-            if (current.status === "completed") {
-              toast.success("另一引擎已完成影子复核");
-            } else {
-              toast.error("影子复核未完成，可点击查看原因");
-            }
-          }
-        })
-        .catch(() => undefined);
-    }, 2_000);
-    return () => window.clearInterval(timer);
-  }, [run]);
-
-  const queueReview = async () => {
-    if (!canReview) return;
-    if (run && ["completed", "failed"].includes(run.status)) {
-      setDialogOpen(true);
-      return;
-    }
-    if (queueing || isShadowRunActive(run)) return;
-    setQueueing(true);
-    try {
-      const status = await getDualHelixShadowStatus();
-      if (!status.enabled) {
-        toast.error("请先到“自进化”页面开启影子模式");
-        return;
-      }
-      terminalNotified.current = false;
-      const queued = await queueDualHelixShadowRun({
-        goal: context.goal.slice(0, 20_000),
-        primary_engine: context.primaryEngine,
-        primary_output: context.primaryOutput.slice(0, 50_000),
-        workspace_path: context.workspacePath || undefined,
-        source_thread_id: context.threadId,
-        source_message_id: context.messageId,
-      });
-      setRun(queued);
-      toast.success(
-        `已交给${queued.shadow_engine === "codex" ? " Codex" : " Echo"} 影子复核`,
-      );
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "影子复核提交失败");
-    } finally {
-      setQueueing(false);
-    }
-  };
-
-  const active = queueing || isShadowRunActive(run);
-  const completed = run?.status === "completed";
-  const failed = run?.status === "failed";
-  const label = completed
-    ? "影子复核已完成，点击查看"
-    : failed
-      ? "影子复核失败，点击查看"
-      : active
-        ? "另一引擎正在影子复核"
-        : "让另一引擎复核本次任务";
-
-  if (!canReview) return null;
-
-  return (
-    <>
-      <button
-        type="button"
-        onClick={() => void queueReview()}
-        disabled={active}
-        className={cn(
-          "inline-flex items-center gap-2 rounded-lg text-foreground/60 transition-all duration-base hover:bg-primary/10 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45 disabled:cursor-wait disabled:opacity-60",
-          showLabel ? "w-full px-2 py-1.5 text-sm" : "size-7 justify-center",
-        )}
-        title={label}
-        aria-label={label}
-      >
-        {active ? (
-          <Loader2Icon className="size-4 animate-spin" />
-        ) : completed ? (
-          <CheckCircle2Icon className="size-4 text-success" />
-        ) : failed ? (
-          <XCircleIcon className="size-4 text-destructive" />
-        ) : (
-          <DnaIcon className="size-4" />
-        )}
-        {showLabel && <span>{label}</span>}
-      </button>
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-h-[80dvh] overflow-y-auto sm:max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>双引擎影子复核</DialogTitle>
-            <DialogDescription>
-              {run?.shadow_engine === "codex" ? "Codex" : "Echo"}
-              在隔离的只读副本中给出的复核结果。
-            </DialogDescription>
-          </DialogHeader>
-          <div className="rounded-xl border border-border bg-muted/25 p-4 text-sm leading-6 whitespace-pre-wrap">
-            {run?.result || run?.error || "暂时没有可显示的结果。"}
-          </div>
-        </DialogContent>
-      </Dialog>
-    </>
-  );
 }
 
 /** Build the hidden Team Room copy that gives a canonical thread message a
@@ -318,242 +132,6 @@ export function threadMessageToCoworkRoomMessage(
   };
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function outboundDeliveryState(message: Message): OutboundDeliveryState | null {
-  if (message.type !== "human") return null;
-  const state = message.additional_kwargs?.delivery_state;
-  return state === "queued" || state === "sending" || state === "failed"
-    ? state
-    : null;
-}
-
-export function HumanMessageDeliveryStatus({
-  message,
-  threadId,
-}: {
-  message: Message;
-  threadId?: string | null;
-}) {
-  const { t } = useI18n();
-  const state = outboundDeliveryState(message);
-  if (!state) return null;
-  const clientMessageId = message.id;
-  const canRetry =
-    state === "failed" &&
-    typeof clientMessageId === "string" &&
-    clientMessageId.length > 0;
-  const label =
-    state === "queued"
-      ? t.conversation.messageQueued
-      : state === "sending"
-        ? t.conversation.messageSending
-        : t.conversation.messageSendFailed;
-  const error = message.additional_kwargs?.delivery_error;
-  return (
-    <div
-      className={cn(
-        "mt-1 flex items-center justify-end gap-1.5 text-xs leading-4",
-        state === "failed" ? "text-destructive/80" : "text-muted-foreground",
-      )}
-      data-testid="human-message-delivery-status"
-      data-delivery-state={state}
-      role="status"
-      title={typeof error === "string" ? error : undefined}
-    >
-      {state === "sending" ? (
-        <Loader2Icon className="size-3 animate-spin" aria-hidden="true" />
-      ) : (
-        <span
-          className={cn(
-            "size-1.5 rounded-full",
-            state === "failed" ? "bg-destructive/70" : "bg-current/45",
-          )}
-          aria-hidden="true"
-        />
-      )}
-      <span>{label}</span>
-      {canRetry ? (
-        <button
-          type="button"
-          className="inline-flex items-center gap-1 rounded px-1 py-0.5 font-medium text-destructive transition-colors hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45"
-          data-testid="retry-pending-message"
-          onClick={() => {
-            window.dispatchEvent(
-              new CustomEvent(RETRY_PENDING_MESSAGE_EVENT, {
-                detail: { threadId, clientMessageId },
-              }),
-            );
-          }}
-        >
-          <RefreshCwIcon className="size-3" aria-hidden="true" />
-          {t.conversation.retry}
-        </button>
-      ) : null}
-    </div>
-  );
-}
-
-const INTERNAL_TRACE_DETAILS_RE =
-  /^\s*<details\b[^>]*>\s*<summary\b[^>]*>\s*[^<]*(?:ReAct|\u8f68\u8ff9)[^<]*<\/summary>[\s\S]*?<\/details>\s*/i;
-
-const INLINE_THINKING_DETAILS_CAPTURE_RE =
-  /^\s*<details\b[^>]*>\s*<summary\b[^>]*>\s*[^<]*(?:\u601d\u8003\u8fc7\u7a0b|Thinking)[^<]*<\/summary>([\s\S]*?)<\/details>\s*/i;
-
-const LEGACY_SUBAGENT_BUDGET_PLACEHOLDER_RE =
-  /^\s*(?:\[[^\]\n]+\]\s*)?\(sub-agent exceeded token budget \d+\/\d+\)\s*$/i;
-
-function stripInternalTraceDetails(content: string): string {
-  let next = content;
-  for (let i = 0; i < 4; i += 1) {
-    const stripped = next.replace(INTERNAL_TRACE_DETAILS_RE, "");
-    if (stripped === next) break;
-    next = stripped.trimStart();
-  }
-  return next;
-}
-
-function stripLegacySubagentBudgetPlaceholder(content: string): string {
-  return LEGACY_SUBAGENT_BUDGET_PLACEHOLDER_RE.test(content) ? "" : content;
-}
-
-function splitInlineThinkingDetails(content: string) {
-  const match = content.match(INLINE_THINKING_DETAILS_CAPTURE_RE);
-  if (!match) {
-    return { content, hadInlineThinking: false, thinkingContent: null };
-  }
-  const fullMatch = match[0] ?? "";
-  const thinkingContent = (match[1] ?? "").trim();
-  return {
-    content: content.slice(fullMatch.length).trimStart(),
-    hadInlineThinking: true,
-    thinkingContent: thinkingContent || null,
-  };
-}
-
-/**
- * Cheap pre-filter for the streaming hot path.
- *
- * The full protocol-cleaning chain (stripInternalToolProtocol →
- * stripInternalTraceDetails → splitInlineThinkingDetails → …) is a dozen
- * whole-string regex passes — fine per settled message, wasteful when it
- * re-runs on every streamed token. Every pattern in that chain requires at
- * least one of the characters below (protocol XML/fence markers, ReAct
- * field headers, guard boilerplate, and the ASCII opening paren of the
- * legacy ``(sub-agent exceeded token budget N/N)`` placeholder — its
- * optional ``[...]`` prefix already matches via ``[``). A reply containing
- * none of them is guaranteed to pass through every stage unchanged, so we
- * can skip the entire chain. First-mark test is O(n) with zero allocation.
- */
-const PROTOCOL_FIRST_MARK_RE = /[<`TAFONS质量（({[]/;
-
-export function containsProtocolMarkers(content: string): boolean {
-  return PROTOCOL_FIRST_MARK_RE.test(content);
-}
-
-function getReasoningSummary(message: Message): string | null {
-  const additional = isRecord(message.additional_kwargs)
-    ? message.additional_kwargs
-    : null;
-  const echo = isRecord(additional?.echo) ? additional.echo : null;
-  for (const source of [additional, echo]) {
-    if (!source) continue;
-    const value = source.public_reasoning_summary;
-    if (typeof value === "string" && value.trim()) {
-      return value.trim();
-    }
-  }
-  return null;
-}
-
-function buildReasoningSummary(message: Message): string | null {
-  // Legacy snapshots used this explicit field for readable reasoning
-  // summaries. It remains a reasoning disclosure and is never promoted to
-  // normal commentary. Provider aliases are intentionally not guessed here.
-  return getReasoningSummary(message);
-}
-
-function cleanClipboardText(value: string): string {
-  return stripLeakedRendererMarkup(stripInternalToolProtocol(value), {
-    trim: true,
-  });
-}
-
-export function messageClipboardText(message: Message): string {
-  const rawContent = extractContentFromMessage(message) ?? "";
-  if (message.type === "human") {
-    return stripUploadedFilesTag(rawContent).trim();
-  }
-
-  const displayContent = splitInlineThinkingDetails(
-    stripLegacySubagentBudgetPlaceholder(stripInternalTraceDetails(rawContent)),
-  ).content;
-  const visibleContent =
-    extractClarificationQuestionnaire(displayContent)?.visibleContent ??
-    displayContent;
-  const cleanedVisible = cleanClipboardText(visibleContent);
-  if (cleanedVisible) return cleanedVisible;
-
-  // Preserve the legacy explicit summary in clipboard output without ever
-  // falling back to raw provider reasoning or guessed alias fields.
-  return cleanClipboardText(getReasoningSummary(message) ?? "");
-}
-
-type MarkdownRenderProps = Pick<
-  ComponentProps<typeof MarkdownContent>,
-  "components" | "rehypePlugins" | "chatFontSize"
->;
-
-function SegmentedReasoningPanel({
-  publicThinkingSummary,
-  isLoading,
-  messageId,
-}: MarkdownRenderProps & {
-  publicThinkingSummary?: string | null;
-  isLoading: boolean;
-  messageId?: string;
-}) {
-  const replyThinking = publicThinkingSummary?.trim() || null;
-  if (!replyThinking) return null;
-  const summary = replyThinking.replace(/\s+/g, " ").trim();
-
-  return (
-    <button
-      type="button"
-      onClick={() =>
-        emitOpenAgentWorkbench({
-          tab: "agent",
-          eventId: messageId,
-          eventKind: "thinking",
-          view: "summary",
-          processEvent: {
-            kind: "thinking",
-            summary,
-            detail: replyThinking,
-            status: isLoading ? "running" : "done",
-            count: 1,
-          },
-        })
-      }
-      className="group/thinking-row mb-1 flex w-full min-w-0 items-center gap-1.5 rounded-full border border-border/50 bg-muted/40 px-2.5 py-1 text-left text-xs leading-4 text-muted-foreground transition-colors hover:text-muted-foreground hover:border-border"
-      data-process-event-id={messageId}
-      data-process-event-kind="thinking"
-      data-testid="assistant-thinking-event"
-      aria-label={summary}
-    >
-      <span
-        className={cn(
-          "inline-flex size-1.5 shrink-0 rounded-full bg-muted-foreground/35",
-          isLoading && "animate-pulse bg-primary/55",
-        )}
-      />
-      <span className="min-w-0 flex-1 truncate">{summary}</span>
-    </button>
-  );
-}
-
 // Wrapped in React.memo with chatFontSize as an explicit prop.
 // Previously, MarkdownContent called useLocalSettings() internally to
 // pick up the active chat font size. memo() here blocked prop-change-less
@@ -574,6 +152,8 @@ export const MessageListItem = memo(function MessageListItem({
   projectMessageActions,
   shadowReview,
   allowThreadFork = true,
+  threadId: explicitThreadId,
+  allowConversationActions = true,
 }: {
   className?: string;
   message: Message;
@@ -590,10 +170,16 @@ export const MessageListItem = memo(function MessageListItem({
   shadowReview?: ShadowReviewContext;
   /** Legacy on-demand-owned threads are readable but cannot clone that owner. */
   allowThreadFork?: boolean;
+  /** Optional explicit thread scope (overrides ThreadMetaContext / URL params). */
+  threadId?: string | null;
+  /** Disable conversation-mutating actions when rendered inside isolated subviews. */
+  allowConversationActions?: boolean;
 }) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
+  const actionsCopy = messageActionsCopy(locale);
   const navigate = useNavigate();
   const forkThread = useForkThread();
+  const threadMeta = useContext(ThreadMetaContext);
   const isHuman = message.type === "human";
   const deliveryState = outboundDeliveryState(message);
   const messageMetadata =
@@ -605,6 +191,8 @@ export const MessageListItem = memo(function MessageListItem({
     messageMetadata?.message_kind !== "commentary" &&
     messageMetadata?.public_progress !== true &&
     messageMetadata?.response_state !== "interrupted" &&
+    messageMetadata?.response_state !== "cancelled" &&
+    messageMetadata?.response_state !== "paused" &&
     messageMetadata?.response_state !== "failed" &&
     messageMetadata?.run_status !== "streaming";
   const clipboardText = useMemo(() => messageClipboardText(message), [message]);
@@ -614,7 +202,12 @@ export const MessageListItem = memo(function MessageListItem({
     (isHuman ||
       (assistantIsSettledAnswer && clipboardText.length > 0));
   const params = useParams();
-  const threadIdForFeedback = params.threadId ?? params.thread_id ?? null;
+  const threadIdForFeedback =
+    explicitThreadId ??
+    threadMeta?.threadId ??
+    params.threadId ??
+    params.thread_id ??
+    null;
   const { messageMetadataBySourceId, ...coworkProjectMessageActions } =
     projectMessageActions ?? {};
   const roomMessageForProjectActions = useMemo<CoworkRoomMessage | null>(() => {
@@ -638,19 +231,15 @@ export const MessageListItem = memo(function MessageListItem({
       const content =
         typeof message.content === "string" ? message.content : "";
       try {
-        const res = await fetch(`${getBackendBaseURL()}/api/feedback`, {
-          method: "POST",
-          headers: jsonAuthHeaders(),
-          body: JSON.stringify({
+        await apiFetch("post", "/api/feedback", {
+          body: {
             sentiment,
             message_id: message.id ?? null,
             thread_id: threadIdForFeedback,
             content_preview: content.slice(0, 400),
-          }),
+          },
+          errorMessage: (f) => `feedback http ${f.status}`,
         });
-        if (!res.ok) {
-          throw new Error(`feedback http ${res.status}`);
-        }
 
         toast.success(
           sentiment === "liked"
@@ -715,9 +304,9 @@ export const MessageListItem = memo(function MessageListItem({
             }));
           },
         },
-        ...(allowThreadFork && threadIdForFeedback && threadIdForFeedback !== "new" ? [{
+        ...(allowConversationActions && allowThreadFork && threadIdForFeedback && threadIdForFeedback !== "new" ? [{
           id: "side-question",
-          label: "在旁路追问",
+          label: actionsCopy.sideQuestion,
           icon: <MessageSquareQuoteIcon />,
           onSelect: () => window.dispatchEvent(new CustomEvent("echo:side-question", { detail: { threadId: threadIdForFeedback, text: window.getSelection()?.toString().trim() || clipboardText } })),
         }] : []),
@@ -726,9 +315,9 @@ export const MessageListItem = memo(function MessageListItem({
           label: t.clipboard.copyToClipboard,
           icon: <CopyIcon />,
           onSelect: () => {
-            void copyTextToClipboard(clipboardText).catch(() =>
-              toast.error(t.clipboard.failedToCopyToClipboard),
-            );
+            void copyTextToClipboard(clipboardText)
+              .then(() => toast.success(t.clipboard.copiedToClipboard))
+              .catch(() => toast.error(t.clipboard.failedToCopyToClipboard));
           },
         },
         ...(!isHuman
@@ -751,7 +340,8 @@ export const MessageListItem = memo(function MessageListItem({
               },
             ]
           : []),
-        ...(allowThreadFork &&
+        ...(allowConversationActions &&
+        allowThreadFork &&
         threadIdForFeedback != null &&
         messageIndex != null
           ? [
@@ -763,7 +353,7 @@ export const MessageListItem = memo(function MessageListItem({
               },
             ]
           : []),
-        ...(isHuman || isLastMessage ? [{
+        ...(allowConversationActions && (isHuman || isLastMessage) ? [{
           id: "edit-or-regenerate",
           label: isHuman
             ? t.conversation.editResend
@@ -794,6 +384,7 @@ export const MessageListItem = memo(function MessageListItem({
           chatFontSize={chatFontSize}
           suppressReasoningPanel={suppressReasoningPanel}
           enableClarificationActions={enableClarificationActions}
+          threadId={threadIdForFeedback}
         />
         {isHuman ? (
           <HumanMessageDeliveryStatus
@@ -802,14 +393,31 @@ export const MessageListItem = memo(function MessageListItem({
           />
         ) : null}
         {afterContent}
+        {allowConversationActions &&
+          !isLoading &&
+          isLastMessage &&
+          (messageMetadata?.response_state === "interrupted" ||
+            messageMetadata?.response_state === "cancelled") && (
+            <button
+              type="button"
+              onClick={editOrRegenerate}
+              className="mt-2 inline-flex min-h-8 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45"
+            >
+              <RefreshCwIcon className="size-3.5" />
+              {t.conversation.regenerateResponse}
+            </button>
+          )}
         {showMessageActions && (
           <div
             data-testid="message-actions"
             className={cn(
-              "flex items-center gap-1.5 text-foreground/60 opacity-0 pointer-events-none transition-opacity duration-150 group-hover/conversation-message:opacity-100 group-hover/conversation-message:pointer-events-auto group-focus-within/conversation-message:opacity-100 group-focus-within/conversation-message:pointer-events-auto has-[[data-state=open]]:opacity-100 has-[[data-state=open]]:pointer-events-auto [@media(hover:none)]:opacity-100 [@media(hover:none)]:pointer-events-auto motion-reduce:transition-none",
+              "flex items-center gap-1 text-muted-foreground transition-opacity duration-150 group-hover/conversation-message:opacity-100 group-hover/conversation-message:pointer-events-auto group-focus-within/conversation-message:opacity-100 group-focus-within/conversation-message:pointer-events-auto has-[[data-state=open]]:opacity-100 has-[[data-state=open]]:pointer-events-auto [@media(hover:none)]:opacity-100 [@media(hover:none)]:pointer-events-auto motion-reduce:transition-none",
+              !isHuman && isLastMessage && assistantIsSettledAnswer
+                ? "opacity-75 pointer-events-auto hover:opacity-100"
+                : "opacity-0 pointer-events-none",
               isHuman
-                ? "absolute top-full right-0 z-20 w-auto justify-end rounded-lg bg-background/90 px-1 py-0.5 shadow-[var(--shadow-xs)]"
-                : "mt-2 w-full",
+                ? "absolute top-full right-0 z-20 mt-1 w-auto justify-end rounded-lg border border-border-subtle/80 bg-background/95 px-1 py-0.5 shadow-sm backdrop-blur-md"
+                : "mt-1.5 w-full",
             )}
           >
             {menuActions
@@ -823,7 +431,7 @@ export const MessageListItem = memo(function MessageListItem({
                   onClick={action.onSelect}
                   title={action.label}
                   aria-label={action.label}
-                  className="inline-flex size-7 items-center justify-center rounded-lg hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45 [&_svg]:size-4 [@media(hover:none)]:hidden"
+                  className="inline-flex size-7 items-center justify-center rounded-md transition-colors hover:bg-muted/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45 [&_svg]:size-3.5 [@media(hover:none)]:hidden"
                 >
                   {action.icon}
                 </button>
@@ -844,143 +452,6 @@ export const MessageListItem = memo(function MessageListItem({
   );
 });
 
-/**
- * Custom image component that handles artifact URLs
- */
-function MessageImage({
-  src,
-  alt,
-  threadId,
-  maxWidth: _maxWidth = "90%",
-  ...props
-}: React.ImgHTMLAttributes<HTMLImageElement> & {
-  threadId: string;
-  maxWidth?: string;
-}) {
-  if (!src) return null;
-
-  const imgClassName = "overflow-hidden rounded-lg max-w-[90%]";
-
-  if (typeof src !== "string") {
-    return <img className={imgClassName} src={src} alt={alt} {...props} />;
-  }
-
-  const url = src.startsWith("/mnt/") ? resolveArtifactURL(src, threadId) : src;
-
-  return (
-    <RoutedMessageLink href={url}>
-      <img className={imgClassName} src={url} alt={alt} {...props} />
-    </RoutedMessageLink>
-  );
-}
-
-export function RoutedMessageLink({
-  href,
-  onClick,
-  children,
-  ...props
-}: ComponentProps<"a">) {
-  if (typeof href === "string" && isVideoPreviewHref(href)) {
-    const label = typeof children === "string" ? children : "视频预览";
-    return (
-      <span className="my-3 block w-full max-w-3xl">
-        <video
-          aria-label={label}
-          className="aspect-video w-full rounded-xl bg-black shadow-sm"
-          controls
-          playsInline
-          preload="metadata"
-          src={href}
-        />
-        <RoutedWebLink
-          {...props}
-          className="mt-1.5 inline-block text-xs text-muted-foreground underline underline-offset-2"
-          href={href}
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={(event) => {
-            onClick?.(event);
-            if (event.defaultPrevented) return;
-          }}
-          openTargetSource="conversation"
-        >
-          {children}
-        </RoutedWebLink>
-      </span>
-    );
-  }
-
-  return (
-    <RoutedWebLink
-      {...props}
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      onClick={(event) => {
-        onClick?.(event);
-        if (event.defaultPrevented || !href) return;
-        const artifactRef = artifactRefFromMarkdownHref(href);
-        if (artifactRef && dispatchOpenArtifact(artifactRef)) {
-          event.preventDefault();
-          event.stopPropagation();
-        }
-      }}
-      openTargetSource="conversation"
-    >
-      {children}
-    </RoutedWebLink>
-  );
-}
-
-function isVideoPreviewHref(href: string): boolean {
-  return /\.(?:mp4|webm|m4v|mov)(?:[?#].*)?$/i.test(href.trim());
-}
-
-function useLiveExecutionPlan(planFromMessage: ExecutionPlan): ExecutionPlan {
-  const { values } = useThreadValues();
-  const livePlan = normalizeExecutionPlan(values?.execution_plan);
-  return livePlan?.plan_id === planFromMessage.plan_id
-    ? livePlan
-    : planFromMessage;
-}
-
-/**
- * Keep the frequently-changing thread values subscription inside the two
- * message variants that actually need live plan updates. Regular transcript
- * rows must not re-render when an unrelated execution-plan value changes.
- */
-function LiveTaskChecklistContent({
-  className,
-  planFromMessage,
-}: {
-  className?: string;
-  planFromMessage: ExecutionPlan;
-}) {
-  const plan = useLiveExecutionPlan(planFromMessage);
-  return (
-    <AIElementMessageContent className={className}>
-      <TaskProgressChecklist plan={plan} />
-    </AIElementMessageContent>
-  );
-}
-
-function LiveExecutionPlanContent({
-  className,
-  planFromMessage,
-  threadId,
-}: {
-  className?: string;
-  planFromMessage: ExecutionPlan;
-  threadId: string;
-}) {
-  const plan = useLiveExecutionPlan(planFromMessage);
-  return (
-    <AIElementMessageContent className={className}>
-      <ExecutionPlanReview plan={plan} threadId={threadId} />
-    </AIElementMessageContent>
-  );
-}
-
 function MessageContent_({
   className,
   message,
@@ -988,6 +459,7 @@ function MessageContent_({
   chatFontSize,
   suppressReasoningPanel = false,
   enableClarificationActions = false,
+  threadId: explicitThreadId,
 }: {
   className?: string;
   message: Message;
@@ -995,13 +467,19 @@ function MessageContent_({
   chatFontSize?: "small" | "medium" | "large";
   suppressReasoningPanel?: boolean;
   enableClarificationActions?: boolean;
+  threadId?: string | null;
 }) {
   const rehypePlugins = useRehypeSplitWordsIntoSpans(isLoading);
   const humanMessagePlugins = useHumanMessagePlugins();
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const isHuman = message.type === "human";
   const params = useParams();
-  const thread_id = params.threadId ?? params.thread_id;
+  const threadMeta = useContext(ThreadMetaContext);
+  const thread_id =
+    explicitThreadId ??
+    threadMeta?.threadId ??
+    params.threadId ??
+    params.thread_id;
 
   // useRehypeSplitWordsIntoSpans now returns the full plugin stack including
   // rehypeRaw and rehypeKatex, so we don't need to add them again.
@@ -1142,22 +620,17 @@ function MessageContent_({
           const src = att.data_url || att.url || att.artifact_url || "";
           if (!src) return null;
           return (
-            <RoutedMessageLink
+            <MessageImage
               key={`att-${idx}-${att.filename ?? idx}`}
-              href={src}
-              className="block overflow-hidden rounded-lg border border-border-subtle"
-            >
-              <img
-                src={src}
-                alt={att.filename ?? t.message.attachmentFallback}
-                className="h-32 w-auto max-w-60 object-cover"
-              />
-            </RoutedMessageLink>
+              src={src}
+              threadId={thread_id ?? ""}
+              alt={att.filename ?? t.message.attachmentFallback}
+            />
           );
         })}
       </div>
     );
-  }, [attachments, t.message.attachmentFallback]);
+  }, [attachments, t.message.attachmentFallback, thread_id]);
 
   // Uploading state: mock AI message shown while files upload
   if (message.additional_kwargs?.element === "task") {
@@ -1289,7 +762,7 @@ function MessageContent_({
             isLoading={isLoading}
             rehypePlugins={allRehypePlugins}
             className={cn(
-              "my-3",
+              "mt-1 mb-2",
               isCurrentlyStreaming && "kimi-streaming-tail",
             )}
             components={components}
@@ -1303,21 +776,25 @@ function MessageContent_({
         active={enableClarificationActions && !isCurrentlyStreaming}
         messageId={message.id}
       />
-      {/* Terminal receipt for an interrupted answer. The incomplete draft is
-          intentionally absent from the transcript; tools and checkpoints
-          remain available through the process workbench. Legacy persisted
-          `run_status=streaming` messages retain the same honest receipt. */}
+      {/* Keep the unfinished answer readable while explicitly marking its
+          interruption. Legacy persisted streaming messages use this receipt too. */}
       {!isCurrentlyStreaming && showInterruptedReceipt && (
         <div className="mt-2 text-xs leading-5 text-muted-foreground">
           {typeof interruptReason === "string" && interruptReason.trim()
-            ? `${t.conversation.interruptedMessage}（原因：${interruptReason}）`
+            ? messageActionsCopy(locale).interruptedWithReason(
+                t.conversation.interruptedMessage,
+                interruptReason,
+              )
             : t.conversation.interruptedMessage}
         </div>
       )}
       {!isCurrentlyStreaming && showPausedReceipt && (
         <div className="mt-2 rounded-md border border-warning/30 bg-warning/5 px-3 py-2 text-xs leading-5 text-muted-foreground">
           {typeof interruptReason === "string" && interruptReason.trim()
-            ? `${t.conversation.pausedMessage}（${interruptReason}）`
+            ? messageActionsCopy(locale).pausedWithReason(
+                t.conversation.pausedMessage,
+                interruptReason,
+              )
             : t.conversation.pausedMessage}
         </div>
       )}
@@ -1327,176 +804,6 @@ function MessageContent_({
         </div>
       )}
     </AIElementMessageContent>
-  );
-}
-
-/**
- * Get file extension and check helpers
- */
-const getFileExt = (filename: string) =>
-  filename.split(".").pop()?.toLowerCase() ?? "";
-
-const FILE_TYPE_MAP: Record<string, string> = {
-  json: "JSON",
-  csv: "CSV",
-  txt: "TXT",
-  md: "Markdown",
-  py: "Python",
-  js: "JavaScript",
-  ts: "TypeScript",
-  tsx: "TSX",
-  jsx: "JSX",
-  html: "HTML",
-  css: "CSS",
-  xml: "XML",
-  yaml: "YAML",
-  yml: "YAML",
-  pdf: "PDF",
-  png: "PNG",
-  jpg: "JPG",
-  jpeg: "JPEG",
-  gif: "GIF",
-  svg: "SVG",
-  zip: "ZIP",
-  tar: "TAR",
-  gz: "GZ",
-};
-
-const IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp"];
-
-function getFileTypeLabel(filename: string, fileFallback: string): string {
-  const ext = getFileExt(filename);
-  return FILE_TYPE_MAP[ext] ?? (ext.toUpperCase() || fileFallback);
-}
-
-function isImageFile(filename: string): boolean {
-  return IMAGE_EXTENSIONS.includes(getFileExt(filename));
-}
-
-/**
- * Format bytes to human-readable size string
- */
-function formatBytes(
-  bytes: number,
-  units: { b: string; kb: string; mb: string },
-): string {
-  if (bytes === 0) return `0 ${units.b}`;
-  const kb = bytes / 1024;
-  if (kb < 1024) return `${kb.toFixed(1)} ${units.kb}`;
-  return `${(kb / 1024).toFixed(1)} ${units.mb}`;
-}
-
-/**
- * List of files from additional_kwargs.files (with optional upload status)
- */
-function RichFilesList({
-  files,
-  threadId,
-}: {
-  files: FileInMessage[];
-  threadId: string;
-}) {
-  if (files.length === 0) return null;
-  return (
-    <div className="mb-2 flex flex-wrap justify-end gap-2">
-      {files.map((file, index) => (
-        <RichFileCard
-          key={`${file.filename}-${index}`}
-          file={file}
-          threadId={threadId}
-        />
-      ))}
-    </div>
-  );
-}
-
-/**
- * Single file card that handles FileInMessage (supports uploading state)
- */
-function RichFileCard({
-  file,
-  threadId,
-}: {
-  file: FileInMessage;
-  threadId: string;
-}) {
-  const { t } = useI18n();
-  const isUploading = file.status === "uploading";
-  const isImage = isImageFile(file.filename);
-
-  if (isUploading) {
-    return (
-      <div className="bg-background border-border-subtle flex max-w-50 min-w-30 flex-col gap-1 rounded-lg border p-3 opacity-60 shadow-[var(--shadow-xs)]">
-        <div className="flex items-start gap-2">
-          <Loader2Icon className="text-muted-foreground mt-0.5 size-4 shrink-0 animate-spin" />
-          <span
-            className="text-foreground truncate text-sm font-medium"
-            title={file.filename}
-          >
-            {file.filename}
-          </span>
-        </div>
-        <div className="flex items-center justify-between gap-2">
-          <Badge
-            variant="secondary"
-            className="rounded px-1.5 py-0.5 text-xs font-normal"
-          >
-            {getFileTypeLabel(file.filename, t.messageGrouping.fileFallback)}
-          </Badge>
-          <span className="text-muted-foreground text-xs">
-            {t.uploads.uploading}
-          </span>
-        </div>
-      </div>
-    );
-  }
-
-  if (!file.path) return null;
-
-  const fileUrl = resolveArtifactURL(file.path, threadId);
-
-  if (isImage) {
-    return (
-      <RoutedMessageLink
-        href={fileUrl}
-        className="border-border-subtle relative block overflow-hidden rounded-lg border"
-      >
-        <img
-          src={fileUrl}
-          alt={file.filename}
-          className="h-32 w-auto max-w-60 object-cover"
-        />
-      </RoutedMessageLink>
-    );
-  }
-
-  return (
-    <div className="bg-background border-border-subtle flex max-w-50 min-w-30 flex-col gap-1 rounded-lg border p-3 shadow-[var(--shadow-xs)]">
-      <div className="flex items-start gap-2">
-        <FileIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />
-        <span
-          className="text-foreground truncate text-sm font-medium"
-          title={file.filename}
-        >
-          {file.filename}
-        </span>
-      </div>
-      <div className="flex items-center justify-between gap-2">
-        <Badge
-          variant="secondary"
-          className="rounded px-1.5 py-0.5 text-xs font-normal"
-        >
-          {getFileTypeLabel(file.filename, t.messageGrouping.fileFallback)}
-        </Badge>
-        <span className="text-muted-foreground text-xs">
-          {formatBytes(file.size, {
-            b: t.common.fileSizeB,
-            kb: t.common.fileSizeKB,
-            mb: t.common.fileSizeMB,
-          })}
-        </span>
-      </div>
-    </div>
   );
 }
 

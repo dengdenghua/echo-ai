@@ -137,15 +137,17 @@ Agent runtime hooks · lifecycle events for the agent loop.
 
 ## Who imports this
 
-**12** file(s) reference this package:
+**15** file(s) reference this package:
 
 - **`runtime/core/`** · 1 file(s)
-  - `runtime/core/cerebrum/_react_execution_phase6d.py`
-- **`runtime/execution/`** · 4 file(s)
-  - `runtime/execution/subagents/bridge.py`
+  - `runtime/core/cerebrum/_react_execution_phase6d_helpers.py`
+- **`runtime/execution/`** · 7 file(s)
+  - `runtime/execution/subagents/_bridge_result.py`
+  - `runtime/execution/subagents/_bridge_run.py`
   - `runtime/execution/suckers/plan_mode.py`
-  - `runtime/execution/tool_engine/_executor_helpers.py`
-  - `runtime/execution/tool_engine/executor.py`
+  - `runtime/execution/tool_engine/_executor_dispatch.py`
+  - `runtime/execution/tool_engine/_executor_fileops.py`
+  - _… and 2 more_
 - **`runtime/platform/`** · 2 file(s)
   - `runtime/platform/ui/_app_routers_extra.py`
   - `runtime/platform/ui/app.py`
@@ -154,6 +156,6 @@ Agent runtime hooks · lifecycle events for the agent loop.
 - **`runtime/sensing/`** · 4 file(s)
   - `runtime/sensing/gateway/_realtime_turn_reporting.py`
   - `runtime/sensing/gateway/_realtime_turn_start_phases.py`
-  - `runtime/sensing/gateway/realtime_turn_outcome.py`
+  - `runtime/sensing/gateway/realtime_turn_outcome_verification.py`
   - `runtime/sensing/model_router/anthropic_router.py`
 

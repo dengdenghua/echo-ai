@@ -23,14 +23,18 @@ from typing import Any
 
 from fastapi import Request
 
+from runtime.sensing.gateway._config_endpoints_antigravity import _register_antigravity
+from runtime.sensing.gateway._config_endpoints_codebuddy import _register_codebuddy
 from runtime.sensing.gateway._config_endpoints_codex import _register_coder_codex
+from runtime.sensing.gateway._config_endpoints_codex_prewarm import register_codex_prewarm
 from runtime.sensing.gateway._config_endpoints_custom_models import (
     _register_custom_models,
 )
+from runtime.sensing.gateway._config_endpoints_dsh import _register_dsh
 from runtime.sensing.gateway._config_endpoints_local_models import (
     _register_local_models,
 )
-from runtime.sensing.gateway._config_endpoints_models import _register_models
+from runtime.sensing.gateway._config_endpoints_models import _register_models, _register_opencode
 from runtime.sensing.gateway._config_endpoints_security import (
     _register_security,
 )
@@ -74,10 +78,12 @@ def _build_endpoints(ctx: _ConfigCtx) -> None:
 
     _register_security(router, ctx)
     _register_models(router, ctx)
+    _register_opencode(router, ctx.stack)
     _register_custom_models(router, ctx)
     _register_local_models(router, ctx)
     _register_system(router, ctx)
     _register_coder_codex(router, ctx)
+    register_codex_prewarm(router, ctx.stack)
 
     @router.get("/api/config/opencode/status", tags=["config"])
     async def opencode_status(request: Request) -> dict[str, Any]:
@@ -90,6 +96,10 @@ def _build_endpoints(ctx: _ConfigCtx) -> None:
             **await asyncio.to_thread(inspect_readiness, scope),
             **engine_observations(scope, "opencode"),
         }
+
+    _register_codebuddy(router, ctx)
+    _register_antigravity(router, ctx)
+    _register_dsh(router, ctx)
 
 
 __all__ = ["_ConfigCtx", "_build_endpoints"]

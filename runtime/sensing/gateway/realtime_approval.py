@@ -20,6 +20,7 @@ from runtime.safety.approval.approval_gate import (
     ApprovalProvider,
     ApprovalRequest,
 )
+from runtime.safety.approval.cancellation import current_cancellation_token
 from runtime.sensing.gateway.realtime_gateway import EventEmitter, _ApprovalError
 
 _logger = logging.getLogger(__name__)
@@ -59,6 +60,8 @@ class GatewayApprovalProvider(ApprovalProvider):
                 "tool": req.tool_name,
                 "argsPreview": req.args_preview,
                 "detail": req.detail,
+                # The client says so on the card: approving runs it unconfined.
+                "unconfined": req.unconfined,
                 # Lets the client run its own countdown and expire the
                 # dialog in lockstep instead of leaving a zombie prompt
                 # after the server has already given up.
@@ -67,6 +70,13 @@ class GatewayApprovalProvider(ApprovalProvider):
             timeout=timeout,
         )
         future = asyncio.run_coroutine_threadsafe(coro, self._loop)
+
+        # Lease loss or another internal cancellation must release both the
+        # blocking worker and the real pending RPC, even with its dialog open.
+        def _cancel_future(_reason: str) -> None:
+            future.cancel()
+
+        unsubscribe = current_cancellation_token().on_cancelled(_cancel_future)
         # Every failure denies, but the *reason* is part of the contract:
         # "timeout" / "connection_lost" are machine-readable so the UI
         # and journal can distinguish "user said no" from "nobody was
@@ -87,7 +97,20 @@ class GatewayApprovalProvider(ApprovalProvider):
             return self._deny(req, reason="timeout", label="timeout")
         except (ConnectionError, OSError, RuntimeError) as exc:
             return self._deny(req, reason=f"error: {exc}", label="error")
+        finally:
+            unsubscribe()
+            if not future.done():
+                future.cancel()
         action = (decision or {}).get("action", "decline")
+        # The client can expire first (e.g. a timer races the gateway).
+        # Preserve known lifecycle reasons instead of recording a human refusal.
+        reason = (decision or {}).get("reason")
+        if (
+            action != "accept"
+            and isinstance(reason, str)
+            and reason in {"timeout", "connection_lost"}
+        ):
+            return self._deny(req, reason=reason, label=reason)
         result = ApprovalDecision(
             approved=(action == "accept"),
             reason=action,

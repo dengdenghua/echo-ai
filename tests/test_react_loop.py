@@ -2436,11 +2436,11 @@ def test_evidence_synthesis_stall_emits_visible_handoff_without_phantom_tool_loo
                 yield ModelStreamEvent(type="thinking_delta", delta="private")
 
     monkeypatch.setattr(
-        "runtime.core.cerebrum.react_loop._model_iteration_timeout_s",
+        "runtime.core.cerebrum.react_loop_impl._model_iteration_timeout_s",
         lambda config_timeout_s=None: 0.025,
     )
     monkeypatch.setattr(
-        "runtime.core.cerebrum.react_loop.next_custom_model_fallback",
+        "runtime.core.cerebrum.react_loop_impl.next_custom_model_fallback",
         lambda *_args, **_kwargs: None,
     )
     router = EvidenceThenStallingRouter()
@@ -2617,6 +2617,17 @@ def test_explicit_read_only_turn_injects_non_mutation_contract() -> None:
     assert not _explicit_read_only_goal("Implement and test the coding agent UI")
     assert not _explicit_read_only_goal("Create acceptance.docx and do not write any other file.")
     assert not _explicit_read_only_goal("创建验收报告.docx，不要修改其他文件")
+    for goal in (
+        "子智能体 A 写 output/final/agent-a.md，合并生成 output/final/report.md；不修改项目源码",
+        "生成验收报告和 HTML 文件，只在本会话工作区写文件，不修改项目源码",
+        "保存 report.md，不修改项目源码",
+    ):
+        assert not _explicit_read_only_goal(goal)
+    for goal in (
+        "只读检查，不要生成文件或保存报告",
+        "查看生成文件的逻辑，不修改项目源码",
+    ):
+        assert _explicit_read_only_goal(goal)
 
     router = _CapturingRouter(["Final Answer: read-only report complete"])
     intent = _intent("只读调研 coding agent，严禁修改任何文件")
@@ -2804,7 +2815,7 @@ def test_hidden_reasoning_timeout_retries_once_without_extended_thinking(monkeyp
             )
 
     monkeypatch.setattr(
-        "runtime.core.cerebrum.react_loop._model_iteration_timeout_s",
+        "runtime.core.cerebrum.react_loop_impl._model_iteration_timeout_s",
         lambda config_timeout_s=None: 0.025,
     )
     router = StallingThenConvergingRouter()
@@ -2857,11 +2868,11 @@ def test_hidden_reasoning_timeout_switches_to_backup_model(monkeypatch) -> None:
             )
 
     monkeypatch.setattr(
-        "runtime.core.cerebrum.react_loop._model_iteration_timeout_s",
+        "runtime.core.cerebrum.react_loop_impl._model_iteration_timeout_s",
         lambda config_timeout_s=None: 0.025,
     )
     monkeypatch.setattr(
-        "runtime.core.cerebrum.react_loop.next_custom_model_fallback",
+        "runtime.core.cerebrum.react_loop_impl.next_custom_model_fallback",
         lambda current, attempted, **_kwargs: (
             "backup-model" if "backup-model" not in attempted else None
         ),
@@ -2921,11 +2932,11 @@ def test_post_tool_timeout_backup_reuses_evidence_and_finishes_plain_answer(
             )
 
     monkeypatch.setattr(
-        "runtime.core.cerebrum.react_loop._model_iteration_timeout_s",
+        "runtime.core.cerebrum.react_loop_impl._model_iteration_timeout_s",
         lambda config_timeout_s=None: 0.025,
     )
     monkeypatch.setattr(
-        "runtime.core.cerebrum.react_loop.next_custom_model_fallback",
+        "runtime.core.cerebrum.react_loop_impl.next_custom_model_fallback",
         lambda current, attempted, **_kwargs: (
             "backup-model" if "backup-model" not in attempted else None
         ),
@@ -2971,7 +2982,7 @@ def test_retryable_provider_error_switches_model_before_first_step(monkeypatch) 
             )
 
     monkeypatch.setattr(
-        "runtime.core.cerebrum.react_loop.next_custom_model_fallback",
+        "runtime.core.cerebrum.react_loop_impl.next_custom_model_fallback",
         lambda current, attempted, **_kwargs: (
             "backup-model" if "backup-model" not in attempted else None
         ),
@@ -3022,7 +3033,7 @@ def test_silent_model_stream_is_interrupted_by_wall_clock_deadline(monkeypatch) 
             )
 
     monkeypatch.setattr(
-        "runtime.core.cerebrum.react_loop._model_iteration_timeout_s",
+        "runtime.core.cerebrum.react_loop_impl._model_iteration_timeout_s",
         lambda config_timeout_s=None: 0.025,
     )
     router = SilentThenConvergingRouter()
@@ -3099,7 +3110,7 @@ def test_repeated_hidden_reasoning_timeout_is_reported_as_failure(monkeypatch) -
             yield ModelStreamEvent(type="thinking_delta", delta="private deliberation")
 
     monkeypatch.setattr(
-        "runtime.core.cerebrum.react_loop._model_iteration_timeout_s",
+        "runtime.core.cerebrum.react_loop_impl._model_iteration_timeout_s",
         lambda config_timeout_s=None: 0.0,
     )
     intent = _intent("perform a long analysis")
@@ -6809,7 +6820,7 @@ def test_forced_convergence_timeout_preserves_public_stage_updates(
             )
 
     monkeypatch.setattr(
-        "runtime.core.cerebrum.react_loop._model_iteration_timeout_s",
+        "runtime.core.cerebrum.react_loop_impl._model_iteration_timeout_s",
         lambda config_timeout_s=None: 0.03,
     )
     stack = _build_stack_with_executor(

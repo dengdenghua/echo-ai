@@ -1,7 +1,9 @@
-import { useEffect, useRef } from "react";
+import { useContext, useEffect, useRef } from "react";
+import { toast } from "sonner";
 
 import { useThreadChat } from "@/components/workspace/chats";
 import { useThreadSettings } from "@/core/settings";
+import { I18nContext } from "@/core/i18n/context";
 import type { BaseStream } from "@/core/api/use-stream-types";
 import type { AgentThreadState } from "@/core/threads";
 import type { PromptInputMessage } from "@/core/uploads";
@@ -12,8 +14,14 @@ export function useRegenerateHandler(
   thread: BaseStream<AgentThreadState>,
   sendMessage: (threadId: string, message: PromptInputMessage) => void,
   threadId: string,
+  retryFailedTask?: () => void,
 ) {
+  const i18n = useContext(I18nContext);
+  const errorFallbackRef = useRef<string>("Failed to stop the active turn");
+  errorFallbackRef.current =
+    i18n?.t.common.error ?? "Failed to stop the active turn";
   const threadRef = useRef(thread);
+  const regeneratingRef = useRef(false);
   useEffect(() => {
     threadRef.current = thread;
   }, [thread]);
@@ -26,7 +34,12 @@ export function useRegenerateHandler(
       if (detail && detail.threadId && detail.threadId !== threadId) {
         return;
       }
+      if (regeneratingRef.current) return;
       const currentThread = threadRef.current;
+      if (!currentThread.isLoading && retryFailedTask) {
+        retryFailedTask();
+        return;
+      }
       const lastHuman = currentThread.messages
         .filter((m) => m.type === "human")
         .at(-1);
@@ -35,19 +48,30 @@ export function useRegenerateHandler(
       if (text) {
         // A realtime stop is asynchronous and may be rejected by the active
         // worker. Wait for its acknowledgement before regenerating so the new
-        // message cannot race the still-running turn. The event listener itself
-        // remains synchronous; the detached task owns and consumes failures.
+        // message cannot race the still-running turn.
+        regeneratingRef.current = true;
         void (async () => {
-          if (currentThread.isLoading) {
-            await currentThread.stop();
+          try {
+            if (currentThread.isLoading) {
+              await currentThread.stop();
+            }
+            sendMessage(threadId, { text, files: [] });
+          } catch (error) {
+            swallow(error, "regenerate-after-stop");
+            const message =
+              error instanceof Error && error.message.trim()
+                ? error.message
+                : errorFallbackRef.current;
+            toast.error(message);
+          } finally {
+            regeneratingRef.current = false;
           }
-          sendMessage(threadId, { text, files: [] });
-        })().catch((error) => swallow(error, "regenerate-after-stop"));
+        })();
       }
     };
     window.addEventListener("echo:regenerate", handler);
     return () => window.removeEventListener("echo:regenerate", handler);
-  }, [sendMessage, threadId]);
+  }, [sendMessage, threadId, retryFailedTask]);
 }
 
 export function usePlanActionHandler(

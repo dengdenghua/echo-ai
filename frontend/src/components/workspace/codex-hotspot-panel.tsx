@@ -1,8 +1,8 @@
+import { ChevronDownIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
-import { jsonAuthHeaders } from "@/core/auth/api";
+import { failureDetail, untypedApi, type HttpMethod } from "@/core/api/request";
 import { hotspotModelConfig, hotspotOpenCodeConfig } from "@/core/agents/hotspot-config";
-import { getBackendBaseURL } from "@/core/config";
 
 type Member = {
   id: string;
@@ -20,22 +20,28 @@ type Invitation = {
   base_url: string;
 };
 
+const METHOD_MAP: Record<string, HttpMethod> = {
+  get: "get",
+  post: "post",
+  put: "put",
+  patch: "patch",
+  delete: "delete",
+};
+
 async function request<T>(
   path: string,
   method = "GET",
   body?: unknown,
 ): Promise<T> {
-  const response = await fetch(
-    `${getBackendBaseURL()}/api/a2a/hotspot/${path}`,
-    {
-      method,
-      headers: jsonAuthHeaders(),
-      body: body === undefined ? undefined : JSON.stringify(body),
+  const httpMethod = METHOD_MAP[method.toLowerCase()] ?? "get";
+  return untypedApi[httpMethod]<T>(`/api/a2a/hotspot/${path}`, {
+    reason: "Codex hotspot management",
+    body,
+    errorMessage: (f) => {
+      const detail = failureDetail(f);
+      return typeof detail === "string" ? detail : "热点操作失败";
     },
-  );
-  const value = (await response.json()) as T & { detail?: string };
-  if (!response.ok) throw new Error(value.detail ?? "热点操作失败");
-  return value;
+  });
 }
 
 export function CodexHotspotPanel({
@@ -85,11 +91,18 @@ export function CodexHotspotPanel({
     <section className="border-b px-4 py-3 text-xs">
       <button
         type="button"
-        className="font-medium"
+        className="flex w-full items-center justify-between gap-2 font-medium"
         onClick={() => setOpen(!open)}
         aria-expanded={open}
       >
-        共享我的模型 {open ? "收起" : "管理"}
+        <span>共享我的模型</span>
+        <span className="inline-flex items-center gap-1 font-normal text-muted-foreground">
+          {open ? "收起" : "管理"}
+          <ChevronDownIcon
+            aria-hidden="true"
+            className={`size-3.5 transition-transform ${open ? "rotate-180" : ""}`}
+          />
+        </span>
       </button>
       {open && (
         <div className="mt-3 space-y-3">
@@ -121,7 +134,7 @@ export function CodexHotspotPanel({
               <option value="opencode">OpenCode</option>
             </select>
           </label>
-          {taskEngine === "opencode" && <p className="text-muted-foreground">OpenCode 角色当前使用经实时校验的 Zen 免费模型，仅支持对话任务。</p>}
+          {taskEngine === "opencode" && <p className="text-muted-foreground">OpenCode 角色使用 Zen 的免费模型（需连接 OpenCode Zen 并填入 API Key），仅支持对话任务。</p>}
           {status?.enabled && (
             <button
               type="button"

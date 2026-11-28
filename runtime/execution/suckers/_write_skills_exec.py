@@ -7,7 +7,6 @@ Contains ``exec_shell`` / ``background_exec`` / ``read_background_output`` /
 from __future__ import annotations
 
 import contextlib
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -15,6 +14,7 @@ from typing import Any
 from uuid import uuid4
 
 from runtime.safety.env_scrub import scrub_credential_env as _scrub_unconfined_env
+from runtime.safety.sandboxing.execution_mode import command_boundary
 
 from ._write_skills_background import (
     _BACKGROUND_JOB_LIMITS,
@@ -228,6 +228,7 @@ def _exec_shell(
     egress_allow_common: bool | None = None,
     **_kw: Any,
 ) -> dict[str, Any]:
+    cwd, sandbox_dir = command_boundary(cwd, sandbox_dir)
     if run_in_background or background:
         return _background_exec(
             command=command,
@@ -290,6 +291,7 @@ def _exec_shell(
         run_env = {**(run_env or {}), **profile}
 
     from runtime.platform.process.streaming import stream_run
+    from runtime.safety.approval.exec_consent import fallback_approval_provider
 
     r = stream_run(
         argv,
@@ -301,6 +303,7 @@ def _exec_shell(
         sandbox_required=True,
         allow_network=_resolved_allow_network(allow_network),
         egress_allow_common=_resolved_egress_allow_common(egress_allow_common),
+        approval_provider=fallback_approval_provider(),
     )
     if "error" in r and "exit_code" not in r:
         msg = r["error"]
@@ -402,6 +405,34 @@ def _inference_domains() -> tuple[str, ...]:
         return ()
 
 
+def _background_sandbox_denial(
+    choice: Any, argv: list[str], workspace: str | None, cwd: str | None, env_mode: str
+) -> dict[str, Any] | None:
+    if not getattr(choice, "needs_approval", False):
+        return None
+    from runtime.safety.approval.exec_consent import (
+        fallback_approval_provider,
+        unconfined_execution_denial,
+    )
+
+    denial = unconfined_execution_denial(
+        argv, provider=fallback_approval_provider(), tool_name="background_exec"
+    )
+    if denial is None:
+        return None
+    status, error = denial
+    policy = _background_execution_policy(
+        sandbox_requested=True,
+        sandbox_workspace=workspace,
+        cwd=cwd,
+        sandbox_backend=choice.name,
+        sandbox_hard=choice.hard,
+        env_mode=env_mode,
+    )
+    policy["result"] = {"status": status, "error_type": error.split(":", 1)[0]}
+    return {"error": error, "argv": argv, "execution_policy": policy}
+
+
 def _background_exec(
     command: str | list[str] = "",
     *,
@@ -412,6 +443,7 @@ def _background_exec(
     egress_allow_common: bool | None = None,
     **_kw: Any,
 ) -> dict[str, Any]:
+    cwd, sandbox_dir = command_boundary(cwd, sandbox_dir)
     argv, parse_error = _parse_command(command)
     from runtime.platform.connectors.cli_profile import direct_cli_profile_env
 
@@ -443,7 +475,9 @@ def _background_exec(
             "argv": argv,
         }
 
-    from runtime.safety.sandboxing.sandbox import process_sandbox_required
+    from runtime.safety.sandboxing.execution_mode import (
+        command_sandbox_required as process_sandbox_required,
+    )
 
     if sandbox_dir is None and process_sandbox_required():
         from runtime.platform.process.streaming import execution_policy_snapshot
@@ -493,11 +527,10 @@ def _background_exec(
     env_mode = "custom" if env is not None else "inherit"
     if sandbox_dir is not None:
         from runtime.platform.process.streaming import _sandbox_extra_env
+        from runtime.safety.sandboxing.execution_mode import command_process_backend
         from runtime.safety.sandboxing.sandbox import (
             SandboxPolicy,
             SandboxViolation,
-            effective_process_sandbox_mode,
-            resolved_process_backend,
         )
 
         sandbox_root = Path(sandbox_dir).expanduser().resolve()
@@ -517,10 +550,10 @@ def _background_exec(
         run_env = policy.env_for()
         env_mode = "allowlist"
         try:
-            if os.environ.get("ECHO_PROCESS_SANDBOX") or os.environ.get("ECHO_DEPLOYMENT_MODE"):
-                choice = resolved_process_backend(effective_process_sandbox_mode())
-            else:
-                choice = resolved_process_backend()
+            choice = command_process_backend()
+            denied = _background_sandbox_denial(choice, argv, sandbox_workspace, cwd_str, env_mode)
+            if denied is not None:
+                return denied
             argv, run_env, transformed_cwd = choice.backend.transform(
                 list(argv),
                 run_env,
@@ -686,6 +719,7 @@ def _ipython(
         cwd_str = str(resolved_cwd)
 
     from runtime.platform.process.streaming import stream_run
+    from runtime.safety.approval.exec_consent import fallback_approval_provider
 
     r = stream_run(
         [sys.executable, "-c", code],
@@ -694,6 +728,7 @@ def _ipython(
         output_cap_bytes=_EXEC_OUTPUT_CAP,
         sandbox_dir=sandbox_dir,
         sandbox_required=True,
+        approval_provider=fallback_approval_provider(),
     )
     if "error" in r and "exit_code" not in r:
         return _error_with_execution_policy(f"exec_failed: {r['error']}", r)

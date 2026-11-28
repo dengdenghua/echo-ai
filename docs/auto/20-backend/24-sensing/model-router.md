@@ -60,7 +60,9 @@ Public model interfaces; provider implementations load on first access.
 
 | Module | Summary |
 | --- | --- |
+| `_payload_rules.py` | Low-level payload rewrite helpers for OpenAI-compatible gateways. |
 | `_providers_data.py` | Provider profile data and data-layer accessors for OpenAI-compatible gateways. |
+| `_request_contract.py` | Dry-run request-contract summary for OpenAI-compatible gateways. |
 | `_response_parsers.py` | Response-parsing helpers for OpenAI-compatible providers. |
 | `actor_context.py` | Provider-neutral actor context for model-router calls. |
 | `anthropic_router.py` | — |
@@ -72,6 +74,7 @@ Public model interfaces; provider implementations load on first access.
 | `gemini_router.py` | — |
 | `hf_catalog.py` | Live local-model catalog from the HuggingFace Hub (GGUF), with offline fallback. |
 | `hwfit.py` | Local-model cookbook: recommend which model to run on THIS machine. |
+| `live_fallback.py` | The self-configured dispatch fallback, kept in step with Settings → 模型. |
 | `models.py` | Model router types and the mock implementation. |
 | `multi_router.py` | — |
 | `oct_router.py` | — |
@@ -81,6 +84,7 @@ Public model interfaces; provider implementations load on first access.
 | `openai_compat_stream.py` | Shared OpenAI-compatible SSE stream parser. |
 | `openai_responses_router.py` | OpenAI Responses-compatible transport for API-key model providers. |
 | `openai_router.py` | — |
+| `openai_router_wire.py` | Split out of :mod:`openai_router` so that module stays under the 1000-line god-file ratchet. Everything here is re-exported by the original module, so import sites do not move. |
 | `pooled_router.py` | — |
 | `prompt_cache.py` | Anthropic prompt-cache hint helpers. |
 | `provider.py` | — |
@@ -104,6 +108,12 @@ Public model interfaces; provider implementations load on first access.
 | func | `def openai_compat_profile_ids()` |  |
 | func | `def resolve_openai_compat_profile(base_url, model)` |  |
 | func | `def describe_openai_compat_profile(profile)` | Machine-readable summary for UI/API compatibility diagnostics. |
+
+### `_request_contract.py`
+
+| Kind | Symbol | Doc |
+| --- | --- | --- |
+| func | `def sample_openai_compat_contract_payload(model)` | Representative dry-run request covering common compat edge-fields. |
 
 ### `_response_parsers.py`
 
@@ -196,12 +206,19 @@ Public model interfaces; provider implementations load on first access.
 | func | `def pull_states()` |  |
 | func | `def cookbook_snapshot()` | Everything the UI needs in one call: hardware + ranked recommendations, with installed flags, ollama availability, in-flight pulls, and the  |
 
+### `live_fallback.py`
+
+| Kind | Symbol | Doc |
+| --- | --- | --- |
+| class | `class LiveCustomModelFallback(ModelRouter)` | ``build_fallback_router_from_custom_models`` that follows the catalog. |
+
 ### `models.py`
 
 | Kind | Symbol | Doc |
 | --- | --- | --- |
 | class | `class MockModelRouter(ModelRouter)` |  |
 | class | `class UnconfiguredModelRouter(ModelRouter)` | Last-resort dispatch fallback when no model is configured. |
+| func | `def router_has_model(router)` | False when ``router`` ends at :class:`UnconfiguredModelRouter`. |
 
 ### `multi_router.py`
 
@@ -234,7 +251,6 @@ Public model interfaces; provider implementations load on first access.
 | --- | --- | --- |
 | func | `def sample_openai_compat_profile_probe(profile)` |  |
 | func | `def audit_openai_compat_profile_catalog(required_profile_ids)` |  |
-| func | `def sample_openai_compat_contract_payload(model)` | Representative dry-run request covering common compat edge-fields. |
 | func | `def probe_openai_compat_request_contract(profile, model)` | Dry-run request contract probe for a provider/profile pair. |
 | func | `def apply_custom_openai_compat_profile(entry, base_profile)` |  |
 | func | `def normalize_openai_compat_payload(payload, profile)` |  |
@@ -314,8 +330,10 @@ Public model interfaces; provider implementations load on first access.
 
 ## Who imports this
 
-**46** file(s) reference this package:
+**47** file(s) reference this package:
 
+- **`runtime/cli_acp.py/`** · 1 file(s)
+  - `runtime/cli_acp.py`
 - **`runtime/cli_core.py/`** · 1 file(s)
   - `runtime/cli_core.py`
 - **`runtime/cli_reflect.py/`** · 1 file(s)
@@ -325,23 +343,23 @@ Public model interfaces; provider implementations load on first access.
 - **`runtime/execution/`** · 2 file(s)
   - `runtime/execution/suckers/computer_use_loop.py`
   - `runtime/execution/suckers/ephemeral_runner.py`
-- **`runtime/platform/`** · 8 file(s)
+- **`runtime/platform/`** · 9 file(s)
   - `runtime/platform/config/builder.py`
   - `runtime/platform/lifecycle/demo.py`
   - `runtime/platform/llm_infra/llm_caller.py`
+  - `runtime/platform/plugins/bundled/echo_media/oct_bridge.py`
   - `runtime/platform/process/composition.py`
-  - `runtime/platform/process/session.py`
-  - _… and 3 more_
+  - _… and 4 more_
 - **`runtime/projectos/`** · 1 file(s)
   - `runtime/projectos/llm_hooks.py`
 - **`runtime/research/`** · 2 file(s)
   - `runtime/research/pipeline.py`
   - `runtime/research/query_rewrite.py`
-- **`runtime/sensing/`** · 30 file(s)
+- **`runtime/sensing/`** · 29 file(s)
   - `runtime/sensing/gateway/_config_endpoints_custom_models.py`
   - `runtime/sensing/gateway/_config_endpoints_models.py`
   - `runtime/sensing/gateway/_config_helpers.py`
   - `runtime/sensing/gateway/_evolution_helpers.py`
   - `runtime/sensing/gateway/_openai_gateway_router_helpers.py`
-  - _… and 25 more_
+  - _… and 24 more_
 

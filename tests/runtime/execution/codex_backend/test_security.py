@@ -424,6 +424,8 @@ def test_effective_config_accepts_app_server_schema_expansion_with_nulls(tmp_pat
     context = _prepare(manager, workspace)
     config = _config(context)
     profile = config["permissions"][PERMISSION_PROFILE]  # type: ignore[index]
+    profile["credentials"] = None
+    profile["future_option"] = None
     profile["filesystem"]["glob_scan_max_depth"] = None
     profile["network"].update(  # type: ignore[union-attr]
         {
@@ -441,6 +443,36 @@ def test_effective_config_accepts_app_server_schema_expansion_with_nulls(tmp_pat
     config["skills"] = {}
 
     context.validate_effective_config({"config": config})
+
+
+def test_permission_profile_credentials_must_be_absent_or_empty(tmp_path: Path) -> None:
+    manager, workspace, _state_root = _manager(tmp_path)
+    context = _prepare(manager, workspace)
+    base = _config(context)
+
+    for allowed in (None, {}, {"provider": None}):
+        candidate = copy.deepcopy(base)
+        candidate["permissions"][PERMISSION_PROFILE]["credentials"] = allowed  # type: ignore[index]
+        context.validate_effective_config({"config": candidate})
+
+    for disallowed in ({"git": "read"}, {"aws": {"enabled": True}}, True, ["token"]):
+        unsafe = copy.deepcopy(base)
+        unsafe["permissions"][PERMISSION_PROFILE]["credentials"] = disallowed  # type: ignore[index]
+        with pytest.raises(
+            CodexSecurityError,
+            match=rf"permissions\.{PERMISSION_PROFILE}\.credentials must be absent or empty",
+        ):
+            context.validate_effective_config({"config": unsafe})
+
+    null_expansion = copy.deepcopy(base)
+    null_expansion["permissions"][PERMISSION_PROFILE]["unexpected_surface"] = None  # type: ignore[index]
+    context.validate_effective_config({"config": null_expansion})
+
+    for active_unknown in ({"enabled": True}, True, {}):
+        unexpected = copy.deepcopy(base)
+        unexpected["permissions"][PERMISSION_PROFILE]["unexpected_surface"] = active_unknown  # type: ignore[index]
+        with pytest.raises(CodexSecurityError, match="unexpected keys"):
+            context.validate_effective_config({"config": unexpected})
 
 
 def test_thread_and_turn_overrides_cannot_select_legacy_or_remote_capabilities(
@@ -1064,14 +1096,21 @@ def test_cleanup_rejects_changed_allocation(tmp_path, monkeypatch, replace_direc
 def test_versioned_feature_is_locked_only_where_the_executable_defines_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from runtime.execution.codex_backend import security as security_module
+    from runtime.execution.codex_backend import executable_policy as policy_module
 
     supported: dict[str, frozenset[str] | None] = {
-        "new-codex": frozenset({"apps", "api_key_model_discovery"}),
+        "new-codex": frozenset(
+            {
+                "apps",
+                "api_key_model_discovery",
+                "api_key_cyber_access_programs",
+                "mcp_lazy_stdio_startup",
+            }
+        ),
         "old-codex": frozenset({"apps"}),
     }
     monkeypatch.setattr(
-        security_module,
+        policy_module,
         "supported_codex_features",
         lambda executable: supported.get(executable or ""),
     )
@@ -1087,6 +1126,8 @@ def test_versioned_feature_is_locked_only_where_the_executable_defines_it(
     )
     newer_features = _config(newer)["features"]
     assert newer_features["api_key_model_discovery"] is False  # type: ignore[index]
+    assert newer_features["api_key_cyber_access_programs"] is False  # type: ignore[index]
+    assert newer_features["mcp_lazy_stdio_startup"] is False  # type: ignore[index]
     newer.validate_effective_config({"config": _config(newer)})
 
     # An older build would reject the unknown key under --strict-config.
@@ -1100,9 +1141,113 @@ def test_versioned_feature_is_locked_only_where_the_executable_defines_it(
             codex_executable=executable,
         )
         assert "api_key_model_discovery" not in _config(older)["features"]  # type: ignore[operator]
+        assert "api_key_cyber_access_programs" not in _config(older)["features"]  # type: ignore[operator]
+        assert "mcp_lazy_stdio_startup" not in _config(older)["features"]  # type: ignore[operator]
 
     # If detection missed it and the build enables it by default, fail closed.
-    drifted = copy.deepcopy(_config(older))
-    drifted["features"]["api_key_model_discovery"] = True  # type: ignore[index]
-    with pytest.raises(CodexSecurityError, match="unknown executable feature"):
-        older.validate_effective_config({"config": drifted})
+    for feature_name in ("api_key_model_discovery", "mcp_lazy_stdio_startup"):
+        drifted = copy.deepcopy(_config(older))
+        drifted["features"][feature_name] = True  # type: ignore[index]
+        with pytest.raises(CodexSecurityError, match="unknown executable feature"):
+            older.validate_effective_config({"config": drifted})
+
+
+def test_executable_policy_auto_locks_default_enabled_and_filters_removed_features(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from runtime.execution.codex_backend import executable_policy as policy_module
+
+    monkeypatch.setattr(
+        policy_module,
+        "supported_codex_features",
+        lambda _exe: frozenset({"apps", "mentions_v2", "future_default_on_feature"}),
+    )
+    monkeypatch.setattr(
+        policy_module,
+        "default_enabled_codex_features",
+        lambda _exe, cache_path=None: frozenset(
+            {"future_default_on_feature", "mentions_v2", "prefer_mxc"}
+        ),
+    )
+    manager, workspace, _state_root = _manager(tmp_path)
+
+    future = manager.prepare(
+        realm_id="realm-a",
+        tenant_id="tenant-a",
+        thread_id="thread-future",
+        task_id="task-a",
+        workspace=workspace,
+        codex_executable="future-codex",
+    )
+    features = _config(future)["features"]
+    assert isinstance(features, dict)
+    assert "remote_control" not in features
+    assert features["apps"] is False
+    assert features["future_default_on_feature"] is False
+    assert "mentions_v2" not in features
+
+    effective = copy.deepcopy(_config(future))
+    effective["features"]["mentions_v2"] = True  # type: ignore[index]
+    future.validate_effective_config({"config": effective})
+
+    drifted = copy.deepcopy(effective)
+    drifted["features"]["future_default_on_feature"] = True  # type: ignore[index]
+    with pytest.raises(CodexSecurityError, match="features.future_default_on_feature"):
+        future.validate_effective_config({"config": drifted})
+
+
+def test_a_build_that_allows_it_gets_no_host_skills(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # On Windows Codex lists the real profile's ~/.agents/skills whatever HOME
+    # says; where the build knows the keys, the sidecar gets no skills catalog.
+    from runtime.execution.codex_backend import executable_policy as policy_module
+
+    probes: list[tuple[str | None, tuple[str, ...], Path | None]] = []
+
+    def accepts(executable, overrides, *, cache_path=None):
+        probes.append((executable, overrides, cache_path))
+        return executable == "new-codex"
+
+    monkeypatch.setattr(policy_module, "accepts_config_overrides", accepts)
+    monkeypatch.setattr(
+        policy_module,
+        "supported_codex_features",
+        lambda executable: frozenset({"skill_search", "skill_mcp_dependency_install"}),
+    )
+    manager, workspace, state_root = _manager(tmp_path)
+
+    isolated = manager.prepare(
+        realm_id="realm-a",
+        tenant_id="tenant-a",
+        thread_id="thread-new",
+        task_id="task-a",
+        workspace=workspace,
+        codex_executable="new-codex",
+    )
+    config = _config(isolated)
+    assert config["skills"] == {
+        "config": [],
+        "include_instructions": False,
+        "bundled": {"enabled": False},
+    }
+    assert config["features"]["skill_search"] is False  # type: ignore[index]
+    assert config["features"]["skill_mcp_dependency_install"] is False  # type: ignore[index]
+    # config/read echoes the two keys without the empty config list.
+    echoed = {**config, "skills": {"include_instructions": False, "bundled": {"enabled": False}}}
+    isolated.validate_effective_config({"config": echoed})
+    leaked = {**config, "skills": {"include_instructions": True, "bundled": {"enabled": False}}}
+    with pytest.raises(CodexSecurityError, match="isolated from the host"):
+        isolated.validate_effective_config({"config": leaked})
+    assert probes[0][2] is not None and probes[0][2].parent == state_root.resolve()
+
+    older = manager.prepare(
+        realm_id="realm-a",
+        tenant_id="tenant-a",
+        thread_id="thread-old",
+        task_id="task-a",
+        workspace=workspace,
+        codex_executable="old-codex",
+    )
+    assert _config(older)["skills"] == {"config": []}
+    older.validate_effective_config({"config": {**_config(older), "skills": {}}})

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO_URL="https://github.com/echo-ai/echo-ai.git"
+REPO_URL="https://github.com/dengdenghua/echo-ai.git"
 MINIMAL=0
 DEV=0
 

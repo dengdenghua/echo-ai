@@ -89,8 +89,9 @@ def _child_text_encoding(argv: list[str], env: Mapping[str, str] | None) -> str:
     if explicit:
         try:
             return codecs.lookup(explicit).name
-        except LookupError:
-            # Keep the child's startup error readable if its setting is invalid.
+        except (
+            LookupError
+        ):  # expected: keep the child's startup error readable if its setting is invalid
             pass
     if (utf8_mode if utf8_mode is not None else environment.get("PYTHONUTF8")) == "1":
         return "utf-8"
@@ -271,6 +272,34 @@ def execution_policy_snapshot(
     return snapshot
 
 
+def _write_child_input(proc: subprocess.Popen[str], input_data: str | None) -> None:
+    if input_data is not None and proc.stdin is not None:
+        try:
+            with contextlib.suppress(BrokenPipeError, OSError):
+                proc.stdin.write(input_data)
+        finally:
+            with contextlib.suppress(Exception):
+                proc.stdin.close()
+
+
+def _start_child_input(
+    proc: subprocess.Popen[str], input_data: str | None
+) -> threading.Thread | None:
+    if input_data is None:
+        return None
+    writer = threading.Thread(
+        target=_write_child_input, args=(proc, input_data), name="process-stdin", daemon=True
+    )
+    writer.start()
+    return writer
+
+
+def _join_process_io(*threads: threading.Thread | None) -> None:
+    for thread in threads:
+        if thread is not None:
+            thread.join(timeout=2.0)
+
+
 def stream_run(
     argv: list[str],
     *,
@@ -304,6 +333,13 @@ def stream_run(
     after a timed-out process is killed, letting the caller run any
     backend-specific cleanup (e.g. ``docker kill``).
     """
+    from runtime.safety.sandboxing.execution_mode import (
+        command_boundary,
+        command_process_backend,
+        command_sandbox_required,
+    )
+
+    cwd, sandbox_dir = command_boundary(cwd, sandbox_dir)
     output_cap_bytes = _coerce_nonnegative_int(output_cap_bytes, 200_000)
     timeout_value = None if timeout is None or float(timeout) <= 0 else float(timeout)
     output_argv = list(argv)
@@ -334,8 +370,6 @@ def stream_run(
 
     from runtime.safety.sandboxing.sandbox import (
         SandboxViolation,
-        effective_process_sandbox_mode,
-        process_sandbox_required,
     )
 
     # High-risk callers (shell, git, quality checks and verification) opt in
@@ -343,7 +377,7 @@ def stream_run(
     # request reaching stream_run without the executor having injected a
     # workspace sandbox.  Remote backend wrappers intentionally do not opt
     # in because their argv is already a docker/kubectl/ssh control command.
-    if sandbox_required and sandbox_dir is None and process_sandbox_required():
+    if sandbox_required and sandbox_dir is None and command_sandbox_required():
         return {
             "error": (
                 "sandbox_violation: shared/commercial execution requires a "
@@ -357,7 +391,6 @@ def stream_run(
     if sandbox_dir is not None:
         from runtime.safety.sandboxing.sandbox import (
             SandboxPolicy,
-            resolved_process_backend,
         )
 
         sandbox_root = Path(sandbox_dir).expanduser().resolve()
@@ -413,55 +446,23 @@ def stream_run(
             # Preserve the zero-argument seam used by embedders/tests when no
             # deployment override is configured.  Commercial/explicit modes
             # go through the mode-aware selector so they cannot downgrade.
-            if os.environ.get("ECHO_PROCESS_SANDBOX") or os.environ.get("ECHO_DEPLOYMENT_MODE"):
-                choice = resolved_process_backend(effective_process_sandbox_mode())
-            else:
-                choice = resolved_process_backend()
+            choice = command_process_backend()
             if getattr(choice, "needs_approval", False):
-                # A hard sandbox was requested but is not available on this
-                # host. Do not silently run unconfined: when an approval
-                # provider is available, ask a human to authorize the direct
-                # (non-sandboxed) fallback; otherwise fail closed.
-                if approval_provider is not None:
-                    from runtime.safety.approval.approval_gate import ApprovalRequest
+                from runtime.safety.approval.exec_consent import unconfined_execution_denial
 
-                    decision = approval_provider.request(
-                        ApprovalRequest(
-                            thread_id=thread_id,
-                            tool_name="exec_shell",
-                            tool_call_id="",
-                            args_preview=" ".join(str(a) for a in argv),
-                            detail="no hard sandbox backend is available; "
-                            "authorizing the unconfined execution fallback",
-                        ),
-                        timeout=120.0,
-                    )
-                    if not decision.approved:
-                        return {
-                            "error": "sandbox_fallback_denied: unconfined "
-                            "execution was not authorized",
-                            "sandbox_backend": "direct",
-                            "sandbox_hard": False,
-                            "execution_policy": _policy_snapshot(
-                                result={
-                                    "status": "denied",
-                                    "error_type": "sandbox_fallback_denied",
-                                }
-                            ),
-                        }
-                    # Authorized: fall through to the shared transform below;
-                    # the direct backend then runs with explicit human consent.
-                else:
+                denial = unconfined_execution_denial(
+                    list(argv), provider=approval_provider, thread_id=thread_id
+                )
+                if denial is not None:
+                    status, error = denial
                     return {
-                        "error": "sandbox_fallback_needs_approval: no hard sandbox "
-                        "backend is available and no approval provider is "
-                        "configured; refuse unconfined execution",
+                        "error": error,
                         "sandbox_backend": "direct",
                         "sandbox_hard": False,
                         "execution_policy": _policy_snapshot(
                             result={
-                                "status": "needs_approval",
-                                "error_type": "sandbox_fallback_needs_approval",
+                                "status": status,
+                                "error_type": error.split(":", 1)[0],
                             }
                         ),
                     }
@@ -561,16 +562,12 @@ def stream_run(
     t_out.start()
     t_err.start()
 
-    if input_data is not None and proc.stdin is not None:
-        with contextlib.suppress(BrokenPipeError, OSError):
-            proc.stdin.write(input_data)
-        with contextlib.suppress(Exception):
-            proc.stdin.close()
+    t_in = _start_child_input(proc, input_data)
 
     timed_out = False
     cancelled = False
     killed = False
-    deadline = None if timeout_value is None else time.monotonic() + timeout_value
+    deadline = None if timeout_value is None else started_at + timeout_value
     try:
         while True:
             if cancel_token.is_cancelled:
@@ -594,8 +591,7 @@ def stream_run(
             except subprocess.TimeoutExpired:
                 continue
     finally:
-        t_out.join(timeout=2.0)
-        t_err.join(timeout=2.0)
+        _join_process_io(t_in, t_out, t_err)
         # Preserve daemons after normal completion; timeout/cancel already
         # terminated the whole job, including descendants of an exited parent.
         tree.detach_process_job(proc)

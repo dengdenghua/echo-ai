@@ -11,27 +11,35 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
+from runtime.platform.io.sqlite_schema import Migration, migrate
+from runtime.safety.auth.scope import TenantScope
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS task_engines(member TEXT PRIMARY KEY, engine TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS owners(
+    member TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, actor_id TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value INTEGER);
+INSERT OR IGNORE INTO settings VALUES('enabled',0);
+CREATE TABLE IF NOT EXISTS grants(
+    id TEXT PRIMARY KEY, label TEXT NOT NULL, digest TEXT NOT NULL UNIQUE,
+    expires REAL NOT NULL, max_requests INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0,
+    revoked INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS calls(
+    id TEXT PRIMARY KEY, member TEXT, mode TEXT, status TEXT,
+    started REAL, finished REAL, input_tokens INTEGER, output_tokens INTEGER);
+CREATE TABLE IF NOT EXISTS model_receipts(
+    member TEXT NOT NULL, request_key TEXT NOT NULL, body_digest TEXT NOT NULL,
+    PRIMARY KEY(member, request_key));
+"""
+_MIGRATIONS = (Migration(1, _SCHEMA),)
+
 
 class HotspotStore:
     def __init__(self, root: Path):
         root.mkdir(parents=True, exist_ok=True)
         self.path = root / "hotspot.db"
         with self.connect() as db:
-            db.executescript("""
-                CREATE TABLE IF NOT EXISTS task_engines(member TEXT PRIMARY KEY, engine TEXT NOT NULL);
-                CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value INTEGER);
-                INSERT OR IGNORE INTO settings VALUES('enabled',0);
-                CREATE TABLE IF NOT EXISTS grants(
-                    id TEXT PRIMARY KEY, label TEXT NOT NULL, digest TEXT NOT NULL UNIQUE,
-                    expires REAL NOT NULL, max_requests INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0,
-                    revoked INTEGER NOT NULL DEFAULT 0);
-                CREATE TABLE IF NOT EXISTS calls(
-                    id TEXT PRIMARY KEY, member TEXT, mode TEXT, status TEXT,
-                    started REAL, finished REAL, input_tokens INTEGER, output_tokens INTEGER);
-                CREATE TABLE IF NOT EXISTS model_receipts(
-                    member TEXT NOT NULL, request_key TEXT NOT NULL, body_digest TEXT NOT NULL,
-                    PRIMARY KEY(member, request_key));
-            """)
+            migrate(db, _MIGRATIONS, name="hotspot", shared=True)
 
     def task_engine(self, member):
         with self.connect() as db:
@@ -43,6 +51,24 @@ class HotspotStore:
             raise ValueError("unsupported task engine")
         with self.connect() as db:
             db.execute("INSERT OR REPLACE INTO task_engines VALUES(?,?)", (member, engine))
+
+    def set_owner(self, member, owner):
+        """Who opened this role: an identity, never a credential."""
+        if owner is None:
+            return
+        tenant_id = owner.get("tenant_id") if isinstance(owner, dict) else None
+        actor_id = owner.get("actor_id") if isinstance(owner, dict) else None
+        if not all(isinstance(v, str) and 0 < len(v) <= 200 for v in (tenant_id, actor_id)):
+            raise ValueError("invalid owner")
+        with self.connect() as db:
+            db.execute("INSERT OR REPLACE INTO owners VALUES(?,?,?)", (member, tenant_id, actor_id))
+
+    def owner_scope(self, member) -> TenantScope | None:
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT tenant_id, actor_id FROM owners WHERE member=?", (member,)
+            ).fetchone()
+        return TenantScope(row["tenant_id"], row["actor_id"]) if row else None
 
     @contextmanager
     def connect(self):

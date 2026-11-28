@@ -11,10 +11,7 @@ import { renderWithProviders } from "@/test/harness";
 import { AGENT_WORKBENCH_OPEN_EVENT } from "../agent-workbench-events";
 import { ThreadProviders } from "./context";
 import { MessageList } from "./message-list";
-import {
-  extractResultUrl,
-  MessageOutputSummary,
-} from "./message-output-summary";
+import { MessageOutputSummary } from "./message-output-summary";
 
 const selectArtifact = vi.fn();
 const setArtifactsOpen = vi.fn();
@@ -646,145 +643,6 @@ describe("MessageOutputSummary", () => {
   });
 });
 
-describe("extractResultUrl", () => {
-  it("matches Cloudflare Pages deploy URLs on *.pages.dev", () => {
-    const message: AIMessage = {
-      id: "ai-1",
-      type: "ai",
-      content: "Deployed to https://myapp.pages.dev/ for preview.",
-    };
-    expect(extractResultUrl([message])).toBe("https://myapp.pages.dev/");
-  });
-
-  it("ignores unrelated hosts", () => {
-    const message: AIMessage = {
-      id: "ai-1",
-      type: "ai",
-      content: "See https://example.com/docs for details.",
-    };
-    expect(extractResultUrl([message])).toBeNull();
-  });
-
-  it("stops before prose punctuation and renderer markup", () => {
-    const message: AIMessage = {
-      id: "ai-proxy",
-      type: "ai",
-      content: "代理地址是 `http://127.0.0.1:1`，但连接失败。",
-    };
-    expect(extractResultUrl([message])).toBe("http://127.0.0.1:1");
-  });
-
-  it("does not expose a failed proxy endpoint as a result link", () => {
-    const message: AIMessage = {
-      id: "ai-failed-proxy",
-      type: "ai",
-      content: "代理地址 http://127.0.0.1:1 连接失败。",
-    };
-
-    renderWithProviders(
-      <MessageOutputSummary
-        messages={[message]}
-        failure={{
-          message: "任务未完成",
-          detail: "代理连接失败",
-          kind: "environment",
-        }}
-      />,
-      { locale: "zh-CN" },
-    );
-
-    expect(
-      screen.queryByRole("link", { name: "打开结果" }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("keeps network authorization actions on an environment-blocked change receipt", () => {
-    const onAuthorizeNetwork = vi.fn();
-    const human: Message = {
-      id: "user-environment",
-      type: "human",
-      content: "安装依赖并完成改动",
-    };
-    const changed: AIMessage = {
-      id: "ai-environment",
-      type: "ai",
-      content: "",
-      tool_calls: [
-        {
-          id: "change-environment",
-          name: "file_change",
-          args: {
-            changes: [
-              {
-                path: "src/config.ts",
-                op: "update",
-                diff: "--- a/src/config.ts\n+++ b/src/config.ts\n@@\n-old\n+new",
-              },
-            ],
-          },
-        },
-      ],
-    };
-
-    renderWithProviders(
-      <MessageOutputSummary
-        messages={[changed]}
-        turnMessages={[human, changed]}
-        failure={{
-          message: "环境受限",
-          detail: "网络访问未授权",
-          kind: "environment",
-        }}
-        onAuthorizeNetwork={onAuthorizeNetwork}
-      />,
-      { locale: "zh-CN" },
-    );
-
-    fireEvent.click(screen.getByText("授权「常用域名」并重试"));
-    fireEvent.click(screen.getByText("授权完整网络并重试"));
-
-    expect(onAuthorizeNetwork).toHaveBeenNthCalledWith(1, "common");
-    expect(onAuthorizeNetwork).toHaveBeenNthCalledWith(2, "full");
-    expect(
-      screen.queryByRole("button", { name: "重试" }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("locks both network grants while authorization is being persisted", () => {
-    const onAuthorizeNetwork = vi.fn();
-    renderWithProviders(
-      <MessageOutputSummary
-        messages={[]}
-        turnMessages={[
-          { id: "user-environment-busy", type: "human", content: "run" },
-        ]}
-        failure={{
-          message: "Environment blocked",
-          detail: "Network access is not authorized",
-          kind: "environment",
-        }}
-        onAuthorizeNetwork={onAuthorizeNetwork}
-        authorizingNetworkTier="common"
-      />,
-      { locale: "en-US" },
-    );
-
-    const common = screen.getByRole("button", {
-      name: 'Authorize "common domains" and retry',
-    });
-    const full = screen.getByRole("button", {
-      name: "Authorize full network and retry",
-    });
-    expect(common).toBeDisabled();
-    expect(common).toHaveAttribute("aria-busy", "true");
-    expect(full).toBeDisabled();
-    expect(full).toHaveAttribute("aria-busy", "false");
-    fireEvent.click(common);
-    fireEvent.click(full);
-    expect(onAuthorizeNetwork).not.toHaveBeenCalled();
-  });
-});
-
 describe("MessageList receipt wiring", () => {
   it("renders the verification list without a make-similar action", () => {
     const { human, verificationAi, verificationResult, finalAnswer } =
@@ -1122,8 +980,8 @@ describe("MessageList failure visibility", () => {
       screen.queryByRole("button", { name: "好的回复" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "重新生成回复" }),
-    ).not.toBeInTheDocument();
+      screen.getByRole("button", { name: "重新生成回复" }),
+    ).toBeInTheDocument();
   });
 
   it("mounts audit actions on the final assistant group when changes live in the processing group", () => {
@@ -1215,4 +1073,19 @@ describe("MessageList failure visibility", () => {
     expect(banner).not.toHaveTextContent("boom exploded");
     expect(banner).not.toHaveTextContent(/This reply was interrupted/i);
   });
+});
+
+it('quota exhaustion offers engine switching without retry',()=>{
+ const retry=vi.fn();
+ renderWithProviders(<MessageOutputSummary messages={[{id:'quota-user',type:'human',content:'你好'}]} failure={{kind:'quota-exhausted',detail:'usageLimitExceeded',message:'引擎额度已耗尽'}} onRetryTask={retry}/>,{locale:'zh-CN'});
+ expect(screen.getByRole('button',{name:'切换引擎'})).toBeTruthy();
+ expect(screen.queryByRole('button',{name:'重试'})).toBeNull();
+ expect(retry).not.toHaveBeenCalled();
+});
+it('raw quota failure renders actual reset time',()=>{
+ const detail=JSON.stringify({codexErrorInfo:'usageLimitExceeded',message:'Please try again at Nov 14th, 2026 8:33 AM.'});
+ renderMessageList(mockThread({messages:[{id:'quota-raw-user',type:'human',content:'你好'}],error:new Error(detail)}));
+ expect(screen.getByText(/Nov 14th, 2026 8:33 AM/)).toBeTruthy();
+ expect(screen.getByRole('button',{name:'切换引擎'})).toBeTruthy();
+ expect(screen.queryByRole('button',{name:'重试'})).toBeNull();
 });

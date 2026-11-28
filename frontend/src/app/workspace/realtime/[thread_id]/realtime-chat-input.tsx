@@ -1,8 +1,9 @@
+import { useMemo } from "react";
+
 import {
   ChatInputBox,
   type ChatInputBoxProps,
 } from "@/components/workspace/chat-input-box";
-import { ExecutionEnginePicker } from "@/components/workspace/execution-engine-picker";
 import type { AgentModeName } from "@/components/workspace/mode-selector";
 import type { resolveGroupProjectCapabilityAction } from "@/components/workspace/realtime/group-project-capability";
 import {
@@ -11,7 +12,11 @@ import {
 } from "@/components/workspace/team-mode-picker";
 import type { AutomationTarget } from "@/core/computer/api";
 import type { DesignCanvasAgentContext } from "@/core/design/mode-bridge";
+import { useCodexPrewarm } from "@/core/execution/codex-prewarm";
+import { useOpencodePrewarm } from "@/core/execution/opencode-prewarm";
 import type { useThreadWorkLocation } from "@/core/execution/work-location";
+import { useI18n } from "@/core/i18n/hooks";
+import { composerActionsCopy } from "@/core/i18n/locales/composer-actions";
 import { normalizePermissionMode } from "@/core/permissions";
 import type { useExecutionEngine } from "@/core/threads/use-execution-engine";
 
@@ -81,7 +86,9 @@ export interface RealtimeChatInputProps extends ForwardedChatInputProps {
   canWriteConversation: boolean;
   researchLoading: boolean;
   hasBoundProject: boolean;
-  projectCapabilityAction: ReturnType<typeof resolveGroupProjectCapabilityAction>;
+  projectCapabilityAction: ReturnType<
+    typeof resolveGroupProjectCapabilityAction
+  >;
   openProjectWorkbenchForEntity: () => void;
   setPromoteGroupDialogOpen: StateSetter<boolean>;
   recorderPluginEnabled: boolean;
@@ -96,7 +103,7 @@ export interface RealtimeChatInputProps extends ForwardedChatInputProps {
   setWorkLocation: WorkLocationState[1];
   projectAgentMode: AgentModeName;
   isStopping: boolean;
-  handleRetryTask: (prompt: string) => void;
+  handleRetryTask: () => void;
 }
 
 /**
@@ -140,6 +147,80 @@ export function RealtimeChatInput({
   handleRetryTask,
   ...forwarded
 }: RealtimeChatInputProps) {
+  useOpencodePrewarm(
+    selectedExecutionEngine,
+    settings.context.model_name,
+    canWriteConversation,
+  );
+  useCodexPrewarm(selectedExecutionEngine, canWriteConversation);
+
+  const onProjectCapabilityAction = useMemo<
+    ChatInputBoxProps["onProjectCapabilityAction"]
+  >(() => {
+    if (projectCapabilityAction === "open") {
+      return () => openProjectWorkbenchForEntity();
+    }
+    if (projectCapabilityAction === "create") {
+      return () => setPromoteGroupDialogOpen(true);
+    }
+    return undefined;
+  }, [
+    projectCapabilityAction,
+    openProjectWorkbenchForEntity,
+    setPromoteGroupDialogOpen,
+  ]);
+
+  const onSwitchPanel = useMemo<ChatInputBoxProps["onSwitchPanel"]>(() => {
+    if (!recorderPluginEnabled) return undefined;
+    return (panel) => {
+      if (panel === "teach-repeat") {
+        openTeachRepeatPanel();
+      }
+    };
+  }, [recorderPluginEnabled, openTeachRepeatPanel]);
+
+  const workLocationProp = useMemo<ChatInputBoxProps["workLocation"]>(() => {
+    if (embeddedDesignChat || isGroupConversation) return undefined;
+    return { value: workLocation, onChange: setWorkLocation };
+  }, [embeddedDesignChat, isGroupConversation, workLocation, setWorkLocation]);
+
+  const responseModeControl = useMemo<
+    ChatInputBoxProps["responseModeControl"]
+  >(() => {
+    if (
+      embeddedDesignChat ||
+      !isGroupConversation ||
+      visibleCollaboratorCount <= 1
+    ) {
+      return undefined;
+    }
+    return (
+      <RealtimeResponseModeControl
+        t={t}
+        teamModeIntent={teamModeIntent}
+        onChange={handleTeamModeIntentChange}
+        disabled={thread.isLoading || isSavingRoster}
+        visibleCollaboratorCount={visibleCollaboratorCount}
+      />
+    );
+  }, [
+    embeddedDesignChat,
+    isGroupConversation,
+    visibleCollaboratorCount,
+    t,
+    teamModeIntent,
+    handleTeamModeIntentChange,
+    thread.isLoading,
+    isSavingRoster,
+  ]);
+
+  const statusTrailing = useMemo<ChatInputBoxProps["statusTrailing"]>(() => {
+    if (!embeddedDesignChat) return undefined;
+    return (
+      <DesignCanvasContextStatus embeddedDesignContext={embeddedDesignContext} />
+    );
+  }, [embeddedDesignChat, embeddedDesignContext]);
+
   return (
     <ChatInputBox
       {...forwarded}
@@ -160,68 +241,31 @@ export function RealtimeChatInput({
       // native roles serialize the thread's model source.
       modelProfileControl={!embeddedDesignChat}
       executionEngine={selectedExecutionEngine}
-      executionEngineControl={
-        !embeddedDesignChat ? (
-          <RealtimeExecutionEngineControl
-            executionSelection={executionSelection}
-            selectedExecutionEngine={selectedExecutionEngine}
-            disabled={thread.isLoading}
-          />
-        ) : undefined
+      onExecutionEngineChange={
+        !embeddedDesignChat ? executionSelection.setPreference : undefined
       }
+      executionEngineReady={executionSelection.engineReady}
       threadId={threadId}
-      draftStorageKey={isNewThread ? (welcomeTeamId ? `team:${welcomeTeamId}` : "__new__") : threadId}
+      draftStorageKey={
+        isNewThread
+          ? welcomeTeamId
+            ? `team:${welcomeTeamId}`
+            : "__new__"
+          : threadId
+      }
       isGroupConversation={isGroupConversation}
       projectCapabilityEnabled={hasBoundProject}
-      onProjectCapabilityAction={
-        projectCapabilityAction === "open"
-          ? () => openProjectWorkbenchForEntity()
-          : projectCapabilityAction === "create"
-            ? () => setPromoteGroupDialogOpen(true)
-            : undefined
-      }
-      onSwitchPanel={
-        recorderPluginEnabled
-          ? (panel) => {
-              if (panel === "teach-repeat") {
-                openTeachRepeatPanel();
-              }
-            }
-          : undefined
-      }
-      responseModeControl={
-        !embeddedDesignChat && isGroupConversation && visibleCollaboratorCount > 1 ? (
-          <RealtimeResponseModeControl
-            t={t}
-            teamModeIntent={teamModeIntent}
-            onChange={handleTeamModeIntentChange}
-            disabled={thread.isLoading || isSavingRoster}
-            visibleCollaboratorCount={visibleCollaboratorCount}
-          />
-        ) : undefined
-      }
-      statusTrailing={
-        embeddedDesignChat ? (
-          <DesignCanvasContextStatus
-            embeddedDesignContext={embeddedDesignContext}
-          />
-        ) : undefined
-      }
-      automationTarget={
-        embeddedDesignChat ? null : automationTarget
-      }
+      onProjectCapabilityAction={onProjectCapabilityAction}
+      onSwitchPanel={onSwitchPanel}
+      responseModeControl={responseModeControl}
+      statusTrailing={statusTrailing}
+      automationTarget={embeddedDesignChat ? null : automationTarget}
       onAutomationTargetChange={
-        embeddedDesignChat
-          ? undefined
-          : handleAutomationTargetChange
+        embeddedDesignChat ? undefined : handleAutomationTargetChange
       }
       disabled={researchLoading || !canWriteConversation}
       showWorkDirSelector={!embeddedDesignChat}
-      workLocation={
-        !embeddedDesignChat && !isGroupConversation
-          ? { value: workLocation, onChange: setWorkLocation }
-          : undefined
-      }
+      workLocation={workLocationProp}
       showModeSelector
       lockWorkDirToThread={!isNewThread}
       // The embedded Design Canvas is a distinct surface,
@@ -230,14 +274,17 @@ export function RealtimeChatInput({
       // effect would briefly paint General and then
       // switch to Design, which looks like a third mode
       // flicker to the user.
-      projectAgentMode={
-        embeddedDesignChat ? "uxui" : projectAgentMode
-      }
-      permissionMode={normalizePermissionMode(
-        settings.context.permission_mode,
-      )}
+      projectAgentMode={embeddedDesignChat ? "uxui" : projectAgentMode}
+      permissionMode={normalizePermissionMode(settings.context.permission_mode)}
       allowAgentModes={!embeddedDesignChat}
-      onResume={!thread.isLoading && !isStopping && (thread.lastTurnStatus === "interrupted" || thread.lastTurnStatus === "failed") ? () => handleRetryTask("继续当前任务：保留此前完成的工作，先检查中断位置和现有结果，从未完成部分继续，不要重复已成功的操作。") : undefined}
+      onResume={
+        !thread.isLoading &&
+        !isStopping &&
+        (thread.lastTurnStatus === "interrupted" ||
+          thread.lastTurnStatus === "failed")
+          ? handleRetryTask
+          : undefined
+      }
       isStopping={isStopping}
       autoFocus={isNewThread}
       defaultValue={composerSeed}
@@ -245,51 +292,16 @@ export function RealtimeChatInput({
         !canWriteConversation
           ? t.teamMembers.viewerDesc
           : isEchoAssistant
-          ? t.realtime.composer.placeholderEcho
-          : isProjectCodeMode
-            ? t.realtime.composer.placeholderCode
-            : isNewThread
-              ? t.realtime.composer.placeholderNew
-              : undefined
+            ? t.realtime.composer.placeholderEcho
+            : isProjectCodeMode
+              ? t.realtime.composer.placeholderCode
+              : isNewThread
+                ? t.realtime.composer.placeholderNew
+                : undefined
       }
       className={
-        isNewThread
-          ? "border-border-subtle bg-card/90 shadow-none"
-          : undefined
+        isNewThread ? "border-border-subtle bg-card/90 shadow-none" : undefined
       }
-    />
-  );
-}
-
-function RealtimeExecutionEngineControl({
-  executionSelection,
-  selectedExecutionEngine,
-  disabled,
-}: {
-  executionSelection: ExecutionSelection;
-  selectedExecutionEngine: ExecutionSelection["engine"];
-  disabled: boolean;
-}) {
-  return (
-    <ExecutionEnginePicker
-      value={executionSelection.preference}
-      resolvedEngine={selectedExecutionEngine}
-      codexCapabilityChecks={executionSelection.codexCapabilityChecks}
-      opencodeCapabilityChecks={executionSelection.opencodeCapabilityChecks}
-      onChange={executionSelection.setPreference}
-      codexAvailable={
-        executionSelection.codexAvailable
-      }
-      opencodeAvailable={
-        executionSelection.opencodeAvailable
-      }
-      opencodeUnavailableReason={
-        executionSelection.opencodeUnavailableReason
-      }
-      unavailableReason={
-        executionSelection.codexUnavailableReason
-      }
-      disabled={disabled}
     />
   );
 }
@@ -314,14 +326,8 @@ function RealtimeResponseModeControl({
       ariaLabel={t.chatInputBox.responseMode}
       compact
       disabled={disabled}
-      disabledModes={
-        visibleCollaboratorCount <= 1
-          ? ["cluster", "swarm"]
-          : []
-      }
-      disabledReason={
-        t.chatInputBox.responseModeTeamRequired
-      }
+      disabledModes={visibleCollaboratorCount <= 1 ? ["cluster", "swarm"] : []}
+      disabledReason={t.chatInputBox.responseModeTeamRequired}
     />
   );
 }
@@ -331,17 +337,17 @@ function DesignCanvasContextStatus({
 }: {
   embeddedDesignContext: DesignCanvasAgentContext | null;
 }) {
+  const copy = composerActionsCopy(useI18n().locale);
   return (
     <span
       data-testid="design-canvas-context-status"
       className="whitespace-nowrap text-xs text-core"
     >
       {embeddedDesignContext
-        ? embeddedDesignContext.selected_node_ids
-            .length > 0
-          ? `已连接画布 · 已选 ${embeddedDesignContext.selected_node_ids.length}`
-          : "已连接画布"
-        : "正在连接画布…"}
+        ? embeddedDesignContext.selected_node_ids.length > 0
+          ? copy.canvasSelected(embeddedDesignContext.selected_node_ids.length)
+          : copy.canvasConnected
+        : copy.canvasConnecting}
     </span>
   );
 }

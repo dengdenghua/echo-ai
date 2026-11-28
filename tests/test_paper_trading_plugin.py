@@ -17,13 +17,13 @@ import pytest
 
 from runtime.execution.suckers.registry import Skill
 from runtime.platform.plugins.bundled.paper_trading import PaperTradingPlugin
-from runtime.platform.plugins.bundled.paper_trading import service as pt_service
 from runtime.platform.plugins.bundled.paper_trading.service import (
     PaperTradingEngine,
     WatchlistStore,
 )
 from runtime.platform.plugins.plugin_base import ModuleContext
 from runtime.platform.plugins.plugin_hub import PluginHub
+from runtime.platform.securities import market as pt_service
 
 PLUGIN_ID = "paper_trading"
 PLUGIN_DIR = (

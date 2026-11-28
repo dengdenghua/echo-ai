@@ -23,7 +23,6 @@ class _AsyncBytes(httpx.AsyncByteStream):
 def host_client(tmp_path, monkeypatch, request):
     from runtime.execution.suckers import storage_skills, verify_skills
     from runtime.sensing.gateway import a2a_router, agent_world_router, enterprise_assets_router
-    from runtime.sensing.gateway.openai_gateway import mix
     from runtime.sensing.gateway.openai_gateway_router import create_openai_router
     from runtime.sensing.gateway.storage_proxy_router import create_storage_proxy_router
     from runtime.sensing.gateway.verify_router import create_verify_router
@@ -40,7 +39,6 @@ def host_client(tmp_path, monkeypatch, request):
             )
         ),
         "enterprise": Mock(return_value={"available": True, "data": {"items": []}}),
-        "mix": Mock(side_effect=lambda value: value),
         "promote": Mock(return_value={"agent_id": "fixture"}),
     }
     monkeypatch.setattr(a2a_router, "_load_registry", effects["registry"])
@@ -49,8 +47,6 @@ def host_client(tmp_path, monkeypatch, request):
     monkeypatch.setattr(storage_skills, "_base_url", lambda: "http://storage.invalid")
     monkeypatch.setattr(storage_skills, "_storage_token", lambda: "host-private-token")
     monkeypatch.setattr(enterprise_assets_router, "_enterprise_get", effects["enterprise"])
-    monkeypatch.setattr(mix, "save_mix_config", effects["mix"])
-    monkeypatch.setattr(mix, "load_mix_config", lambda: {})
     monkeypatch.setattr(
         "runtime.execution.subagents.get_subagent_registry",
         lambda: SimpleNamespace(
@@ -99,7 +95,6 @@ _HOST_ROUTES = [
     ("POST", "/api/a2a/agents/other-agent/send", {"text": "run a task"}),
     ("GET", "/api/agent-market/enterprise", None),
     ("GET", "/api/agent-market/enterprise/private-role", None),
-    ("PUT", "/api/mix-config", {"n": 6}),
     ("POST", "/api/agent-market/from-subagent", {"name": "fixture"}),
     *[
         (method, "/api/storage/v1/files/private", None)
@@ -133,9 +128,8 @@ def test_authorized_operators_reach_the_host_adapters(host_client, role):
     )
     assert client.get("/api/a2a/agents", headers=headers).status_code == 200
     assert client.get("/api/agent-market/enterprise", headers=headers).status_code == 200
-    assert client.put("/api/mix-config", headers=headers, json={"n": 2}).status_code == 200
     assert client.get("/api/storage/v1/files/private", headers=headers).status_code == 200
-    for name in ("detect", "run", "registry", "enterprise", "mix", "storage"):
+    for name in ("detect", "run", "registry", "enterprise", "storage"):
         effects[name].assert_called_once()
     request = effects["storage"].call_args.args[0]
     assert request.headers["authorization"] == "Bearer host-private-token"
@@ -160,7 +154,7 @@ def test_only_admin_can_promote_to_the_shared_role_catalog(host_client):
 def test_public_model_metadata_stays_available_to_authenticated_users(host_client):
     client, _effects = host_client
     headers = {"Authorization": "Bearer sk-alice"}
-    for path in ("/v1/models", "/api/models", "/api/mix-config"):
+    for path in ("/v1/models", "/api/models"):
         assert client.get(path, headers=headers).status_code == 200
 
 
@@ -171,7 +165,6 @@ def test_development_mode_keeps_host_adapters_available(host_client):
         ("POST", "/api/verify/run", {"workspace": "fixture"}),
         ("GET", "/api/a2a/agents", None),
         ("GET", "/api/agent-market/enterprise", None),
-        ("PUT", "/api/mix-config", {"n": 2}),
         ("GET", "/api/storage/v1/files/private", None),
         ("POST", "/api/agent-market/from-subagent", {"name": "fixture"}),
     ):

@@ -29,6 +29,7 @@ from runtime.protocol import (
 from runtime.sensing.gateway.realtime_gateway import EventEmitter
 
 _logger = logging.getLogger(__name__)
+_EXTERNAL_GRAPH_ENGINES = frozenset({"opencode", "codex", "codebuddy", "antigravity", "dsh", "acp"})
 
 
 def _render_mesh_outputs(graph: Any, arms: list[Any], *, limit: int = 16_000) -> str:
@@ -103,6 +104,22 @@ def _graph_favors_mesh(graph: Any) -> bool:
     return widest >= 2
 
 
+async def _emit_mesh_message(turn: Turn, log: EventLog, emitter: EventEmitter, body: str) -> None:
+    item = AgentMessageItem(text=body, status=ItemStatus.COMPLETED)
+    turn.items.append(item)
+    with contextlib.suppress(Exception):
+        log.item_started(turn.thread_id, turn.id, item)
+        log.item_completed(turn.thread_id, turn.id, item)
+    payload = {
+        "threadId": turn.thread_id,
+        "turnId": turn.id,
+        "item": item.model_dump(by_alias=True, mode="json"),
+    }
+    with contextlib.suppress(Exception):
+        await emitter.notify(ServerMethod.ITEM_STARTED, payload)
+        await emitter.notify(ServerMethod.ITEM_COMPLETED, payload)
+
+
 async def _drive_swarm_mesh(
     runtime: Any,
     turn: Turn,
@@ -155,25 +172,13 @@ async def _drive_swarm_mesh(
     elif host_request is not None:
         raise ValueError("mesh execution request has no host session")
     bound_engine = getattr(getattr(turn, "execution", None), "engine", None)
-    if bound_engine in {"opencode", "codex"} and (
+    if bound_engine in {"opencode", "codex", "codebuddy"} and (
         host_request is None or host_request.task.execution_engine != bound_engine
     ):
         raise ValueError("external mesh execution requires its bound host task")
 
     async def _emit(body: str) -> None:
-        item = AgentMessageItem(text=body, status=ItemStatus.COMPLETED)
-        turn.items.append(item)
-        with contextlib.suppress(Exception):
-            log.item_started(turn.thread_id, turn.id, item)
-            log.item_completed(turn.thread_id, turn.id, item)
-        payload = {
-            "threadId": turn.thread_id,
-            "turnId": turn.id,
-            "item": item.model_dump(by_alias=True, mode="json"),
-        }
-        with contextlib.suppress(Exception):
-            await emitter.notify(ServerMethod.ITEM_STARTED, payload)
-            await emitter.notify(ServerMethod.ITEM_COMPLETED, payload)
+        await _emit_mesh_message(turn, log, emitter, body)
 
     async def _fallback_to_react() -> None:
         loop = asyncio.get_running_loop()
@@ -193,16 +198,7 @@ async def _drive_swarm_mesh(
                 TurnParams(threadId=turn.thread_id, input=[]),  # type: ignore[call-arg]
             )
         engine = getattr(getattr(turn, "execution", None), "engine", "echo")
-        if engine == "opencode":
-            from runtime.sensing.gateway.realtime_opencode_backend import drive_opencode
-
-            await drive_opencode(runtime, turn, log, emitter, intent, agent, provider, text=text)
-        elif engine == "codex":
-            await runtime._drive_codex_app_server(
-                turn, log, emitter, intent, agent, provider, text=text
-            )
-        else:
-            await runtime._drive_react(turn, log, emitter, intent, provider, agent)
+        await _drive_bound_chat(runtime, turn, log, emitter, intent, agent, provider, engine, text)
 
     @contextlib.contextmanager
     def _session():
@@ -239,10 +235,10 @@ async def _drive_swarm_mesh(
 
     def _plan() -> Any:
         with _session():
-            if host_request is not None and host_request.task.execution_engine in {
-                "opencode",
-                "codex",
-            }:
+            if (
+                host_request is not None
+                and host_request.task.execution_engine in _EXTERNAL_GRAPH_ENGINES
+            ):
                 from runtime.execution.graph_planning import plan_external_graph
 
                 return plan_external_graph(
@@ -308,7 +304,10 @@ async def _drive_swarm_mesh(
     # Explicit sequential execution already determines the route. Do not
     # create a model-generated graph that the team driver will never consume.
     if not forced_off:
-        if host_request is not None and host_request.task.execution_engine in {"opencode", "codex"}:
+        if (
+            host_request is not None
+            and host_request.task.execution_engine in _EXTERNAL_GRAPH_ENGINES
+        ):
             # A failed external model call must not acquire a native planner
             # or quietly launch a different plan through the team driver.
             graph = await asyncio.to_thread(_plan)
@@ -355,3 +354,24 @@ async def _drive_swarm_mesh(
             exc,
         )
         await _fallback_to_react()
+
+
+async def _drive_bound_chat(runtime, turn, log, emitter, intent, agent, provider, engine, text):
+    if engine == "antigravity":
+        from runtime.sensing.gateway.realtime_antigravity_backend import drive_antigravity as drive
+    elif engine == "dsh":
+        from runtime.sensing.gateway.realtime_dsh_backend import drive_dsh as drive
+    elif engine == "acp":
+        from runtime.sensing.gateway.realtime_acp_backend import drive_acp as drive
+    elif engine == "codebuddy":
+        from runtime.sensing.gateway.realtime_codebuddy_backend import drive_codebuddy as drive
+    elif engine == "opencode":
+        from runtime.sensing.gateway.realtime_opencode_backend import drive_opencode as drive
+    elif engine == "codex":
+        drive = runtime._drive_codex_app_server
+        await drive(turn, log, emitter, intent, agent, provider, text=text)
+        return
+    else:
+        await runtime._drive_react(turn, log, emitter, intent, provider, agent)
+        return
+    await drive(runtime, turn, log, emitter, intent, agent, provider, text=text)

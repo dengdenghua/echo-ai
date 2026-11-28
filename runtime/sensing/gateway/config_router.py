@@ -138,6 +138,41 @@ class ConfigRouter:
 # ═══════════════════════════════════════════════════════════
 
 
+def _resolve_identity_from_request(
+    request: Request,
+    *,
+    require_auth: bool,
+    identity_store: Any,
+    jwt_secret: str | None,
+    jwt_issuer: str | None,
+    jwt_audience: str | None,
+) -> Any:
+    """Resolve the full Identity (with roles) for admin checks."""
+    if not require_auth or identity_store is None:
+        return None
+    from runtime.safety.auth.credential import request_credential
+
+    token = request_credential(request)
+    if not token:
+        return None
+    if jwt_secret and token.count(".") == 2:
+        try:
+            identity = identity_store.verify_jwt(
+                token,
+                secret=jwt_secret,
+                required_issuer=jwt_issuer,
+                required_audience=jwt_audience,
+            )
+            if identity is not None:
+                return identity
+        except Exception:  # noqa: BLE001 — fall through to api-key check
+            pass
+    try:
+        return identity_store.verify_api_key(token)
+    except Exception:  # noqa: BLE001 — unresolved identity → no roles
+        return None
+
+
 def create_config_router(
     *,
     stack: Any = None,
@@ -190,29 +225,14 @@ def create_config_router(
     def _resolve_identity(request: Request) -> Any:
         """Resolve the full Identity (with roles) for admin checks. ``None``
         when auth is disabled or no valid bearer is present."""
-        if not require_auth or identity_store is None:
-            return None
-        from runtime.safety.auth.credential import request_credential
-
-        token = request_credential(request)
-        if not token:
-            return None
-        if jwt_secret and token.count(".") == 2:
-            try:
-                identity = identity_store.verify_jwt(
-                    token,
-                    secret=jwt_secret,
-                    required_issuer=jwt_issuer,
-                    required_audience=jwt_audience,
-                )
-                if identity is not None:
-                    return identity
-            except Exception:  # noqa: BLE001 — fall through to api-key check
-                pass
-        try:
-            return identity_store.verify_api_key(token)
-        except Exception:  # noqa: BLE001 — unresolved identity → no roles
-            return None
+        return _resolve_identity_from_request(
+            request,
+            require_auth=require_auth,
+            identity_store=identity_store,
+            jwt_secret=jwt_secret,
+            jwt_issuer=jwt_issuer,
+            jwt_audience=jwt_audience,
+        )
 
     def _require_admin(request: Request) -> None:
         """Mutating config endpoints that are themselves security controls (the
@@ -257,6 +277,9 @@ def create_config_router(
         # supplies a non-null principal. Shared/server modes keep strict
         # principal-scoped ChatGPT credentials and never inherit host auth.
         allow_local_principal_inheritance=resolved_deployment == "local",
+        cooperative_lease_timeout_s=(
+            8.0 if resolved_deployment == "local" and os.environ.get("ECHO_DESKTOP") == "1" else 0
+        ),
     )
     codex_preferences = codex_preference_store or CodexModelPreferenceStore(
         Path(codex_preferences_path).expanduser().resolve(strict=False)

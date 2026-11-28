@@ -3,6 +3,14 @@ include skills.lock.json
 
 # The runtime bundle manifest describes bundle payloads to provision.
 include runtime/bundle.json
+include runtime/kernel-release.json
+include runtime/projectos/role_catalog.json
+recursive-include runtime/platform/i18n/locales *
+recursive-include runtime/execution/slash_commands/bundled *
+recursive-include runtime/sensing/gateway/assets *
+recursive-include runtime/tentacle/ios/skills *
+recursive-include runtime/tentacle/mobile/skills *
+recursive-include runtime/tentacle/mobile/kotlin_ref *
 # Ship the deterministic prompt-skill fallback inside wheels.  A clean checkout
 # keeps the registry-managed skills/public catalog out of git, so excluding this
 # package data makes an offline wheel silently register zero market skills.

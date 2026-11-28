@@ -225,6 +225,19 @@ def _request_for_turn(
     context["workspace_path"] = str(workspace)
     trusted_parent = _trusted_realtime_parent(turn, agent, context, workspace)
     if trusted_parent is not None:
+        # Legacy direct Codex execution also needs the gateway's model/effort
+        # promotion after the task guard rebuilt its narrow parent metadata.
+        from runtime.sensing.gateway._realtime_react_stream_helpers import (
+            _apply_codex_task_model_override,
+        )
+
+        model_metadata = dict(trusted_parent.metadata or {})
+        model_metadata["execution_engine"] = "codex"
+        for key in ("model_scope", "model_name", "reasoning_effort"):
+            if isinstance(context.get(key), str):
+                model_metadata[key] = context[key]
+        _apply_codex_task_model_override(model_metadata)
+        trusted_parent = replace(trusted_parent, metadata=model_metadata)
         context["caller_session"] = trusted_parent
     prompt = text
     brief = blackboard_brief(str(getattr(turn, "id", "") or ""))
@@ -259,7 +272,11 @@ def _request_for_turn(
                 else None
             ),
         )
-        if server_auto_approve and resolved_sandbox_mode == "workspace-write":
+        if (
+            server_auto_approve
+            and resolved_sandbox_mode == "workspace-write"
+            and context.get("permission_mode") != "autoSandbox"
+        ):
             resolved_sandbox_mode = "danger-full-access"
         from runtime.safety.approval.permission_modes import approval_reviewer_for_mode
 
@@ -366,7 +383,9 @@ async def drive_codex_app_server(
         approval_provider=provider,
         is_interrupted=interrupted,
     )
-    history = engine_history_for_turn(log, turn, "codex")
+    history = engine_history_for_turn(
+        log, turn, "codex", lane="tool-free" if request.tool_free else ""
+    )
     # Select tools and permissions from the current task before adding history.
     request = replace(
         request,

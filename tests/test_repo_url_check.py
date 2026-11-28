@@ -1,34 +1,57 @@
+"""Repository URL scans must respect Git's tracked files in linked worktrees."""
+
 from __future__ import annotations
 
-from types import SimpleNamespace
+import shutil
+import subprocess
+from pathlib import Path
 
 import pytest
 
-from tools.lint import repo_url_check as checker
+from tools.lint import repo_url_check
 
 
-@pytest.mark.parametrize("worktree", [False, True])
-def test_git_checkouts_ignore_untracked_dependency_urls(tmp_path, monkeypatch, worktree):
-    marker = tmp_path / ".git"
-    if worktree:
-        marker.write_text("gitdir: another-checkout/.git/worktrees/test\n", encoding="utf-8")
-    else:
-        marker.mkdir()
-    (tmp_path / "README.md").write_text("Project documentation", encoding="utf-8")
-    dependency = tmp_path / "node_modules" / "external"
-    dependency.mkdir(parents=True)
-    invalid_repo_url = "https://github.com/" + "echo-ai/echo"
-    (dependency / "README.md").write_text(invalid_repo_url, encoding="utf-8")
+@pytest.mark.parametrize("linked_worktree", [False, True])
+def test_scan_excludes_untracked_dependencies(tmp_path: Path, monkeypatch, linked_worktree):
+    git = shutil.which("git")
+    if git is None:
+        pytest.skip("Git is required to exercise repository discovery")
+    repo = tmp_path / "repo"
+    repo.mkdir()
 
-    def tracked_files(command, **kwargs):
-        assert command == ["git", "ls-files", "-z"]
-        assert kwargs["cwd"] == tmp_path
-        return SimpleNamespace(stdout=b"README.md\0")
+    def run_git(*args: str) -> None:
+        subprocess.run([git, "-C", str(repo), *args], check=True, capture_output=True)
 
-    monkeypatch.setattr(checker, "REPO_ROOT", tmp_path)
-    monkeypatch.setattr(
-        checker, "_load_canonical", lambda: "https://github.com/dengdenghua/echo-ai"
+    run_git("init")
+    (repo / "tracked.txt").write_text("project source", encoding="utf-8")
+    (repo / ".gitignore").write_text("node_modules/\n", encoding="utf-8")
+    run_git("add", "tracked.txt", ".gitignore")
+    run_git(
+        "-c",
+        "user.name=URL scan test",
+        "-c",
+        "user.email=url-scan@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-m",
+        "test fixture",
     )
-    monkeypatch.setattr("subprocess.run", tracked_files)
-    _, offenders = checker._scan()
-    assert offenders == []
+    checkout = repo
+    if linked_worktree:
+        checkout = tmp_path / "linked"
+        run_git("worktree", "add", "--detach", str(checkout), "HEAD")
+        assert (checkout / ".git").is_file()
+
+    dependencies = checkout / "node_modules"
+    dependencies.mkdir()
+    (dependencies / "third-party.txt").write_text("ignored dependency", encoding="utf-8")
+    (checkout / "untracked.txt").write_text("local scratch", encoding="utf-8")
+    monkeypatch.setattr(repo_url_check, "REPO_ROOT", checkout)
+
+    assert {
+        path.relative_to(checkout).as_posix() for path in repo_url_check._iter_text_files()
+    } == {
+        ".gitignore",
+        "tracked.txt",
+    }

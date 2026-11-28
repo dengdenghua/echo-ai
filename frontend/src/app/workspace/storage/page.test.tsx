@@ -1,5 +1,7 @@
 import { screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
+import { apiGet, untypedApi } from "@/core/api/request";
+import type * as ApiRequest from "@/core/api/request";
 import type * as StorageApi from "@/core/storage/api";
 import {
   NASRequestError,
@@ -19,8 +21,33 @@ vi.mock("@/core/storage/api", async (importOriginal) => ({
   startNASService: vi.fn(),
 }));
 
+vi.mock("@/core/api/request", async (importOriginal) => {
+  const actual = await importOriginal<typeof ApiRequest>();
+  return {
+    ...actual,
+    apiGet: vi
+      .fn()
+      .mockResolvedValue({ up: false, installed: false, enabled: false }),
+    untypedApi: {
+      ...actual.untypedApi,
+      get: vi
+        .fn()
+        .mockResolvedValue({ up: false, installed: false, enabled: false }),
+    },
+  };
+});
+
 beforeEach(() => {
+  vi.mocked(apiGet)
+    .mockReset()
+    .mockResolvedValue({ up: false, installed: false, enabled: false });
+  vi.mocked(untypedApi.get)
+    .mockReset()
+    .mockResolvedValue({ up: false, installed: false, enabled: false });
   vi.mocked(getNASManifest)
+    .mockReset()
+    .mockRejectedValue(new Error("HTTP 503"));
+  vi.mocked(listNASDirectory)
     .mockReset()
     .mockRejectedValue(new Error("HTTP 503"));
   vi.mocked(startNASService).mockReset().mockResolvedValue({
@@ -31,17 +58,24 @@ beforeEach(() => {
   });
 });
 
-it("explains a missing storage service without polling an uninstalled process", async () => {
+it("explains a missing storage service cleanly without polling or 503 spam", async () => {
   renderWithProviders(<StoragePage />, {
     locale: "zh-CN",
     initialRoute: "/workspace/storage?library=computer",
   });
   expect(
-    await screen.findByText(/还没有安装本地知识库服务（echo-storage）/),
+    await screen.findByRole("button", { name: "安装并启用" }),
   ).toBeInTheDocument();
+  expect(
+    await screen.findByTestId("knowledge-inactive-onboarding"),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("link", { name: "查看知识图谱与记忆" }),
+  ).toHaveAttribute("href", "/workspace/knowledge");
   expect(screen.queryByText(/ECHO_STORAGE_CMD/)).toBeNull();
-  expect(startNASService).toHaveBeenCalledOnce();
-  expect(getNASManifest).toHaveBeenCalledOnce();
+  expect(startNASService).not.toHaveBeenCalled();
+  expect(getNASManifest).not.toHaveBeenCalled();
+  expect(listNASDirectory).not.toHaveBeenCalled();
   expect(
     screen.getByRole("button", { name: "扫描", exact: true }),
   ).toBeDisabled();
@@ -51,6 +85,16 @@ it("explains a missing storage service without polling an uninstalled process", 
 });
 
 it("explains an unresponsive storage service instead of its raw 503 detail", async () => {
+  vi.mocked(apiGet).mockResolvedValue({
+    up: false,
+    installed: true,
+    enabled: true,
+  });
+  vi.mocked(untypedApi.get).mockResolvedValue({
+    up: false,
+    installed: true,
+    enabled: true,
+  });
   const unavailable = new NASRequestError(
     "/v1/manifest",
     503,

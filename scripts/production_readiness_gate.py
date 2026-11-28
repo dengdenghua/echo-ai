@@ -17,31 +17,31 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
-from runtime.safety.evolution.agent_competitor_scorecard import (
+from runtime.safety.evolution.certifications.agent_competitor_scorecard import (
     SCORECARD_CALIBRATION_AS_OF,
     SCORECARD_CALIBRATION_MAX_AGE_DAYS,
     SCORECARD_CALIBRATION_SOURCE_REVISION,
     compute_agent_competitor_scorecard,
 )
-from runtime.safety.evolution.agent_loop_quality import compute_agent_loop_quality
-from runtime.safety.evolution.automation_radar import compute_automation_radar
-from runtime.safety.evolution.browser_desktop_quality import (
+from runtime.safety.evolution.certifications.agent_loop_quality import compute_agent_loop_quality
+from runtime.safety.evolution.certifications.automation_radar import compute_automation_radar
+from runtime.safety.evolution.certifications.browser_desktop_quality import (
     compute_browser_desktop_quality,
 )
-from runtime.safety.evolution.digital_employee_quality import (
+from runtime.safety.evolution.certifications.digital_employee_quality import (
     compute_digital_employee_quality,
 )
-from runtime.safety.evolution.e2e_surpass_certification import (
+from runtime.safety.evolution.certifications.e2e_surpass_certification import (
     compute_e2e_surpass_certification,
 )
-from runtime.safety.evolution.ecosystem_readiness import compute_ecosystem_readiness
-from runtime.safety.evolution.permission_sandbox_quality import (
+from runtime.safety.evolution.certifications.ecosystem_readiness import compute_ecosystem_readiness
+from runtime.safety.evolution.certifications.permission_sandbox_quality import (
     compute_permission_sandbox_quality,
 )
-from runtime.safety.evolution.product_experience_quality import (
+from runtime.safety.evolution.certifications.product_experience_quality import (
     compute_product_experience_quality,
 )
-from runtime.safety.evolution.repo_context_quality import (
+from runtime.safety.evolution.certifications.repo_context_quality import (
     compute_repo_context_quality,
 )
 

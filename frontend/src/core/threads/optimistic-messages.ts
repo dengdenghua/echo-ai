@@ -4,6 +4,18 @@ import type { PromptInputMessage } from "@/core/uploads";
 export const RETRY_PENDING_MESSAGE_EVENT =
   "echo:retry-pending-message" as const;
 
+/** Retry the existing outbound item, including its original attachments. */
+export function retryPendingMessage(
+  threadId: string | null | undefined,
+  clientMessageId: string,
+): void {
+  window.dispatchEvent(
+    new CustomEvent(RETRY_PENDING_MESSAGE_EVENT, {
+      detail: { threadId, clientMessageId },
+    }),
+  );
+}
+
 export type OutboundDeliveryState = "queued" | "sending" | "failed";
 
 export interface PendingOutboundMessage {
@@ -14,6 +26,8 @@ export interface PendingOutboundMessage {
   message: PromptInputMessage;
   displayText: string;
   createdAt: string;
+  /** Last server message visible at send time; null means before the first. */
+  afterMessageId?: string | null;
   deliveryState: OutboundDeliveryState;
   error?: string;
 }
@@ -161,16 +175,39 @@ export function mergeOptimisticHumanMessages(
 ): Message[] {
   if (pendingMessages.length === 0) return serverMessages;
   const acknowledged = acknowledgedClientMessageIds(serverMessages);
-  const optimistic = pendingMessages
-    .filter((pending) => !acknowledged.has(pending.clientMessageId))
-    .map(pendingOutboundToHumanMessage);
-  return optimistic.length === 0
-    ? serverMessages
-    : [...serverMessages, ...optimistic];
+  const pending = pendingMessages.filter(
+    (message) => !acknowledged.has(message.clientMessageId),
+  );
+  if (pending.length === 0) return serverMessages;
+  // Failed sends are local history too. Appending them on every update made
+  // old errors follow the newest answer forever, even after a later retry.
+  const positions = new Map(
+    serverMessages.map((message, index) => [message.id, index]),
+  );
+  const slots = new Map<number, Message[]>();
+  for (const message of pending) {
+    const anchor = message.afterMessageId;
+    const position =
+      anchor === null
+        ? 0
+        : anchor === undefined
+          ? serverMessages.length
+          : (positions.get(anchor) ?? -1) + 1;
+    const slot = slots.get(position) ?? [];
+    slot.push(pendingOutboundToHumanMessage(message));
+    slots.set(position, slot);
+  }
+  const merged: Message[] = [...(slots.get(0) ?? [])];
+  serverMessages.forEach((message, index) => {
+    merged.push(message, ...(slots.get(index + 1) ?? []));
+  });
+  return merged;
 }
 
 export function newClientMessageId(candidate?: string): string {
-  if (candidate && /^ui-[a-zA-Z0-9-]{1,80}$/.test(candidate)) return candidate;
+  // Keep the optimistic receipt coordinate only when the backend can accept
+  // it as TurnParams.userItemId (8..96 chars in the itm_ namespace).
+  if (candidate && candidate.length >= 8 && candidate.length <= 96 && /^itm_[A-Za-z0-9][A-Za-z0-9_-]*$/.test(candidate)) return candidate;
   const suffix =
     typeof crypto !== "undefined" && "randomUUID" in crypto
       ? crypto.randomUUID()

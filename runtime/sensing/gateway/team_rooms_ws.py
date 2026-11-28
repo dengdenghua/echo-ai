@@ -132,10 +132,10 @@ async def broadcast_authorized_team_sockets(
     ) -> None:
         operation = socket.close(code=4403) if close else socket.send_json(resolved_payload)
         if owner_loop is None or owner_loop is current_loop:
-            await operation
+            await asyncio.wait_for(operation, timeout=5.0)
         elif not owner_loop.is_closed():
             dispatched = asyncio.run_coroutine_threadsafe(operation, owner_loop)
-            await asyncio.wrap_future(dispatched)
+            await asyncio.wait_for(asyncio.wrap_future(dispatched), timeout=5.0)
         else:
             operation.close()
             raise RuntimeError("WebSocket owner loop is closed")
@@ -145,13 +145,23 @@ async def broadcast_authorized_team_sockets(
             await _dispatch(socket, owner_loop, close=True)
 
     dead: list[tuple[str, WebSocket]] = []
-    for participant_id, socket, owner_loop in authorized:
-        if (exclude and participant_id == exclude) or (include and participant_id != include):
-            continue
-        try:
-            await _dispatch(socket, owner_loop, close=False)
-        except _SOCKET_ERRORS:
-            dead.append((participant_id, socket))
+    targets = [
+        (participant_id, socket, owner_loop)
+        for participant_id, socket, owner_loop in authorized
+        if not ((exclude and participant_id == exclude) or (include and participant_id != include))
+    ]
+    if targets:
+        send_results = await asyncio.gather(
+            *(_dispatch(socket, owner_loop, close=False) for _, socket, owner_loop in targets),
+            return_exceptions=True,
+        )
+        for (participant_id, socket, _owner_loop), outcome in zip(
+            targets, send_results, strict=True
+        ):
+            if isinstance(outcome, _SOCKET_ERRORS):
+                dead.append((participant_id, socket))
+            elif isinstance(outcome, BaseException):
+                raise outcome
     if dead:
         with lock:
             current_room = live_sockets.get(team_id)
@@ -445,10 +455,13 @@ async def _drive_round_robin_twins(ctx: TeamRoomWsContext, team_id: str) -> None
         holder = next((p for p in room.participants if p.id == holder_id), None)
         if holder is None:
             return
-        if not await _twin_speak(ctx, team_id, holder):
-            return
+        try:
+            spoke = await _twin_speak(ctx, team_id, holder)
+        except Exception:  # noqa: BLE001 — failed twin must still advance floor
+            spoke = False
         spoken.add(holder_id)
-        # The twin "spoke" → round_robin hands the floor to the next seat.
+        # The twin "spoke" (or failed cleanly) → round_robin hands the floor
+        # to the next seat so the room never wedges permanently on one twin.
         with ctx.lock:
             room = ctx.teams.get(team_id)
             if room is None:
@@ -457,6 +470,8 @@ async def _drive_round_robin_twins(ctx: TeamRoomWsContext, team_id: str) -> None
             ctx.teams[team_id] = advanced
             ctx.save()
         await ctx.broadcast_floor(team_id, advanced)
+        if not spoke:
+            return
 
 
 async def _dispatch_room_receipt(
@@ -673,7 +688,7 @@ async def team_room_ws(ctx: TeamRoomWsContext, ws: WebSocket, team_id: str) -> N
     try:
         while True:
             raw = await ws.receive_text()
-            ctx.refresh()
+            await asyncio.to_thread(ctx.refresh)
             # Drop oversized or over-rate frames before parsing/broadcast so
             # one client can't amplify a flood across the whole room.
             if len(raw) > _TEAM_WS_MAX_MSG_BYTES:

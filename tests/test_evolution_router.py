@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from runtime.memory.control_sessions import ControlSessionStore
 from runtime.memory.learning.review_queue import ReviewQueue
 from runtime.safety.approval.approval_policy_store import load_policy
-from runtime.safety.evolution.kimi_swarm_load_test import (
+from runtime.safety.evolution.certifications.kimi_swarm_load_test import (
     KimiSwarmLoadTestConfig,
     build_kimi_swarm_resume_plan,
     run_kimi_swarm_load_test,
@@ -94,9 +94,9 @@ def test_agent_scorecard_endpoint(monkeypatch, tmp_path) -> None:
     assert data["verdict"] == "leading"
     assert data["evidence_adjusted_overall"]["echo"] == 98
     assert data["evidence_adjusted_verdict"] == "leading"
-    assert data["baseline_context"]["as_of"] == "2026-08-04"
+    assert data["baseline_context"]["as_of"] == "2026-11-28"
     assert data["baseline_context"]["source_revision"] == (
-        "a41dc160a4056563891cc069fcbcf6b961cf56d9"
+        "8aacc67fee9eb1fa1190d0a725269957147c2c59"
     )
     assert data["baseline_context"]["max_age_days"] == 90
     assert data["baseline_context"]["score_kind"] == "architecture_capability_estimate"
@@ -106,8 +106,8 @@ def test_agent_scorecard_endpoint(monkeypatch, tmp_path) -> None:
         "echo_score": 98,
         "codex_score": 97,
         "source": "version_controlled_architecture_calibration",
-        "source_revision": "a41dc160a4056563891cc069fcbcf6b961cf56d9",
-        "as_of": "2026-08-04",
+        "source_revision": "8aacc67fee9eb1fa1190d0a725269957147c2c59",
+        "as_of": "2026-11-28",
     }
     assert data["evidence_layers"]["static_certification"]["status"] == "certified"
     assert data["evidence_layers"]["behavioral_head_to_head"]["status"] == ("not_certified")
@@ -777,7 +777,7 @@ def test_repair_route_promotion_candidates_can_queue_from_router(
         }
 
     monkeypatch.setattr(
-        "runtime.safety.evolution.repair_route_quality.queue_repair_route_promotion_candidates",
+        "runtime.safety.evolution.certifications.repair_route_quality.queue_repair_route_promotion_candidates",
         fake_queue,
     )
     app = FastAPI()

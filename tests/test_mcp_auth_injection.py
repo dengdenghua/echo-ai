@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 from runtime.adapters.mcp_client import HttpMCPClient, MCPServerConfig, StdioMCPClient
 from runtime.platform.connectors.auth_orchestrator import (
@@ -96,6 +97,11 @@ class TestHttpTransportInjection:
             "_connector_headers_for",
             lambda name: {"Authorization": "Bearer conn-tok", "x-api-key": "k"},
         )
+        monkeypatch.setattr(
+            client_mod,
+            "check_url",
+            lambda *_args, **_kwargs: SimpleNamespace(allow=True, reason="test"),
+        )
         client = HttpMCPClient(
             MCPServerConfig(name="westock-mcp", transport="http", url="http://x/mcp")
         )
@@ -123,6 +129,11 @@ class TestHttpTransportInjection:
             client_mod,
             "_connector_headers_for",
             lambda name: {"Authorization": "Bearer conn-tok"},
+        )
+        monkeypatch.setattr(
+            client_mod,
+            "check_url",
+            lambda *_args, **_kwargs: SimpleNamespace(allow=True, reason="test"),
         )
         client = HttpMCPClient(
             MCPServerConfig(

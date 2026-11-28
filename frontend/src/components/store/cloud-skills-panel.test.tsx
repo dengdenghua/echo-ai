@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   fetchUnifiedAssets: vi.fn(),
   streamInstallCloudSkill: vi.fn(),
   manageCloudSkill: vi.fn(),
+  listSkills: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
@@ -23,6 +24,8 @@ vi.mock("@/core/agents/agent-world-api", () => ({
   streamInstallCloudSkill: mocks.streamInstallCloudSkill,
   manageCloudSkill: mocks.manageCloudSkill,
 }));
+
+vi.mock("@/core/skills/api", () => ({ listSkills: mocks.listSkills }));
 
 vi.mock("sonner", () => ({ toast: mocks.toast }));
 
@@ -48,7 +51,9 @@ describe("CloudSkillsPanel", () => {
     });
     renderWithProviders(<CloudSkillsPanel />);
     await userEvent.click(
-      await screen.findByRole("button", { name: "查看 技能创建器 的使用角色" }),
+      await screen.findByRole("button", {
+        name: /^查看 技能创建器 的使用角色/,
+      }),
     );
     const roleSection = within(screen.getByRole("dialog")).getByRole("region", {
       name: "角色使用者",
@@ -226,7 +231,7 @@ describe("CloudSkillsPanel", () => {
           : { items: [{ name: "echo-demo", description: "Echo demo" }] },
     );
     const user = userEvent.setup();
-    renderWithProviders(<CloudSkillsPanel />, { locale: "zh-CN" });
+    renderWithProviders(<CloudSkillsPanel includeExternal />, { locale: "zh-CN" });
     await screen.findByText("Remote Design");
     expect(screen.getByText(/OpenAI 官方：暂不可用/)).toBeVisible();
     const sources = screen.getByRole("combobox", { name: "技能源" });
@@ -257,7 +262,7 @@ describe("CloudSkillsPanel", () => {
           : { items: [] },
     );
     const user = userEvent.setup();
-    renderWithProviders(<CloudSkillsPanel searchQuery="frontend" />, {
+    renderWithProviders(<CloudSkillsPanel searchQuery="frontend" includeExternal />, {
       locale: "zh-CN",
     });
     await screen.findByText("UX Workflow");
@@ -358,12 +363,12 @@ describe("CloudSkillsPanel", () => {
       items: [{ id: "pdf", name: "pdf", kind: "skill", source: "local" }],
     });
     mocks.streamInstallCloudSkill.mockResolvedValue({ installed: true });
-    renderWithProviders(<CloudSkillsPanel />);
+    renderWithProviders(<CloudSkillsPanel includeExternal />);
     await screen.findByText("echo · 3 个来源版本");
     expect(screen.getAllByRole("listitem")).toHaveLength(1);
     expect(screen.getByText("已安装 1 · 当前目录 1")).toBeVisible();
     await userEvent.click(
-      screen.getByRole("button", { name: "查看 pdf 详情" }),
+      screen.getByRole("button", { name: /^pdf/ }),
     );
     const dialog = screen.getByRole("dialog");
     const select = within(dialog).getByRole("combobox", { name: "来源版本" });
@@ -421,7 +426,7 @@ describe("CloudSkillsPanel", () => {
       }),
     );
     mocks.fetchUnifiedAssets.mockResolvedValue({ items: [] });
-    renderWithProviders(<CloudSkillsPanel />);
+    renderWithProviders(<CloudSkillsPanel includeExternal />);
     await screen.findByText("Audit");
     expect(screen.getAllByRole("listitem")).toHaveLength(2);
   });
@@ -450,7 +455,7 @@ describe("CloudSkillsPanel", () => {
       }),
     );
     mocks.fetchUnifiedAssets.mockResolvedValue({ items: [] });
-    renderWithProviders(<CloudSkillsPanel />);
+    renderWithProviders(<CloudSkillsPanel includeExternal />);
     await screen.findByText("短剧分镜");
     await userEvent.selectOptions(
       screen.getByRole("combobox", { name: "技能源" }),
@@ -458,7 +463,7 @@ describe("CloudSkillsPanel", () => {
     );
     expect(screen.getByRole("button", { name: "安装" })).toBeEnabled();
     await userEvent.click(
-      screen.getByRole("button", { name: "查看 external-design-story 详情" }),
+      screen.getByRole("button", { name: /短剧分镜/ }),
     );
     const dialog = screen.getByRole("dialog");
     expect(
@@ -499,6 +504,7 @@ describe("CloudSkillsPanel", () => {
       ],
     });
     mocks.fetchCloudInstalled.mockResolvedValue({ skills: [], plugins: [] });
+    mocks.listSkills.mockResolvedValue([]);
     mocks.fetchUnifiedAssets.mockResolvedValue({
       total: 2,
       summary: { counts: { skill: 2 } },
@@ -584,6 +590,65 @@ describe("CloudSkillsPanel", () => {
     expect(screen.getAllByText("writing")).toHaveLength(1);
     const card = screen.getByText("local only").closest('[role="listitem"]');
     expect(within(card!).getByRole("button", { name: /^使用 / })).toBeEnabled();
+    // The live inventory answers for itself: no request to the asset index.
+    expect(mocks.fetchUnifiedAssets).not.toHaveBeenCalled();
+  });
+
+  it("shows the catalog before installed status arrives and holds installs until then", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    mocks.fetchCloudInstalled.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    renderWithProviders(<CloudSkillsPanel />, { locale: "zh-CN" });
+    const row = (await screen.findByText("research")).closest(
+      '[role="listitem"]',
+    )!;
+    expect(screen.getByText("正在核对已安装的技能…")).toBeVisible();
+    expect(within(row).getByRole("button", { name: "安装" })).toBeDisabled();
+
+    answer({
+      skills: [],
+      plugins: [],
+      local_skills: [
+        { id: "writing", name: "writing", kind: "skill", source: "builtin" },
+      ],
+    });
+    await waitFor(() =>
+      expect(
+        screen.queryByText("正在核对已安装的技能…"),
+      ).not.toBeInTheDocument(),
+    );
+    expect(within(row).getByRole("button", { name: "安装" })).toBeEnabled();
+    expect(screen.getByText("已安装 1 · 当前目录 2")).toBeVisible();
+  });
+
+  it("falls back to the runtime registry when installed status fails and the asset index is unbuilt", async () => {
+    mocks.fetchCloudInstalled.mockRejectedValue(new Error("timed out"));
+    mocks.fetchUnifiedAssets.mockRejectedValue(
+      new Error("Unified assets failed: HTTP 404"),
+    );
+    mocks.listSkills.mockResolvedValue([
+      { name: "writing", description: "写作", enabled: true, category: "x" },
+      { name: "pdf", description: "PDF 处理", enabled: true, category: "x" },
+      {
+        name: "android.tap",
+        description: "点按",
+        enabled: true,
+        category: "x",
+      },
+    ]);
+    renderWithProviders(<CloudSkillsPanel />, { locale: "zh-CN" });
+    expect(
+      await screen.findByText(
+        "暂时读不到安装状态，列表里的“已安装”标记可能不全。",
+      ),
+    ).toBeVisible();
+    expect(screen.getByText("已安装 2 · 当前目录 3")).toBeVisible();
+    expect(screen.getByText("pdf")).toBeVisible();
+    expect(screen.queryByText("android.tap")).not.toBeInTheDocument();
+    expect(screen.queryByText(/HTTP 404/)).not.toBeInTheDocument();
   });
 
   it("matches cloud package aliases to existing local names", async () => {
@@ -693,12 +758,101 @@ describe("CloudSkillsPanel", () => {
     );
     expect(screen.queryByText("research")).not.toBeInTheDocument();
     await userEvent.click(
-      screen.getByRole("button", { name: "查看 writing 详情" }),
+      screen.getByRole("button", { name: /^writing/ }),
     );
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).queryByText("|")).not.toBeInTheDocument();
     expect(
       within(dialog).getByText("暂无用途说明，可查看来源与版本。"),
     ).toBeVisible();
+  });
+
+  it("separates custom installed skills from system built-in skills with breakdown and filters", async () => {
+    mocks.fetchCloudSkills.mockResolvedValue({
+      items: [
+        { name: "skill-creator", source: "echo", description: "Create skills" },
+        { name: "my-custom-skill", source: "echo", description: "Custom installed skill" },
+        { name: "remote-only", source: "echo", description: "Not installed yet" },
+      ],
+    });
+    mocks.fetchCloudInstalled.mockResolvedValue({
+      skills: ["skill-creator", "my-custom-skill"],
+      plugins: [],
+      local_skills: [
+        { id: "skill-creator", name: "skill-creator", kind: "skill", source: "builtin" },
+        { id: "my-custom-skill", name: "my-custom-skill", kind: "skill", source: "local" },
+      ],
+      skill_states: {
+        "skill-creator": { enabled: true, can_toggle: true, can_uninstall: false },
+        "my-custom-skill": { enabled: true, can_toggle: true, can_uninstall: true },
+      },
+    });
+    const user = userEvent.setup();
+    renderWithProviders(<CloudSkillsPanel />, { locale: "zh-CN" });
+
+    expect(await screen.findByText("已安装 2 · 当前目录 3")).toBeVisible();
+    expect(screen.getByTestId("skills-installed-breakdown")).toHaveTextContent(
+      "（自定义 1 · 系统内置 1）",
+    );
+    const builtinRow = screen.getByText("技能创建器").closest('[role="listitem"]')!;
+    expect(within(builtinRow).getByText("内置")).toBeVisible();
+
+    const filterGroup = screen.getByRole("group", { name: "技能安装状态" });
+    await user.click(within(filterGroup).getByRole("button", { name: "自定义安装" }));
+    expect(screen.getByText("my custom skill")).toBeVisible();
+    expect(screen.queryByText("技能创建器")).not.toBeInTheDocument();
+    expect(screen.queryByText("remote only")).not.toBeInTheDocument();
+
+    await user.click(within(filterGroup).getByRole("button", { name: "系统内置" }));
+    expect(screen.getByText("技能创建器")).toBeVisible();
+    expect(screen.queryByText("my custom skill")).not.toBeInTheDocument();
+    expect(screen.queryByText("remote only")).not.toBeInTheDocument();
+
+    await user.click(within(filterGroup).getByRole("button", { name: "已安装" }));
+    expect(screen.getByText("技能创建器")).toBeVisible();
+    expect(screen.getByText("my custom skill")).toBeVisible();
+    expect(screen.queryByText("remote only")).not.toBeInTheDocument();
+
+    await user.click(within(filterGroup).getByRole("button", { name: "全部" }));
+    expect(screen.getByText("remote only")).toBeVisible();
+  });
+
+  it("curates Echo skills by default, skips external sources, and hides locally installed hidden skills", async () => {
+    mocks.fetchCloudSkills.mockResolvedValue({
+      total: 1,
+      items: [{ name: "deep-research", source: "echo", description: "深度研究技能" }],
+      meta: {
+        curated_hidden_skills: ["agnes-image-generate", "westock-data"],
+      },
+    });
+    mocks.fetchCloudInstalled.mockResolvedValue({
+      skills: ["deep-research", "agnes-image-generate", "westock-data", "skill-creator"],
+      plugins: [],
+      local_skills: [
+        { id: "deep-research", name: "deep-research", kind: "skill", source: "builtin" },
+        { id: "agnes-image-generate", name: "agnes-image-generate", kind: "skill", source: "builtin" },
+        { id: "westock-data", name: "westock-data", kind: "skill", source: "builtin" },
+        { id: "skill-creator", name: "skill-creator", kind: "skill", source: "builtin" },
+      ],
+    });
+    renderWithProviders(<CloudSkillsPanel />, { locale: "zh-CN" });
+
+    expect(await screen.findByText("已安装 2 · 当前目录 2")).toBeVisible();
+    expect(screen.getByText("深度研究技能")).toBeVisible();
+    expect(screen.getByText("技能创建器")).toBeVisible();
+    expect(screen.queryByText("AI 图像生成")).not.toBeInTheDocument();
+    expect(screen.queryByText("westock data")).not.toBeInTheDocument();
+
+    expect(mocks.fetchCloudSkills).toHaveBeenCalledWith(
+      expect.objectContaining({ source: "echo", limit: 500 }),
+    );
+    expect(mocks.fetchCloudSkills).not.toHaveBeenCalledWith(
+      expect.objectContaining({ source: "external" }),
+    );
+
+    const sourceOptions = Array.from(
+      screen.getByRole("combobox", { name: "技能源" }).querySelectorAll("option"),
+    ).map((option) => option.textContent);
+    expect(sourceOptions).toEqual(["全部来源", "echo", "本地"]);
   });
 });

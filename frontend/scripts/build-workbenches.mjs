@@ -9,6 +9,7 @@ for (const id of [
   "projects",
   "self_evolution",
   "design",
+  "securities",
   "narrative_studio",
   "paper-trading",
   "intelligence",

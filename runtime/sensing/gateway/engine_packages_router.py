@@ -16,8 +16,13 @@ from typing import Any, Literal
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from runtime.execution.engine_packages import ENGINES, EngineInstallError, engine_installer
-from runtime.execution.engine_packages.status import engine_status, engine_statuses
+from runtime.execution.engine_packages import (
+    ENGINES,
+    EngineInstallError,
+    engine_installer,
+    update_cache,
+)
+from runtime.execution.engine_packages.status import engine_list_payload, engine_status
 
 ENGINE_ADMIN_REQUIRED = "只有管理员可以安装或卸载执行引擎，请联系本机管理员。"
 _REFUSALS = {
@@ -30,7 +35,7 @@ _REFUSALS = {
 class EngineInstallJob(BaseModel):
     engine: str
     version: str
-    state: Literal["downloading", "installing", "done", "failed"]
+    state: Literal["checking", "downloading", "installing", "done", "failed"]
     received: int
     total: int
     source: Literal["mirror", "upstream"] | None = None
@@ -46,17 +51,32 @@ class EngineStatus(BaseModel):
     homepage: str
     supported: bool
     download_size: int | None = None
-    state: Literal["ready", "installing", "update_available", "not_installed"]
+    state: Literal["ready", "installing", "pending_activation", "update_available", "not_installed"]
     source: Literal["bundled", "installed", "configured", "system"] | None = None
     installed_version: str | None = None
+    detected_version: str | None = None
+    latest_version: str | None = None
+    update_checked_at: float | None = None
+    update_check_error: str | None = None
     installed_size: int | None = None
     update_available: bool
     can_uninstall: bool
     job: EngineInstallJob | None = None
+    can_rollback: bool = False
+    previous_version: str | None = None
+    pending_version: str | None = None
+    active_tasks: int = 0
+    revision: int = 0
 
 
 class EngineListResponse(BaseModel):
     engines: list[EngineStatus]
+    checking_updates: bool = False
+    updates_checked_at: float | None = None
+
+
+class CheckEngineUpdatesBody(BaseModel):
+    force: bool = True
 
 
 def create_engine_packages_router(
@@ -67,6 +87,7 @@ def create_engine_packages_router(
     jwt_issuer: str | None = None,
     jwt_audience: str | None = None,
     installer: Any = None,
+    auto_check_updates: bool = False,
 ) -> APIRouter:
     router = APIRouter(tags=["engines"])
 
@@ -117,8 +138,39 @@ def create_engine_packages_router(
     @router.get("/api/engines", response_model=EngineListResponse)
     async def list_engines(request: Request) -> EngineListResponse:
         _auth(request)  # AUTH-OK: actor-agnostic — machine-wide engine list
-        engines = await asyncio.to_thread(engine_statuses, _installer())
-        return EngineListResponse(engines=[EngineStatus(**item) for item in engines])
+        current_installer = _installer()
+        if auto_check_updates:
+            await asyncio.to_thread(
+                update_cache().trigger_background_check,
+                current_installer._root(),
+                force=False,
+            )
+        payload = await asyncio.to_thread(engine_list_payload, current_installer)
+        return EngineListResponse(
+            engines=[EngineStatus(**item) for item in payload["engines"]],
+            checking_updates=bool(payload["checking_updates"]),
+            updates_checked_at=payload["updates_checked_at"],
+        )
+
+    @router.post("/api/engines/check-updates", response_model=EngineListResponse)
+    async def check_engine_updates(
+        request: Request,
+        body: CheckEngineUpdatesBody | None = None,
+    ) -> EngineListResponse:
+        _auth(request)  # AUTH-OK: actor-agnostic — machine-wide engine version check
+        current_installer = _installer()
+        force = True if body is None else body.force
+        await asyncio.to_thread(
+            update_cache().check_now,
+            current_installer._root(),
+            force=force,
+        )
+        payload = await asyncio.to_thread(engine_list_payload, current_installer)
+        return EngineListResponse(
+            engines=[EngineStatus(**item) for item in payload["engines"]],
+            checking_updates=bool(payload["checking_updates"]),
+            updates_checked_at=payload["updates_checked_at"],
+        )
 
     @router.post("/api/engines/{engine_id}/install", response_model=EngineStatus)
     async def install_engine(engine_id: str, request: Request) -> EngineStatus:
@@ -127,6 +179,28 @@ def create_engine_packages_router(
         _known(engine_id)
         try:
             _installer().start(engine_id)
+        except EngineInstallError as exc:
+            raise _refuse(exc) from exc
+        return EngineStatus(**await asyncio.to_thread(engine_status, engine_id, _installer()))
+
+    @router.post("/api/engines/{engine_id}/update", response_model=EngineStatus)
+    async def update_engine(engine_id: str, request: Request) -> EngineStatus:
+        _auth(request)  # AUTH-OK: actor-agnostic — admin role checked next
+        _require_admin(request)
+        _known(engine_id)
+        try:
+            _installer().start(engine_id, update=True)
+        except EngineInstallError as exc:
+            raise _refuse(exc) from exc
+        return EngineStatus(**await asyncio.to_thread(engine_status, engine_id, _installer()))
+
+    @router.post("/api/engines/{engine_id}/rollback", response_model=EngineStatus)
+    async def rollback_engine(engine_id: str, request: Request) -> EngineStatus:
+        _auth(request)  # AUTH-OK: actor-agnostic — admin role checked next
+        _require_admin(request)
+        _known(engine_id)
+        try:
+            await asyncio.to_thread(_installer().rollback, engine_id)
         except EngineInstallError as exc:
             raise _refuse(exc) from exc
         return EngineStatus(**await asyncio.to_thread(engine_status, engine_id, _installer()))
@@ -155,6 +229,7 @@ def mount_engine_packages_router(ctx: Any) -> None:
             jwt_secret=ctx.jwt_secret,
             jwt_issuer=ctx.jwt_issuer,
             jwt_audience=ctx.jwt_audience,
+            auto_check_updates=True,
         )
     )
 

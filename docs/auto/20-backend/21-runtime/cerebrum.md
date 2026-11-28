@@ -35,11 +35,13 @@ Native planner exports, loaded only when a caller actually requests them.
 | `_react_context_project.py` | Project rules / git status / project-profile prompt builders. |
 | `_react_execution_dispatch.py` | Tool dispatch / execution helpers for the ReAct loop. |
 | `_react_execution_phase6d.py` | PHASE 6d — action dispatch + observation for the ReAct loop. |
+| `_react_execution_phase6d_helpers.py` | Repeat-guard, sandbox-escalation, and post-observation helpers for PHASE 6d. |
 | `_react_execution_phase6g.py` | PHASE 6g + 6d — loop-tail housekeeping and pre-dispatch guard cluster for the ReAct loop. |
 | `_react_execution_progress.py` | Working-set / phase / progress-summary helpers and trajectory persistence + planner learning throttles for the ReAct loop. |
 | `_react_execution_results.py` | Tool-result / observation shaping for the ReAct loop. |
 | `_react_failure_classification.py` | Classification of failed tool executions for readable failure surfacing. |
 | `_react_loop_reexports.py` | Lazy compatibility exports for helpers historically owned by react_loop. |
+| `_react_model_stream_helpers.py` | Stream-lane sanitization, protocol leak guards, and post-stream usage accounting. |
 | `_react_parsing_codequality.py` | Code-quality detectors for ReAct write steps. |
 | `_react_parsing_core.py` | Core ReAct text parsing + incremental Thought streaming. |
 | `_react_parsing_testquality.py` | Test-correctness + production-hygiene detectors for ReAct write steps. |
@@ -88,12 +90,15 @@ Native planner exports, loaded only when a caller actually requests them.
 | `react_explicit_reads.py` | Explicit-read goal predicates and bounded read recovery. |
 | `react_final_answer_content_guards.py` | Final-answer content guards (post-step / pre-Final-Answer gates). |
 | `react_final_answer_guards.py` | Final-answer guard plumbing for the ReAct loop. |
+| `react_final_answer_guards_checks.py` | Split out of :mod:`react_final_answer_guards` so that module stays under the 1000-line god-file ratchet. Everything here is re-exported by the original module, so import sites do not move. |
+| `react_final_answer_guards_soft.py` | Split out of :mod:`react_final_answer_guards_checks` so that module stays under the 1000-line god-file ratchet. Everything here is re-exported by the original module, so import sites do not move. |
 | `react_goal_analysis.py` | Goal-intent and evidence-path analysis for ReAct guards. |
 | `react_guard_types.py` | Core types for the ReAct final-answer guard registry. |
 | `react_guards.py` | ReAct trajectory guards: post-step / pre-Final-Answer quality gates. |
 | `react_in_flight_nudges.py` | In-flight nudges for the ReAct main loop (PHASE 6e, first half). |
 | `react_loop.py` | — |
 | `react_loop_controls.py` | Operator controls + run-budget knobs for the ReAct loop. |
+| `react_loop_impl.py` | Split out of :mod:`react_loop` so that module stays under the 1000-line god-file ratchet. Everything here is re-exported by the original module, so import sites do not move. |
 | `react_loop_state.py` | Shared per-turn state for the ReAct main-loop phases. |
 | `react_model_deadlines.py` | Model-call deadline machinery for the ReAct loop. |
 | `react_model_stream.py` | PHASE 6b — LLM call + Final-Answer anchor streaming for the ReAct loop. |
@@ -594,8 +599,10 @@ Native planner exports, loaded only when a caller actually requests them.
 
 ## Who imports this
 
-**74** file(s) reference this package:
+**76** file(s) reference this package:
 
+- **`runtime/cli_acp.py/`** · 1 file(s)
+  - `runtime/cli_acp.py`
 - **`runtime/cli_code.py/`** · 1 file(s)
   - `runtime/cli_code.py`
 - **`runtime/cli_core.py/`** · 1 file(s)
@@ -608,10 +615,12 @@ Native planner exports, loaded only when a caller actually requests them.
   - `runtime/cli_run.py`
 - **`runtime/cli_serve.py/`** · 1 file(s)
   - `runtime/cli_serve.py`
+- **`runtime/cli_serve_tasks.py/`** · 1 file(s)
+  - `runtime/cli_serve_tasks.py`
 - **`runtime/core/`** · 1 file(s)
   - `runtime/core/graph_runtime/runtime.py`
 - **`runtime/evals/`** · 1 file(s)
-  - `runtime/evals/multi_agent_benchmark.py`
+  - `runtime/evals/multi_agent_benchmark_scenarios.py`
 - **`runtime/execution/`** · 10 file(s)
   - `runtime/execution/graph_planning.py`
   - `runtime/execution/loops/_controller_attempt.py`

@@ -101,3 +101,51 @@ def test_concurrency_cap_disabled_by_zero() -> None:
     app = _app_with((ConcurrencyCapMiddleware, {"max_concurrency": 0}))
     client = TestClient(app)
     assert client.get("/fast").status_code == 200
+
+
+def test_timeout_middleware_skips_events_suffix_and_accept_sse() -> None:
+    app = FastAPI()
+
+    @app.get("/api/foo/events")
+    def events_route() -> dict:
+        time.sleep(0.15)
+        return {"ok": True}
+
+    @app.get("/api/accept-sse")
+    def accept_sse_route() -> dict:
+        time.sleep(0.15)
+        return {"ok": True}
+
+    app.add_middleware(RequestTimeoutMiddleware, timeout_s=0.05)
+    client = TestClient(app)
+    assert client.get("/api/foo/events").status_code == 200
+    assert client.get("/api/accept-sse", headers={"Accept": "text/event-stream"}).status_code == 200
+
+
+def test_timeout_middleware_skips_504_after_response_started() -> None:
+    import asyncio
+
+    async def late_slow_app(scope, receive, send):
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await asyncio.sleep(0.15)
+        await send({"type": "http.response.body", "body": b"ok"})
+
+    sent: list[dict] = []
+
+    async def capture_send(message):
+        sent.append(message)
+
+    async def empty_receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    mw = RequestTimeoutMiddleware(late_slow_app, timeout_s=0.03)
+    asyncio.run(
+        mw(
+            {"type": "http", "method": "GET", "path": "/late", "headers": []},
+            empty_receive,
+            capture_send,
+        )
+    )
+    starts = [m for m in sent if m.get("type") == "http.response.start"]
+    assert len(starts) == 1
+    assert starts[0]["status"] == 200

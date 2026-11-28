@@ -304,8 +304,10 @@ async def _select_and_bind_turn_driver(ctx: _TurnContext) -> None:
     # Anything that lands in the first bucket here gets
     # its topology cleared so the swarm path stays
     # unreachable from the Agent / Inspiration modes.
+    from runtime.sensing.gateway.turn_session import is_conversation_mode
+
     _mode_str = (lifecycle._turn_mode(ctx.validated) or "").lower()
-    if ctx.topology_id and _mode_str in {"chat", "react", "deep"}:
+    if ctx.topology_id and (_mode_str in {"react", "deep"} or is_conversation_mode(_mode_str)):
         lifecycle._logger.info(
             "ignoring topology_id %r in single-agent mode %r",
             ctx.topology_id,
@@ -344,8 +346,9 @@ async def _select_and_bind_turn_driver(ctx: _TurnContext) -> None:
         thread_id=ctx.thread_id,
         turn=ctx.turn,
         intent=ctx.intent,
+        requested_model=ctx.requested_model_before_routing or "auto",
     )
-    if route.engine in {"opencode", "codex"}:
+    if route.engine in {"opencode", "codex", "codebuddy", "antigravity", "dsh", "acp"}:
         ctx.validated = ctx.validated.model_copy(
             update={"model": ctx.requested_model_before_routing}
         )
@@ -354,12 +357,11 @@ async def _select_and_bind_turn_driver(ctx: _TurnContext) -> None:
             **(ctx.intent.user_context or {}),
             "model_name": ctx.requested_model_before_routing,
         }
-        # Preserve the host's existing no-tool classification for
-        # OpenCode.  Without this handoff, greetings and explicit
-        # discussion-only turns still built and connected the full
-        # per-turn MCP bridge before asking the model for text.
-        if route.engine == "opencode":
-            external_context["direct_conversation_reply"] = reflection
+        # Preserve the host's no-tool classification for both engines.
+        # Without this handoff, greetings and explicit discussion-only
+        # turns still built OpenCode's per-turn MCP bridge, and sent Codex
+        # all of its dynamic tools (93), before asking the model for text.
+        external_context["direct_conversation_reply"] = reflection
         ctx.intent = ctx.intent.model_copy(update={"user_context": external_context})
     # The explicit model still governs every member of an orchestrated
     # topology. Engine selection does not change model ownership.
@@ -418,6 +420,10 @@ async def _handle_turn_driver_error(ctx: _TurnContext, exc: Exception) -> bool:
             else {
                 "codex_app_server": "codex",
                 "opencode_server": "opencode",
+                "codebuddy_cli": "codebuddy",
+                "antigravity_cli": "antigravity",
+                "dsh_acp": "dsh",
+                "custom_acp": "acp",
             }.get(ctx.turn_driver, "echo")
         )
     context = ctx.intent.user_context if isinstance(ctx.intent.user_context, dict) else {}

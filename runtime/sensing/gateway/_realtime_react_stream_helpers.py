@@ -26,10 +26,12 @@ from runtime.protocol import ServerMethod, TurnParams
 from runtime.sensing.gateway.realtime_gateway import EventEmitter
 from runtime.sensing.gateway.realtime_turn_input import (
     _conversation_messages_from_params,
+    _input_attachments,
     _input_metadata,
     _reflex_response_to_text,
     _turn_mode,
 )
+from runtime.sensing.gateway.turn_session import is_conversation_mode
 
 if TYPE_CHECKING:
     from runtime.protocol import Turn
@@ -211,6 +213,45 @@ def _apply_react_session_metadata(
     _apply_orchestration_grant(session_metadata)
     session_metadata["_execution_stack"] = stack
     session_metadata["_approval_provider"] = approval_provider
+    _apply_codex_task_model_override(session_metadata)
+
+
+def _apply_codex_task_model_override(session_metadata: dict[str, Any]) -> None:
+    # A task-scoped Codex selection is promoted to the opaque Python marker
+    # consumed by role_runner.  The marker itself is never accepted from the
+    # client; this boundary derives it from the already-normalized turn
+    # context and removes any forged private value first.
+    session_metadata.pop("_server_codex_execution_override", None)
+    if (
+        str(session_metadata.get("execution_engine") or "").strip().lower() != "codex"
+        or str(session_metadata.get("model_scope") or "").strip().lower() != "task"
+    ):
+        return
+    raw_model = session_metadata.get("model_name")
+    model_str = str(raw_model or "").strip() if isinstance(raw_model, str) else ""
+    if model_str.casefold().startswith("chatgpt/") or model_str.casefold().startswith("chatgpt:"):
+        model_str = model_str.split("/", 1)[1] if "/" in model_str else model_str.split(":", 1)[1]
+    model: str | None = (
+        None
+        if model_str.casefold() in {"", "auto", "default", "follow_system", "inherit"}
+        else model_str
+    )
+    raw_effort = session_metadata.get("reasoning_effort")
+    effort = str(raw_effort or "").strip() if isinstance(raw_effort, str) else ""
+    try:
+        from runtime.execution.codex_backend.role_runner import (
+            ServerCodexExecutionOverride,
+        )
+
+        session_metadata["_server_codex_execution_override"] = ServerCodexExecutionOverride(
+            model=model,
+            reasoning_effort=effort or None,
+        )
+    except (ImportError, TypeError, ValueError):
+        # Invalid task metadata falls back to the principal-scoped profile;
+        # it must never make a turn fail merely because an old client sent an
+        # unsupported optional override.
+        return
 
 
 def _should_use_native_tool_loop(
@@ -353,6 +394,10 @@ def _should_use_direct_text_path(
     capability_mode = str(
         context_payload.get("capability_mode") or metadata.get("capability_mode") or ""
     ).strip()
+    # Any turn carrying image or document attachments must reach an
+    # attachment-aware driver so images/files are never silently dropped.
+    if _input_attachments(params.input):
+        return False
     # A short message in a thread with a durable paused task is contextual by
     # definition.  In particular, punctuation-only probes such as "?" must
     # reach the agentic path with checkpoint context instead of producing an
@@ -361,8 +406,14 @@ def _should_use_direct_text_path(
         with contextlib.suppress(Exception):
             from runtime.core.cerebrum.pause_control import get_pause_controller
 
+            pause_ctrl = get_pause_controller()
+            resumable_requests = (
+                pause_ctrl.list_resumable()
+                if hasattr(pause_ctrl, "list_resumable")
+                else pause_ctrl.list_paused()
+            )
             has_resumable_task = any(
-                request.thread_id == thread_id for request in get_pause_controller().list_paused()
+                request.thread_id == thread_id for request in resumable_requests
             )
     if has_resumable_task:
         return False
@@ -394,7 +445,7 @@ def _should_use_direct_text_path(
         return True
     if capability_mode == "code" or mode == "code":
         return False
-    if mode == "chat":
+    if is_conversation_mode(mode):
         return True
     return mode not in {"", "react"}
 

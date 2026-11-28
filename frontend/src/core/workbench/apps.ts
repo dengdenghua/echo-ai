@@ -1,9 +1,12 @@
 import { useSyncExternalStore } from "react";
 
+import { currentActorScope } from "@/core/auth/api";
+
 export type WorkbenchBuiltinIcon =
   | "mail"
   | "projects"
   | "trading"
+  | "securities-chart"
   | "design"
   | "narrative"
   | "evolution"
@@ -44,6 +47,31 @@ export const WORKBENCH_BUILTIN_APPS: readonly WorkbenchBuiltinApp[] = [
     packageId: "projects",
   },
   {
+    id: "paper-trading",
+    moduleId: "paper.trading",
+    name: "模拟炒股",
+    description: "策略验证与模拟交易",
+    workspaceRoute: "/workspace/paper-trading",
+    launchUrl: "echo://workspace/paper-trading",
+    icon: "trading",
+    delivery: "remote",
+    cloudId: "workbench_paper-trading",
+    packageId: "paper-trading",
+    runtimePlugin: "paper_trading",
+  },
+  {
+    id: "securities",
+    moduleId: "securities",
+    name: "同花顺远航版",
+    description: "在证券工作台使用同花顺远航版原版界面",
+    workspaceRoute: "/workspace/securities",
+    launchUrl: "echo://workspace/securities",
+    icon: "securities-chart",
+    delivery: "remote",
+    cloudId: "workbench_securities",
+    packageId: "securities",
+  },
+  {
     id: "design",
     moduleId: "design",
     name: "设计画布",
@@ -72,13 +100,11 @@ export const WORKBENCH_BUILTIN_APPS: readonly WorkbenchBuiltinApp[] = [
     id: "evolution",
     moduleId: "evolution",
     name: "自进化",
-    description: "双螺旋、候选基因、治理与审计",
-    workspaceRoute: "/workspace/evolution?surface=chat",
+    description: "从真实任务中学习、审批候选改进并安全灰度回滚",
+    workspaceRoute: "/workspace/evolution",
     launchUrl: "echo://workspace/evolution",
     icon: "evolution",
-    delivery: "remote",
-    cloudId: "workbench_self-evolution",
-    packageId: "self_evolution",
+    delivery: "core",
   },
   {
     id: "intelligence",
@@ -95,14 +121,12 @@ export const WORKBENCH_BUILTIN_APPS: readonly WorkbenchBuiltinApp[] = [
   {
     id: "community",
     moduleId: "community",
-    name: "发现社区",
-    description: "发现并复用社区工作流",
+    name: "广场",
+    description: "大家分享的玩法、技能与应用",
     workspaceRoute: "/workspace/community",
     launchUrl: "echo://workspace/community",
     icon: "community",
-    delivery: "remote",
-    cloudId: "workbench_community",
-    packageId: "community",
+    delivery: "core",
   },
 ];
 
@@ -125,7 +149,29 @@ export function workspaceWebAppRoute(shortcut: {
 const STORAGE_KEY = "echo:workbench:workspace-web-shortcuts.v1";
 const CHANGE_EVENT = "echo:workbench-web-shortcuts-changed";
 const EMPTY_SHORTCUTS: readonly WorkspaceWebShortcut[] = [];
-let cache: readonly WorkspaceWebShortcut[] | null = null;
+let cache: {
+  scope: string;
+  items: readonly WorkspaceWebShortcut[];
+} | null = null;
+
+export function workspaceWebShortcutKey(
+  scope = currentActorScope(),
+): string {
+  return `${STORAGE_KEY}:${encodeURIComponent(scope)}`;
+}
+
+/** Remove the account's pinned web apps at explicit sign-out. */
+export function clearWorkspaceWebShortcutsForScope(
+  scope = currentActorScope(),
+): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(workspaceWebShortcutKey(scope));
+    cache = null;
+  } catch {
+    // Storage unavailable: there is nothing durable to clear.
+  }
+}
 
 function isWebUrl(value: string): boolean {
   try {
@@ -159,20 +205,28 @@ function sanitizeShortcut(value: unknown): WorkspaceWebShortcut | null {
 }
 
 function readShortcuts(): readonly WorkspaceWebShortcut[] {
-  if (cache) return cache;
+  const scope = currentActorScope();
+  if (cache?.scope === scope) return cache.items;
   if (typeof window === "undefined") return EMPTY_SHORTCUTS;
   try {
-    const parsed = JSON.parse(window.localStorage.getItem(STORAGE_KEY) || "[]");
+    const parsed = JSON.parse(
+      window.localStorage.getItem(workspaceWebShortcutKey(scope)) || "[]",
+    );
     const items = Array.isArray(parsed)
       ? parsed
           .map(sanitizeShortcut)
           .filter((item): item is WorkspaceWebShortcut => Boolean(item))
       : [];
-    cache = Array.from(new Map(items.map((item) => [item.url, item])).values());
+    cache = {
+      scope,
+      items: Array.from(
+        new Map(items.map((item) => [item.url, item])).values(),
+      ),
+    };
   } catch {
-    cache = [];
+    cache = { scope, items: [] };
   }
-  return cache;
+  return cache.items;
 }
 
 function emitChange(): void {
@@ -182,7 +236,10 @@ function emitChange(): void {
 
 function writeShortcuts(items: readonly WorkspaceWebShortcut[]): void {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+    window.localStorage.setItem(
+      workspaceWebShortcutKey(),
+      JSON.stringify(items),
+    );
     emitChange();
   } catch {
     // Private browsing or a full storage quota should not break navigation.
@@ -220,7 +277,7 @@ function subscribe(listener: () => void): () => void {
     listener();
   };
   const onStorage = (event: StorageEvent) => {
-    if (event.key === STORAGE_KEY) onChange();
+    if (event.key === workspaceWebShortcutKey()) onChange();
   };
   window.addEventListener(CHANGE_EVENT, onChange);
   window.addEventListener("storage", onStorage);

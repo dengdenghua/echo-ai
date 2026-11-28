@@ -38,6 +38,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import time
 from collections.abc import Iterable
 from contextvars import ContextVar
@@ -100,7 +101,12 @@ def _expand(prefix: str) -> str:
     if not raw:
         return ""
     try:
-        expanded = os.path.expandvars(os.path.expanduser(raw))
+        win_expanded = re.sub(
+            r"%([A-Za-z_][A-Za-z0-9_]*)%",
+            lambda m: os.environ.get(m.group(1), m.group(0)),
+            raw,
+        )
+        expanded = os.path.expandvars(os.path.expanduser(win_expanded))
         return str(Path(expanded).resolve(strict=False))
     except (OSError, ValueError):
         return raw
@@ -212,7 +218,7 @@ def pop_turn_denylist(token: object) -> None:
 # ── Match decision ────────────────────────────────────────────
 
 
-def is_blocked(resolved: str | Path) -> tuple[bool, str | None]:
+def is_blocked(resolved: str | Path, *, include_defaults: bool = True) -> tuple[bool, str | None]:
     """Whether a *resolved* (canonical absolute) path is blocked.
 
     Returns ``(True, prefix)`` when blocked, ``(False, None)``
@@ -224,14 +230,28 @@ def is_blocked(resolved: str | Path) -> tuple[bool, str | None]:
       * user-saved denylist
       * current per-turn denylist (ContextVar)
     """
+    from runtime.safety.auth.path_guard import (
+        resolve_canonical_path,
+        strip_windows_trailing_ambiguity,
+        windows_ntfs_ads_violation,
+    )
+
+    raw_in = str(resolved)
+    if windows_ntfs_ads_violation(raw_in):
+        return True, "ntfs_alternate_data_stream"
+
     try:
-        target = str(Path(resolved).resolve(strict=False))
+        target = strip_windows_trailing_ambiguity(str(resolve_canonical_path(raw_in)))
     except (OSError, ValueError):
-        target = str(resolved)
+        target = strip_windows_trailing_ambiguity(raw_in)
     target_norm = os.path.normcase(target)
 
     candidates: list[str] = []
-    candidates.extend(_DEFAULT_DENIES)
+    if include_defaults:
+        from .workspace_access import is_current_managed_workspace_path
+
+        own_workspace = is_current_managed_workspace_path(resolved)
+        candidates.extend(raw for raw in _DEFAULT_DENIES if raw != "%APPDATA%" or not own_workspace)
     candidates.extend(_load_user_denylist())
     candidates.extend(_TURN_DENYLIST.get())
 
@@ -239,7 +259,7 @@ def is_blocked(resolved: str | Path) -> tuple[bool, str | None]:
         expanded = _expand(raw)
         if not expanded:
             continue
-        prefix_norm = os.path.normcase(expanded)
+        prefix_norm = os.path.normcase(strip_windows_trailing_ambiguity(expanded))
         # Exact match or directory-prefix match.
         if target_norm == prefix_norm:
             return True, raw

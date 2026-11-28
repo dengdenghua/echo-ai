@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   getStreamErrorMessage,
+  isNoModelConfigured,
   publicExecutionErrorMessage,
   threadDeleteErrorMessage,
 } from "./errors";
@@ -64,6 +65,19 @@ it("distinguishes Zen engine restrictions from unavailable models", () => {
   expect(publicExecutionErrorMessage("Service temporarily unavailable")).toBe(
     "Service temporarily unavailable",
   );
+  expect(isNoModelConfigured("Service temporarily unavailable")).toBe(false);
+});
+
+it("says a Zen free model needs a key, and offers the setup card", () => {
+  const expected = "先在设置里连接 OpenCode Zen（免费，需要 API Key）。";
+  for (const message of [
+    "OpenCode's free tier can only be used from within OpenCode. Download it at https://opencode.ai",
+    "OpenCode 免费额度只允许其官方客户端使用，请改用已连接的付费模型或自有模型。",
+    "先在设置里连接 OpenCode Zen（免费，需要 API Key），或选择你添加的模型。",
+  ]) {
+    expect(publicExecutionErrorMessage(message)).toBe(expected);
+    expect(isNoModelConfigured(message)).toBe(true);
+  }
 });
 
 describe("getStreamErrorMessage", () => {
@@ -90,6 +104,16 @@ it("tells a computer without any model how to get one", () => {
   const message = publicExecutionErrorMessage(
     "no LLM model configured — add one to data/custom_models.json (or set ANTHROPIC_API_KEY)",
   );
-  expect(message).toContain("安装 OpenCode");
+  expect(message).toBe(
+    "还没有可用的模型：连接 OpenCode Zen 使用免费模型（需要 API Key），或添加自己的模型。",
+  );
   expect(message).not.toContain("custom_models.json");
+});
+
+it.each([
+  "Codex account credentials are unavailable",
+  "Codex account credentials could not be refreshed",
+])("tells the user to sign in to Codex again: %s", (raw) => {
+  expect(publicExecutionErrorMessage(raw)).toContain("重新登录");
+  expect(publicExecutionErrorMessage(raw, "en-US")).toContain("Sign in again");
 });

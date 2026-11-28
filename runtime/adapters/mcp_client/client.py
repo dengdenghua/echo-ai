@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable
@@ -14,6 +15,7 @@ from runtime.safety.approval.cancellation import (
     OperationCancelled,
     current_cancellation_token,
 )
+from runtime.safety.auth.url_guard import check_url
 
 from .types import MCPServerConfig
 
@@ -41,6 +43,25 @@ class MCPTool(BaseModel):
     description: str = ""
     input_schema: dict[str, Any] = Field(default_factory=dict)  # JSON Schema
     server_name: str = ""
+    # MCP spec ``annotations`` (readOnlyHint / destructiveHint / idempotentHint
+    # / openWorldHint). Preserved verbatim so downstream affinity decisions
+    # (e.g. the skill gate's read-only classification) read the server's own
+    # declaration instead of guessing from tool names.
+    annotations: dict[str, Any] = Field(default_factory=dict)
+
+
+def _tool_from_sdk(tool: Any, server_name: str) -> MCPTool:
+    """Use one discovery conversion for every MCP transport."""
+    annotations = getattr(tool, "annotations", None)
+    if isinstance(annotations, BaseModel):
+        annotations = annotations.model_dump(by_alias=True, exclude_none=True)
+    return MCPTool(
+        name=tool.name,
+        description=tool.description or "",
+        input_schema=getattr(tool, "input_schema", getattr(tool, "inputSchema", {})) or {},
+        server_name=server_name,
+        annotations=annotations if isinstance(annotations, dict) else {},
+    )
 
 
 class MCPInvocationResult(BaseModel):
@@ -269,15 +290,7 @@ class StdioMCPClient(MCPClient):
         ):
             await session.initialize()
             result = await session.list_tools()
-            return [
-                MCPTool(
-                    name=t.name,
-                    description=(t.description or ""),
-                    input_schema=(getattr(t, "input_schema", getattr(t, "inputSchema", {})) or {}),
-                    server_name=self.config.name,
-                )
-                for t in result.tools
-            ]
+            return [_tool_from_sdk(t, self.config.name) for t in result.tools]
 
     async def _call_tool_async(self, name: str, args: dict[str, Any]) -> MCPInvocationResult:
         from mcp import ClientSession
@@ -404,6 +417,15 @@ class HttpMCPClient(MCPClient):
             token = bearer_for_server(self.config.name, self.config.tenant_id)
             if token:
                 header_values["Authorization"] = f"Bearer {token}"
+        url = str(self.config.url or "")
+        allow_private = os.environ.get("ECHO_MCP_ALLOW_PRIVATE", "").strip().lower() in {
+            "1",
+            "true",
+            "yes",
+        }
+        verdict = check_url(url, allow_private=allow_private, resolve_dns=True)
+        if not verdict.allow:
+            raise MCPClientError(f"MCP URL blocked by SSRF guard: {verdict.reason}")
         headers: dict[str, str] | None = header_values or None
         timeout = max(1.0, self.config.timeout_ms / 1000.0)
         if self.config.transport == "sse":
@@ -436,7 +458,11 @@ class HttpMCPClient(MCPClient):
         try:
             import httpx2
 
-            client = httpx2.AsyncClient(headers=headers, timeout=timeout)
+            client = httpx2.AsyncClient(
+                headers=headers,
+                timeout=timeout,
+                follow_redirects=False,
+            )
         except ImportError:  # pragma: no cover — httpx2 missing, degrade to default
             client = None
         if client is None:
@@ -451,17 +477,7 @@ class HttpMCPClient(MCPClient):
             async with ClientSession(read, write) as session:
                 await session.initialize()
                 result = await session.list_tools()
-                return [
-                    MCPTool(
-                        name=t.name,
-                        description=(t.description or ""),
-                        input_schema=(
-                            getattr(t, "input_schema", getattr(t, "inputSchema", {})) or {}
-                        ),
-                        server_name=self.config.name,
-                    )
-                    for t in result.tools
-                ]
+                return [_tool_from_sdk(t, self.config.name) for t in result.tools]
 
     async def _call_tool_async(self, name: str, args: dict[str, Any]) -> MCPInvocationResult:
         from mcp import ClientSession

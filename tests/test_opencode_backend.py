@@ -98,8 +98,10 @@ def test_text_only_server_reuses_one_warm_process(tmp_path, monkeypatch):
     async def stop(*args):
         stops.append(args)
 
+    validations = []
+
     async def validate(*args, **kwargs):
-        return None
+        validations.append(args)
 
     monkeypatch.setattr(backend, "_start_server", start)
     monkeypatch.setattr(backend, "_stop_server", stop)
@@ -124,6 +126,198 @@ def test_text_only_server_reuses_one_warm_process(tmp_path, monkeypatch):
     assert asyncio.run(run()) == [client, client]
     assert len(starts) == 1
     assert len(stops) == 1
+    # _start_server checked the catalog once; reuse does not read it again.
+    assert validations == []
+
+
+def _fake_warm_pool(monkeypatch, *, start_gate=None):
+    from types import SimpleNamespace
+
+    from runtime.execution import opencode_backend as backend
+
+    starts, stops = [], []
+
+    class Client:
+        async def get(self, path, **kwargs):
+            assert path == "/global/health"
+            return SimpleNamespace(status_code=200, json=lambda: {"healthy": True})
+
+    async def start(command, root, key, model, **kwargs):
+        starts.append(model)
+        if start_gate is not None:
+            await start_gate.wait()
+        return SimpleNamespace(returncode=None, terminate=lambda: None), Client()
+
+    async def stop(*args):
+        stops.append(args)
+
+    monkeypatch.setattr(backend, "_start_server", start)
+    monkeypatch.setattr(backend, "_stop_server", stop)
+    backend._warm_servers.clear()
+    backend._warm_lock = None
+    backend._warm_lock_loop = None
+    return backend, starts, stops
+
+
+def _drain_warm_pool(backend):
+    for entry in backend._warm_servers.values():
+        if entry.idle_handle is not None:
+            entry.idle_handle.cancel()
+    backend._warm_servers.clear()
+
+
+def test_prewarm_leaves_an_idle_server_the_next_reply_reuses(tmp_path, monkeypatch):
+    backend, starts, _ = _fake_warm_pool(monkeypatch)
+
+    async def run():
+        assert await backend.prewarm_text_server("opencode", tmp_path, "k", "m") is True
+        entry = next(iter(backend._warm_servers.values()))
+        assert entry.in_use is False and entry.idle_handle is not None
+        # Warm already: only the idle timer is renewed.
+        assert await backend.prewarm_text_server("opencode", tmp_path, "k", "m") is True
+        async with backend.managed_server("opencode", tmp_path, "k", "m") as client:
+            assert client is entry.client
+        _drain_warm_pool(backend)
+
+    asyncio.run(run())
+    assert starts == ["m"]
+
+
+def test_a_reply_during_prewarm_waits_for_that_process(tmp_path, monkeypatch):
+    async def run():
+        gate = asyncio.Event()
+        backend, starts, _ = _fake_warm_pool(monkeypatch, start_gate=gate)
+        warming = asyncio.create_task(backend.prewarm_text_server("opencode", tmp_path, "k", "m"))
+        await asyncio.sleep(0)
+
+        async def reply():
+            async with backend.managed_server("opencode", tmp_path, "k", "m") as client:
+                return client
+
+        replying = asyncio.create_task(reply())
+        await asyncio.sleep(0)
+        gate.set()
+        assert await warming is True
+        assert await replying is next(iter(backend._warm_servers.values())).client
+        _drain_warm_pool(backend)
+        return starts
+
+    assert asyncio.run(run()) == ["m"]
+
+
+def test_prewarm_replaces_a_switched_model_but_never_evicts_others(tmp_path, monkeypatch):
+    backend, starts, stops = _fake_warm_pool(monkeypatch)
+
+    async def run():
+        await backend.prewarm_text_server("opencode", tmp_path / "me", "k", "old")
+        await backend.prewarm_text_server("opencode", tmp_path / "me", "k", "new")
+        assert len(stops) == 1 and len(backend._warm_servers) == 1
+        await backend.prewarm_text_server("opencode", tmp_path / "b", "k", "m")
+        await backend.prewarm_text_server("opencode", tmp_path / "c", "k", "m")
+        assert await backend.prewarm_text_server("opencode", tmp_path / "d", "k", "m") is False
+        assert len(backend._warm_servers) == 3 and len(stops) == 1
+        _drain_warm_pool(backend)
+
+    asyncio.run(run())
+    assert starts == ["old", "new", "m", "m"]
+
+
+def test_an_echo_routed_model_keeps_its_process_and_rebinds_the_proxy(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    backend, starts, stops = _fake_warm_pool(monkeypatch)
+    started_with = []
+    real_start = backend._start_server
+
+    async def start(command, root, key, model, **kwargs):
+        started_with.append((key, kwargs.get("shared_provider")))
+        return await real_start(command, root, key, model, **kwargs)
+
+    monkeypatch.setattr(backend, "_start_server", start)
+    events = []
+
+    class Proxy:
+        async def start(self):
+            events.append("start")
+            return SimpleNamespace(
+                scoped_bearer_token="warm-token", base_url="http://127.0.0.1:9/v1"
+            )
+
+        def bind_turn(self, scope, session):
+            events.append(("bind", scope, session))
+
+        def release_turn(self):
+            events.append("release")
+
+        async def close(self):
+            events.append("close")
+
+    proxy = Proxy()
+
+    def turn(name):
+        return SimpleNamespace(scope=name, trusted_session=f"session-{name}", proxy=lambda: proxy)
+
+    async def run():
+        for name in ("turn-a", "turn-b"):
+            async with backend.managed_server(
+                "opencode", tmp_path, None, "echo-shared/m", shared_turn=turn(name)
+            ):
+                pass
+        await backend._discard_idle_warm_server(tmp_path)
+
+    asyncio.run(run())
+    assert starts == ["echo-shared/m"]
+    assert started_with == [("warm-token", {"base_url": "http://127.0.0.1:9/v1"})]
+    # The first turn is bound when the proxy starts; the second is rebound.
+    assert events == [
+        "start",
+        "release",
+        ("bind", "turn-b", "session-turn-b"),
+        "release",
+        "close",
+    ]
+    assert len(stops) == 1
+
+
+def test_prewarm_starts_an_echo_routed_model_with_no_turn_bound(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    backend, starts, _ = _fake_warm_pool(monkeypatch)
+    events = []
+
+    class Proxy:
+        async def start(self):
+            events.append("start")
+            return SimpleNamespace(
+                scoped_bearer_token="warm-token", base_url="http://127.0.0.1:9/v1"
+            )
+
+        def bind_turn(self, scope, session):
+            events.append(("bind", scope))
+
+        def release_turn(self):
+            events.append("release")
+
+        async def close(self):
+            events.append("close")
+
+    proxy = Proxy()
+    prewarm = SimpleNamespace(scope="prewarm", trusted_session=None, proxy=lambda: proxy)
+    reply = SimpleNamespace(scope="turn-a", trusted_session="session-a", proxy=lambda: proxy)
+
+    async def run():
+        assert await backend.prewarm_text_server(
+            "opencode", tmp_path, None, "echo-shared/m", shared_turn=prewarm
+        )
+        async with backend.managed_server(
+            "opencode", tmp_path, None, "echo-shared/m", shared_turn=reply
+        ):
+            pass
+        await backend._discard_idle_warm_server(tmp_path)
+
+    asyncio.run(run())
+    assert starts == ["echo-shared/m"]
+    assert events == ["start", "release", ("bind", "turn-a"), "release", "close"]
 
 
 def test_explicit_engine_and_continuations():
@@ -191,7 +385,9 @@ def test_shared_models_use_only_turn_proxy_credentials(tmp_path):
     assert env["OPENCODE_API_KEY"] == "scoped-token"
 
 
-def test_public_default_does_not_require_a_plugin_or_account(tmp_path, monkeypatch):
+def test_without_a_connection_opencode_has_no_default_model(tmp_path, monkeypatch):
+    # Zen's free models answer only with an OpenCode Zen API Key, so there is
+    # no keyless default: the engine is installed, yet it has no model.
     from runtime.execution import opencode_backend as backend
 
     monkeypatch.setattr(backend, "executable", lambda: "opencode")
@@ -199,13 +395,18 @@ def test_public_default_does_not_require_a_plugin_or_account(tmp_path, monkeypat
     monkeypatch.setattr(backend.CredentialStore, "get_secret", lambda *args: None)
     assert backend.inspect_readiness(None)["available"] is True
     assert backend.zen_key(None) is None
-    assert resolve_zen_model("auto", {}) == "big-pickle"
-    assert (
-        resolve_zen_model(custom_model_selection_id("opencode-zen", "big-pickle"), {})
-        == "big-pickle"
-    )
+    for selection in (None, "auto", custom_model_selection_id("opencode-zen", "big-pickle")):
+        with pytest.raises(OpenCodeError, match="免费，需要 API Key"):
+            resolve_zen_model(selection, {})
+        assert backend.can_serve(selection) is False
     with pytest.raises(OpenCodeError):
         resolve_zen_model("paid-model", {})
+    # A model the user added still runs through the host's shared provider.
+    monkeypatch.setattr(
+        backend, "zen_catalog", lambda: {"stub": {"id": "stub", "models": ["stub-chat"]}}
+    )
+    assert backend.can_serve(custom_model_selection_id("stub", "stub-chat")) is True
+    assert backend.can_serve(None) is False
     monkeypatch.setenv("OPENCODE_API_KEY", "must-not-inherit")
     env = child_environment(tmp_path, None, "password", "big-pickle")
     assert "OPENCODE_API_KEY" not in env
@@ -417,7 +618,7 @@ async def test_an_unreadable_pending_list_is_not_an_error():
 
 
 def test_the_free_tier_gate_is_not_reported_as_a_missing_entitlement():
-    """Switching model does not help: the gate is about the client, not the plan."""
+    """Switching model does not help: the free models need an OpenCode Zen key."""
 
     message = public_model_error(
         {
@@ -432,7 +633,7 @@ def test_the_free_tier_gate_is_not_reported_as_a_missing_entitlement():
         }
     )
     assert "使用资格" not in message
-    assert "OpenCode" in message
+    assert message == "先在设置里连接 OpenCode Zen（免费，需要 API Key）。"
 
 
 def test_a_millisecond_timestamp_is_not_mistaken_for_an_http_status():
@@ -442,6 +643,24 @@ def test_a_millisecond_timestamp_is_not_mistaken_for_an_http_status():
         {"statusCode": 500, "body": "at 2026-09-18T02:08:58.403Z: connection reset"}
     )
     assert "使用资格" not in message
+
+
+def test_a_400_parameters_rejected_names_the_model_or_proxy_cause():
+    """The user saw the raw English provider string; classify it so the toast
+    points at the real cause (model not served for this account / proxy)."""
+
+    message = public_model_error(
+        {
+            "statusCode": 400,
+            "body": (
+                "the request parameters were rejected by the model provider "
+                "(01a157ba5f9474cfbe45340e69e9ee66)"
+            ),
+        }
+    )
+    assert "请求参数" in message
+    assert "使用资格" not in message  # not an entitlement gate
+    assert "连接已失效" not in message  # not an auth drop
 
 
 def test_state_is_scoped_to_actor_tenant_and_thread():

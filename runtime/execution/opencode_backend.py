@@ -22,7 +22,7 @@ import subprocess
 import threading
 from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -33,7 +33,26 @@ from runtime.execution.engine_packages.store import (
     installed_executable,
     missing_status,
 )
+from runtime.execution.engine_packages.versions import leased
 from runtime.execution.host_mcp_connection import HostMCPConnection
+
+# One turn against a running server; re-exported because callers and tests
+# import these from here.
+from runtime.execution.opencode_turn import (  # noqa: F401
+    ZEN_KEY_REQUIRED_MESSAGE,
+    MessageEvents,
+    OpenCodeError,
+    _abort_and_settle,
+    _has_status,
+    _has_unexecuted_tool_markup,
+    _tool_result_preview,
+    native_model,
+    public_model_error,
+    reasoning_variants,
+    refuse_pending_permissions,
+    refuse_permission,
+    stream_prompt,
+)
 from runtime.platform.capabilities.tenant_context import use_capability_scope
 from runtime.platform.connectors.credential_store import CredentialStore
 from runtime.platform.models.custom_model_selection import resolve_custom_model_selection
@@ -41,29 +60,6 @@ from runtime.platform.process.paths import app_paths
 from runtime.safety.auth.scope import TenantScope
 
 _logger = logging.getLogger(__name__)
-
-
-class OpenCodeError(RuntimeError):
-    """Safe-to-display engine failure, without credentials or raw responses."""
-
-
-def _has_unexecuted_tool_markup(text: str) -> bool:
-    """Recognize protocol blocks outside Markdown examples, without executing text."""
-    fence = ""
-    for line in text.splitlines():
-        marker = re.match(r"^\s*(`{3,}|~{3,})", line)
-        if marker:
-            token = marker.group(1)
-            if not fence:
-                fence = token
-            elif token[0] == fence[0] and len(token) >= len(fence):
-                fence = ""
-            continue
-        if not fence and re.match(
-            r"^\s*<[^<>\n]{0,16}DSML[^<>\n]{0,16}(?:tool_calls|invoke)\b", line
-        ):
-            return True
-    return False
 
 
 # How long an unused engine process is kept for the next turn. An idle
@@ -82,6 +78,8 @@ _WARM_IDLE_SECONDS = 600.0
 # ``echo_fetch_url``. Network access goes through the ``echo_*`` host tools.
 DENIED_NATIVE_TOOLS = ("bash", "edit", "write", "webfetch", "websearch", "codesearch")
 
+NO_MODEL_MESSAGE = "先在设置里连接 OpenCode Zen（免费，需要 API Key），或选择你添加的模型。"
+
 
 @dataclass
 class _WarmServer:
@@ -92,6 +90,8 @@ class _WarmServer:
     loop: asyncio.AbstractEventLoop
     in_use: bool = True
     idle_handle: asyncio.TimerHandle | None = None
+    # Echo-routed models: the TurnBoundResponsesProxy this process talks to.
+    proxy: Any = None
 
 
 _warm_servers: dict[str, _WarmServer] = {}
@@ -111,6 +111,8 @@ atexit.register(_terminate_warm_server_at_exit)
 
 
 def executable() -> str | None:
+    if managed := installed_executable("opencode"):
+        return managed
     configured = os.environ.get("ECHO_OPENCODE_BIN")
     if configured:
         path = Path(configured).expanduser()
@@ -177,10 +179,12 @@ def resolve_zen_model(selection: str | None, catalog: dict[str, Any]) -> str:
         selection = None
     entry = catalog.get("opencode-zen")
     if entry is None:
-        # The official process offers this public model without a Zen account.
-        # It still verifies live availability and zero pricing before inference.
-        entry = {"managed_by_plugin": "opencode-zen", "models": ["big-pickle"]}
-        catalog = {**catalog, "opencode-zen": entry}
+        # No keyless default: Zen's free models answer only with an OpenCode
+        # Zen API Key. Without one even the official CLI from an empty home
+        # gets "OpenCode's free tier can only be used from within OpenCode"
+        # (`opencode run -m opencode/big-pickle`, 2026-10-15). Without a Zen or
+        # Go connection the engine has no model.
+        raise OpenCodeError(NO_MODEL_MESSAGE)
     if not isinstance(entry, dict) or entry.get("managed_by_plugin") != "opencode-zen":
         raise OpenCodeError("请先安装并连接 OpenCode Zen 模型插件。")
     selected = resolve_custom_model_selection(catalog, selection or "")
@@ -191,24 +195,23 @@ def resolve_zen_model(selection: str | None, catalog: dict[str, Any]) -> str:
     else:
         model = (selection or "big-pickle").removeprefix("opencode/")
     if model not in entry.get("models", []):
-        raise OpenCodeError("OpenCode 引擎请选择 Zen 模型，例如 big-pickle。")
+        raise OpenCodeError("OpenCode 引擎请选择已连接的 Zen 模型。")
     return model
+
+
+def can_serve(selection: str | None) -> bool:
+    """Whether OpenCode has a model for this selection without asking upstream."""
+    try:
+        resolve_zen_model(selection, zen_catalog())
+    except OpenCodeError:
+        return False
+    return True
 
 
 def zen_key(scope: TenantScope | None) -> str | None:
     with use_capability_scope(scope):
         key = CredentialStore().get_secret("opencode-zen", "api_key")
     return key or None
-
-
-def native_model(model: str) -> tuple[str, str]:
-    if model.startswith("echo-shared/"):
-        return "echo-shared", model.removeprefix("echo-shared/")
-    return (
-        ("opencode-go", model.removeprefix("opencode-go/"))
-        if model.startswith("opencode-go/")
-        else ("opencode", model)
-    )
 
 
 def model_selection_id(model: str) -> str:
@@ -242,7 +245,12 @@ def inspect_readiness(scope: TenantScope | None) -> dict[str, Any]:
     if not executable():
         return {"available": False, **missing_status("opencode")}
     try:
-        resolve_zen_model(None, zen_catalog())
+        # Model-agnostic: a turn can still bring its own model (a Zen/Go pick
+        # or a custom model through echo-shared); ``can_serve`` decides per turn.
+        if (entry := zen_catalog().get("opencode-zen")) is not None and (
+            not isinstance(entry, dict) or entry.get("managed_by_plugin") != "opencode-zen"
+        ):
+            raise OpenCodeError("请先安装并连接 OpenCode Zen 模型插件。")
         zen_key(scope)
     except OpenCodeError as exc:
         return {"available": False, "reason": str(exc)}
@@ -542,21 +550,86 @@ async def _expire_warm_server(entry: _WarmServer) -> None:
         if _warm_servers.get(entry.signature) is not entry or entry.in_use:
             return
         del _warm_servers[entry.signature]
+    await _stop_entry(entry)
+
+
+async def _stop_entry(entry: _WarmServer) -> None:
     await _stop_server(entry.process, entry.client)
+    if entry.proxy is not None:
+        await entry.proxy.close()
+
+
+async def _start_entry(
+    signature: str, command: str, root: Path, key: str | None, model: str, shared_turn: Any
+) -> _WarmServer:
+    loop = asyncio.get_running_loop()
+    if shared_turn is None:
+        process, client = await _start_server(command, root, key, model)
+        return _WarmServer(signature, root.resolve(), process, client, loop)
+    proxy = shared_turn.proxy()
+    profile = await proxy.start()
+    try:
+        process, client = await _start_server(
+            command,
+            root,
+            profile.scoped_bearer_token,
+            model,
+            shared_provider={"base_url": profile.base_url},
+        )
+    except BaseException:
+        await proxy.close()
+        raise
+    return _WarmServer(signature, root.resolve(), process, client, loop, proxy=proxy)
+
+
+@asynccontextmanager
+async def _one_turn_server(
+    command: str,
+    root: Path,
+    key: str | None,
+    model: str,
+    *,
+    host_mcp: HostMCPConnection | None = None,
+    shared_provider: dict[str, Any] | None = None,
+    shared_turn: Any = None,
+) -> AsyncIterator[httpx.AsyncClient]:
+    proxy = None
+    if shared_turn is not None:
+        proxy = shared_turn.proxy()
+        profile = await proxy.start()
+        key, shared_provider = profile.scoped_bearer_token, {"base_url": profile.base_url}
+    try:
+        async with _ephemeral_server(
+            command, root, key, model, host_mcp=host_mcp, shared_provider=shared_provider
+        ) as client:
+            yield client
+    finally:
+        if proxy is not None:
+            await proxy.close()
+
+
+_background_tasks: set[asyncio.Task[Any]] = set()
 
 
 def _schedule_warm_expiry(entry: _WarmServer) -> None:
     if entry.idle_handle is not None:
         entry.idle_handle.cancel()
-    entry.idle_handle = entry.loop.call_later(
-        _WARM_IDLE_SECONDS,
-        lambda: entry.loop.create_task(_expire_warm_server(entry)),
-    )
+    if entry.loop.is_closed():
+        return
+
+    def _spawn_expiry() -> None:
+        if entry.loop.is_closed():
+            return
+        task = entry.loop.create_task(_expire_warm_server(entry))
+        _background_tasks.add(task)
+        task.add_done_callback(_background_tasks.discard)
+
+    entry.idle_handle = entry.loop.call_later(_WARM_IDLE_SECONDS, _spawn_expiry)
 
 
 @asynccontextmanager
 async def _warm_text_server(
-    command: str, root: Path, key: str | None, model: str
+    command: str, root: Path, key: str | None, model: str, *, shared_turn: Any = None
 ) -> AsyncIterator[httpx.AsyncClient]:
     signature = _server_signature(command, root, key, model)
     loop = asyncio.get_running_loop()
@@ -570,7 +643,7 @@ async def _warm_text_server(
                 if stale.idle_handle is not None:
                     stale.idle_handle.cancel()
                 if stale.loop is loop:
-                    await _stop_server(stale.process, stale.client)
+                    await _stop_entry(stale)
                 elif stale.process.returncode is None:
                     with contextlib.suppress(ProcessLookupError):
                         stale.process.terminate()
@@ -588,44 +661,92 @@ async def _warm_text_server(
                     _warm_servers.pop(old.signature, None)
                     if old.idle_handle is not None:
                         old.idle_handle.cancel()
-                    await _stop_server(old.process, old.client)
+                    await _stop_entry(old)
             if len(_warm_servers) >= _MAX_WARM_SERVERS:
                 victim = next((e for e in _warm_servers.values() if not e.in_use), None)
                 if victim is not None:
                     _warm_servers.pop(victim.signature, None)
                     if victim.idle_handle is not None:
                         victim.idle_handle.cancel()
-                    await _stop_server(victim.process, victim.client)
+                    await _stop_entry(victim)
             if len(_warm_servers) < _MAX_WARM_SERVERS:
-                process, client = await _start_server(command, root, key, model)
-                entry = _WarmServer(signature, root.resolve(), process, client, loop)
+                entry = await _start_entry(signature, command, root, key, model, shared_turn)
                 _warm_servers[signature] = entry
                 fresh = True
     if entry is None:
-        async with _ephemeral_server(command, root, key, model) as client:
+        async with _one_turn_server(command, root, key, model, shared_turn=shared_turn) as client:
             yield client
         return
     reusable = False
     try:
+        if not fresh and entry.proxy is not None and shared_turn is not None:
+            entry.proxy.bind_turn(shared_turn.scope, shared_turn.trusted_session)
         if not fresh:
             response = await entry.client.get("/global/health", timeout=1)
             if response.status_code != 200 or not response.json().get("healthy"):
                 raise OpenCodeError("OpenCode 本地引擎连接中断，请重试。")
-            if needs_catalog_check(model):
-                await validate_catalog_model(entry.client, model, free_only=not key)
+            # No catalog check here: the model and key are part of the
+            # signature, and _start_server validated them against this
+            # process's catalog. Reading /provider again cost ~1.07s on every
+            # warm turn (measured 2026-10-15).
         yield entry.client
         reusable = getattr(entry.client, "_echo_reusable", True)
     finally:
+        if entry.proxy is not None:
+            entry.proxy.release_turn()
         async with lock:
             if _warm_servers.get(signature) is entry:
                 if not reusable:
                     del _warm_servers[signature]
-                    await _stop_server(entry.process, entry.client)
+                    await _stop_entry(entry)
                 else:
                     entry.in_use = False
                     _warm_servers.pop(signature)
                     _warm_servers[signature] = entry
                     _schedule_warm_expiry(entry)
+
+
+async def prewarm_text_server(
+    command: str, root: Path, key: str | None, model: str, *, shared_turn: Any = None
+) -> bool:
+    """Have the text server a conversation's next reply will use running.
+
+    The first reply after the pool went idle paid ``opencode serve``'s cold
+    start, ~2.7s on this host (2026-10-15). The UI calls this when a
+    conversation opens on OpenCode. The process is registered idle while the
+    pool lock is held, so a turn that arrives during the start waits and
+    reuses it; an already-warm server only gets its idle timer renewed. A guess
+    never evicts a server someone else is keeping warm. An Echo-routed model's
+    proxy starts with no turn bound; the first reply binds its own.
+    """
+    if threading.current_thread() is not threading.main_thread():
+        return False
+    signature = _server_signature(command, root, key, model)
+    loop = asyncio.get_running_loop()
+    async with _loop_lock():
+        current = _warm_servers.get(signature)
+        if current is not None:
+            if current.in_use or current.loop is not loop or current.process.returncode is not None:
+                return current.in_use
+            _schedule_warm_expiry(current)
+            return True
+        # Same rule as _warm_text_server: an idle server for this root runs a
+        # model or key the user has since switched away from.
+        for old in tuple(_warm_servers.values()):
+            if old.root == root.resolve() and not old.in_use and old.loop is loop:
+                _warm_servers.pop(old.signature, None)
+                if old.idle_handle is not None:
+                    old.idle_handle.cancel()
+                await _stop_entry(old)
+        if len(_warm_servers) >= _MAX_WARM_SERVERS:
+            return False
+        entry = await _start_entry(signature, command, root, key, model, shared_turn)
+        if entry.proxy is not None:
+            entry.proxy.release_turn()
+        entry.in_use = False
+        _warm_servers[signature] = entry
+        _schedule_warm_expiry(entry)
+    return True
 
 
 async def _discard_idle_warm_server(root: Path) -> None:
@@ -640,10 +761,11 @@ async def _discard_idle_warm_server(root: Path) -> None:
             _warm_servers.pop(current.signature, None)
             if current.idle_handle is not None:
                 current.idle_handle.cancel()
-            await _stop_server(current.process, current.client)
+            await _stop_entry(current)
 
 
 @asynccontextmanager
+@leased("opencode")
 async def managed_server(
     command: str,
     root: Path,
@@ -652,26 +774,35 @@ async def managed_server(
     *,
     host_mcp: HostMCPConnection | None = None,
     shared_provider: dict[str, Any] | None = None,
+    shared_turn: Any = None,
 ) -> AsyncIterator[httpx.AsyncClient]:
-    # Text-only servers are reusable. Keep up to three isolated conversations
-    # warm so replies avoid paying the native process's cold-start cost.
+    """``shared_turn``: an Echo-routed model's turn (``SharedModelTurn``).
+
+    Text-only servers are reusable: up to three stay warm so replies skip the
+    native process's cold start. With an Echo-routed model the warm process
+    keeps its TurnBoundResponsesProxy, bound to one turn at a time.
+    """
+    from runtime.execution.engine_packages.store import refresh_managed_command
+
+    command = refresh_managed_command("opencode", command)
     if (
         shared_provider is None
         and host_mcp is None
         and threading.current_thread() is threading.main_thread()
     ):
-        async with _warm_text_server(command, root, key, model) as client:
+        async with _warm_text_server(command, root, key, model, shared_turn=shared_turn) as client:
             yield client
         return
     if threading.current_thread() is threading.main_thread():
         await _discard_idle_warm_server(root)
-    async with _ephemeral_server(
+    async with _one_turn_server(
         command,
         root,
         key,
         model,
         host_mcp=host_mcp,
         shared_provider=shared_provider,
+        shared_turn=shared_turn,
     ) as client:
         yield client
 
@@ -751,22 +882,6 @@ async def validate_catalog_model(
             raise OpenCodeError("未连接 Zen 账号时仅可使用官方目录中明确标为零费用的模型。")
 
 
-async def reasoning_variants(client: httpx.AsyncClient, model: str) -> list[str]:
-    """Read only variants advertised by the selected native model."""
-    response = await client.get("/provider")
-    response.raise_for_status()
-    provider, upstream = native_model(model)
-    for entry in response.json().get("all", []):
-        if entry.get("id") == provider:
-            variants = entry.get("models", {}).get(upstream, {}).get("variants", {})
-            return [
-                name
-                for name, options in variants.items()
-                if isinstance(options, dict) and not options.get("disabled")
-            ]
-    return []
-
-
 async def stream_model(
     model: str,
     text: str,
@@ -827,446 +942,3 @@ async def session_for_thread(
     temporary.write_text(json.dumps({"session_id": session_id}), encoding="utf-8")
     temporary.replace(mapping)
     return session_id
-
-
-async def refuse_pending_permissions(client: httpx.AsyncClient) -> int:
-    """Refuse asks that never reached us over SSE; returns how many.
-
-    ``receive_events`` ends streaming on any gap (45s read timeout, a parse
-    error, a dropped connection) and never reconnects. An ask raised after that
-    point would sit unanswered forever while the prompt POST waits with no
-    timeout — the turn would hang rather than fail. Polling the engine's own
-    pending list closes that window, so a lost event stream costs a refusal, not
-    a stuck turn.
-    """
-
-    try:
-        response = await client.get("/permission", timeout=10)
-        response.raise_for_status()
-        pending = response.json()
-    except (httpx.HTTPError, ValueError):
-        return 0
-    if not isinstance(pending, list):
-        return 0
-    refused = 0
-    for request in pending:
-        if not isinstance(request, dict):
-            continue
-        if await refuse_permission(client, {"type": "permission.asked", "properties": request}):
-            refused += 1
-    return refused
-
-
-async def refuse_permission(client: httpx.AsyncClient, event: dict[str, Any]) -> bool:
-    """Refuse a native tool the host never grants; ``True`` if we handled it.
-
-    ``child_environment`` asks rather than denies because a static deny trips
-    Zen's free-tier gate, so the ceiling is enforced here instead. Every ask is
-    refused, not just the ones we asked for: an unexpected prompt is a tool we
-    did not intend to expose, and fail-closed is the only safe reading.
-
-    The refusal carries a message because a bare reject ends the turn at
-    ``finish: "tool-calls"`` with no text — the model stops mid-step and
-    ``stream_prompt`` reports "未完成本次回答". With a reason attached the model
-    finishes normally and explains what it could not do.
-    """
-
-    if str(event.get("type", "")) != "permission.asked":
-        return False
-    properties = event.get("properties")
-    if not isinstance(properties, dict):
-        return False
-    request_id = properties.get("id")
-    if not isinstance(request_id, str) or not request_id:
-        return False
-    tool = str(properties.get("permission", "") or "unknown")
-    try:
-        response = await client.post(
-            f"/permission/{request_id}/reply",
-            json={
-                "reply": "reject",
-                "message": (
-                    f"The host does not allow the native {tool} tool. "
-                    "Use the available echo_* tools instead, or explain to the "
-                    "user what you could not do."
-                ),
-            },
-            timeout=30,
-        )
-        response.raise_for_status()
-    except httpx.HTTPError:
-        # A refusal we could not deliver must not read as a grant: the tool
-        # stays pending and the turn fails on its own deadline rather than
-        # running something the host forbids.
-        _logger.warning("could not refuse native %s permission %s", tool, request_id)
-    return True
-
-
-def _has_status(detail: str, status: str) -> bool:
-    """A status code, not any digits that happen to spell one.
-
-    ``"403" in detail`` also matches the milliseconds in
-    ``2026-09-18T02:08:58.403Z``, which turned a transport error into "your
-    account has no entitlement for this model".
-    """
-
-    return re.search(rf"(?<![\d.]){status}(?![\d.])", detail) is not None
-
-
-def public_model_error(error: Any) -> str:
-    detail = json.dumps(error, ensure_ascii=False).lower()
-    if "free tier can only be used from within opencode" in detail or "freetiererror" in detail:
-        # Not an entitlement problem: Zen refuses free-tier traffic from a
-        # client it does not recognise as OpenCode itself. Switching model does
-        # not help, so do not send the user model-shopping.
-        return "OpenCode 免费额度只允许其官方客户端使用，请改用已连接的付费模型或自有模型。"
-    if _has_status(detail, "429") or "limit" in detail or "rate" in detail:
-        return "当前模型额度或请求频率受限，请稍后重试或切换模型。"
-    if (
-        _has_status(detail, "403")
-        or "forbidden" in detail
-        or "payment" in detail
-        or "credits" in detail
-        or "subscription" in detail
-        or "entitlement" in detail
-    ):
-        # Upstream entitlement rejections (free-tier gates, contributor-only
-        # models, missing payment method) are per-model, not a broken login.
-        # Say so, or they read as "authentication dropped" and users re-login
-        # for nothing. (Probed 2026-09-18: muse-spark-1.3-contributor-free
-        # failed this way right after a working big-pickle turn.)
-        return "当前账号没有这个模型的使用资格（部分免费模型有额外门槛或需付费），请换一个模型。"
-    if _has_status(detail, "401") or "unauthorized" in detail or "authentication" in detail:
-        return "模型连接已失效，请在模型设置中检查授权。"
-    if "model" in detail and (
-        _has_status(detail, "404") or any(x in detail for x in ("not found", "unavailable"))
-    ):
-        return "当前模型不可用，请切换其他模型。"
-    return "OpenCode 调用模型失败，请稍后重试或检查模型连接。"
-
-
-def _tool_result_preview(tool: str, value: object) -> str:
-    text = str(value or "")
-    if tool not in {"call_agent", "call_agent_parallel"}:
-        return text[:4000]
-    try:
-        result = json.loads(text)
-    except (ValueError, TypeError):
-        return text[:4000]
-    if not isinstance(result, dict):
-        return text[:4000]
-    # Delegation receipts must remain valid JSON after previewing. Internal
-    # review queues and repeated prompt copies otherwise truncate identity and
-    # status along with the child's output.
-    keys = {
-        "agent_id",
-        "requested_agent_id",
-        "market_agent_id",
-        "identity_source",
-        "display_name",
-        "role_display_name",
-        "codename",
-        "role",
-        "avatar",
-        "avatar_url",
-        "role_source_path",
-        "success",
-        "ok",
-        "error",
-        "output",
-        "iteration_count",
-        "files_touched",
-        "spec_index",
-        "success_count",
-    }
-
-    def receipt(raw: dict) -> dict:
-        return {
-            key: (
-                val[:1500] if isinstance(val, str) else val[:50] if isinstance(val, list) else val
-            )
-            for key, val in raw.items()
-            if key in keys
-        }
-
-    preview = receipt(result)
-    for group in ("successes", "failures"):
-        if isinstance(result.get(group), list):
-            preview[group] = [receipt(row) for row in result[group] if isinstance(row, dict)]
-    return json.dumps(preview, ensure_ascii=False)
-
-
-@dataclass
-class MessageEvents:
-    """Reduce growing message snapshots without replaying old prose or tools."""
-
-    baseline: set[str]
-    text: dict[str, str] = field(default_factory=dict)
-    tools: dict[str, str] = field(default_factory=dict)
-    last_text_part: str | None = None
-    tool_names: dict[str, str] = field(default_factory=dict)
-
-    def consume(self, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        events = []
-        for message in messages:
-            info = message.get("info", {})
-            if info.get("role") != "assistant" or info.get("id") in self.baseline:
-                continue
-            for part in message.get("parts", []):
-                part_id = str(part.get("id", ""))
-                if part.get("type") == "text" and not part.get("synthetic"):
-                    value = str(part.get("text") or "")
-                    old = self.text.get(part_id, "")
-                    if value.startswith(old) and len(value) > len(old):
-                        events.append(
-                            {
-                                "type": "text_delta",
-                                "delta": value[len(old) :],
-                                "start_new_segment": self.last_text_part not in (None, part_id),
-                            }
-                        )
-                        self.last_text_part = part_id
-                        self.text[part_id] = value
-                elif part.get("type") == "tool":
-                    state = part.get("state", {})
-                    status = state.get("status")
-                    call_id = str(part.get("callID") or part_id)
-                    engine_name = str(part.get("tool") or "tool")
-                    tool = self.tool_names.get(engine_name, f"opencode.{engine_name}")
-                    tool_input = state.get("input", {})
-                    encoded_input = json.dumps(tool_input, ensure_ascii=False)
-                    input_preview = (
-                        tool_input
-                        if isinstance(tool_input, dict) and len(encoded_input) <= 100_000
-                        else encoded_input[:2000]
-                    )
-                    if status in ("running", "completed", "error") and call_id not in self.tools:
-                        events.append(
-                            {
-                                "type": "tool_start",
-                                "tool_name": tool,
-                                "tool_call_id": call_id,
-                                "input_preview": input_preview,
-                            }
-                        )
-                    if status in ("completed", "error") and self.tools.get(call_id) not in (
-                        "completed",
-                        "error",
-                    ):
-                        events.append(
-                            {
-                                "type": "tool_end",
-                                "tool_name": tool,
-                                "tool_call_id": call_id,
-                                "success": status == "completed",
-                                "status": "success" if status == "completed" else "error",
-                                "output_preview": _tool_result_preview(
-                                    tool, state.get("output") or state.get("error") or ""
-                                ),
-                            }
-                        )
-                    if status != "pending":
-                        self.tools[call_id] = status
-        return events
-
-
-async def _abort_and_settle(client: httpx.AsyncClient, session_id: str) -> None:
-    # A cancelled HTTP request is not proof that the native model has stopped.
-    client._echo_reusable = False
-    try:
-        async with asyncio.timeout(3):
-            response = await client.post(f"/session/{session_id}/abort", timeout=2)
-            response.raise_for_status()
-            if response.json() is not True:
-                return
-            while True:
-                response = await client.get("/session/status", timeout=1)
-                response.raise_for_status()
-                statuses = response.json()
-                if (
-                    isinstance(statuses, dict)
-                    and statuses.get(session_id, {"type": "idle"}).get("type") == "idle"
-                ):
-                    # Retire cancelled processes even after idle: a late prompt
-                    # admission must not race with the next warm acquisition.
-                    return
-                await asyncio.sleep(0.05)
-    except (
-        TimeoutError,
-        httpx.HTTPError,
-        ValueError,
-        AttributeError,
-    ):  # intentional: Leave connection retirement to managed_server.
-        pass  # managed_server must retire an unconfirmed warm connection.
-
-
-async def stream_prompt(
-    client: httpx.AsyncClient,
-    session_id: str,
-    *,
-    text: str,
-    system: str,
-    model: str,
-    interrupted: Callable[[], bool],
-    poll_s: float = 0.1,
-    tool_names: dict[str, str] | None = None,
-    fresh_thread_text: str | None = None,
-    reasoning_effort: str | None = None,
-) -> AsyncIterator[dict[str, Any]]:
-    from runtime.execution.opencode_events import (
-        TurnEvents,
-        message_id,
-        receive_events,
-        reported_turn_cost,
-    )
-
-    variant = None
-    if reasoning_effort:
-        offered = await reasoning_variants(client, model)
-        candidate = "none" if reasoning_effort == "off" and "none" in offered else reasoning_effort
-        if candidate in offered:
-            variant = candidate
-        elif offered:
-            raise OpenCodeError("当前模型不支持所选推理档位，请重新选择。")
-    url = f"/session/{session_id}"
-    previous = await client.get(f"{url}/message")
-    previous.raise_for_status()
-    previous_messages = previous.json()
-    if not previous_messages and fresh_thread_text is not None:
-        text = fresh_thread_text
-    reducer = MessageEvents(
-        {m["info"]["id"] for m in previous_messages}, tool_names=tool_names or {}
-    )
-    user_message_id = message_id()
-    projection = TurnEvents(session_id, user_message_id, reducer)
-    queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue(maxsize=128)
-    ready = asyncio.Event()
-    receiver = asyncio.create_task(receive_events(client, queue, ready))
-    pending = None
-    incoming = None
-    settled = False
-    try:
-        # Subscribe before prompt submission so early Parts are not lost.
-        try:
-            await asyncio.wait_for(ready.wait(), timeout=2)
-        except TimeoutError:
-            receiver.cancel()
-            await asyncio.gather(receiver, return_exceptions=True)
-            queue.put_nowait(None)
-        if interrupted():
-            yield {"type": "react_cancelled", "reason": "用户停止了任务"}
-            return
-        pending = asyncio.create_task(
-            client.post(
-                f"{url}/message",
-                json={
-                    "messageID": user_message_id,
-                    "model": {
-                        "providerID": native_model(model)[0],
-                        "modelID": native_model(model)[1],
-                    },
-                    "agent": "echo",
-                    **({"variant": variant} if variant else {}),
-                    "system": system,
-                    "parts": [{"type": "text", "text": text}],
-                },
-                timeout=None,
-            )
-        )
-        incoming = asyncio.create_task(queue.get())
-        streaming = True
-        next_snapshot = 0.0
-        loop = asyncio.get_running_loop()
-        while True:
-            if interrupted():
-                await _abort_and_settle(client, session_id)
-                settled = True
-                yield {"type": "react_cancelled", "reason": "用户停止了任务"}
-                return
-            waiting = {pending}
-            if incoming is not None:
-                waiting.add(incoming)
-            await asyncio.wait(waiting, timeout=poll_s, return_when=asyncio.FIRST_COMPLETED)
-            if incoming is not None and incoming.done():
-                native = incoming.result()
-                incoming = None
-                if native is None:
-                    streaming = False
-                elif await refuse_permission(client, native):
-                    # A permission prompt is host policy, not turn content: it
-                    # never reaches the projection or the UI.
-                    incoming = asyncio.create_task(queue.get())
-                else:
-                    for event in projection.consume(native):
-                        yield event
-                    incoming = asyncio.create_task(queue.get())
-            if not streaming and not pending.done() and loop.time() >= next_snapshot:
-                # With no event stream left, an ask raised from here on would
-                # never be refused and the turn would hang on it. Poll instead.
-                await refuse_pending_permissions(client)
-                response = await client.get(f"{url}/message")
-                response.raise_for_status()
-                for event in projection.snapshots(response.json()):
-                    yield event
-                next_snapshot = loop.time() + 1.0
-            if not pending.done():
-                continue
-            result = await pending
-            if result.is_error:
-                raise OpenCodeError(
-                    public_model_error(
-                        {"statusCode": result.status_code, "body": result.text[:16_384]}
-                    )
-                )
-            final = result.json()
-            # One final read repairs missed/out-of-order Parts and earlier tool
-            # messages. Never replay queued deltas after this snapshot boundary.
-            response = await client.get(f"{url}/message")
-            response.raise_for_status()
-            final_messages = response.json()
-            for event in projection.snapshots(final_messages):
-                yield event
-            for event in reducer.consume([final]):
-                yield event
-            info = final.get("info", {})
-            if info.get("error"):
-                raise OpenCodeError(public_model_error(info["error"]))
-            if info.get("finish") not in ("stop", "end_turn"):
-                raise OpenCodeError("OpenCode 未完成本次回答，请重试继续。")
-            if not any(reducer.text.values()):
-                raise OpenCodeError("模型没有返回回答，请重试或切换模型。")
-            final_text = "".join(
-                str(part.get("text", ""))
-                for part in final.get("parts", [])
-                if part.get("type") == "text"
-            )
-            if tool_names and _has_unexecuted_tool_markup(final_text):
-                # Serialized model protocol is text, never an authorized tool
-                # invocation. Do not execute it or report the task completed.
-                raise OpenCodeError(
-                    "模型输出了未执行的工具调用文本，本轮未完成。请重试或切换模型。"
-                )
-            settled = True
-            yield {
-                "type": "react_completed",
-                "success": True,
-                "terminated_reason": "completed",
-                "completion_receipt": {
-                    "engine": "opencode",
-                    "model": model,
-                    "reasoning_variant": variant,
-                    "cost": reported_turn_cost([*final_messages, final], user_message_id),
-                    "tokens": info.get("tokens"),
-                },
-            }
-            return
-    finally:
-        receiver.cancel()
-        if incoming is not None:
-            incoming.cancel()
-        await asyncio.gather(receiver, *([incoming] if incoming else []), return_exceptions=True)
-        if pending is not None:
-            if not settled:
-                await _abort_and_settle(client, session_id)
-            pending.cancel()
-            await asyncio.gather(pending, return_exceptions=True)

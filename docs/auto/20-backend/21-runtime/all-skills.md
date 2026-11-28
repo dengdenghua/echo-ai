@@ -242,7 +242,7 @@ runtime.execution.all_skills · unified skill catalog.
   - `runtime/execution/misc/capability_catalog.py`
   - `runtime/execution/misc/capability_permissions.py`
   - `runtime/execution/swarm/drive.py`
-  - `runtime/execution/tool_engine/executor.py`
+  - `runtime/execution/tool_engine/_executor_dispatch.py`
 - **`runtime/platform/`** · 2 file(s)
   - `runtime/platform/config/builder.py`
   - `runtime/platform/ui/health_router.py`

@@ -112,7 +112,14 @@ def create_mirror_router(coordinator_provider: Callable[[], Any]) -> APIRouter:
                 if not hasattr(coordinator, "_mirror_frames"):
                     coordinator._mirror_frames = MirrorFrames()
                 socket = getattr(coordinator.ws_server, "_connections", {}).get(device_id)
-                result = await coordinator._mirror_frames.capture(device_id, socket, args, execute)
+                fast_mode = bool(args.get("fast"))
+                result = await coordinator._mirror_frames.capture(
+                    device_id,
+                    socket,
+                    args,
+                    execute,
+                    min_interval=0.075 if fast_mode else 0.15,
+                )
             else:
                 result = await execute()
             if not result.success:

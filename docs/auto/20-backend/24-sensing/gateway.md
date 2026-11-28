@@ -28,12 +28,15 @@ tier: "standard"
 | `_agent_trace_router_review.py` | Review, experience-ledger, and review-queue endpoint handlers for the agent trace router. |
 | `_agent_trace_router_stores.py` | Shared store singletons, dependency container, and planning helpers for the agent trace router. |
 | `_agent_trace_router_trace.py` | Trace-read endpoint handlers for the agent trace router. |
+| `_agent_world_cloud_routes.py` | Cloud expert store, skill catalog, and plugin lifecycle routes for ``agent_world_router``. |
 | `_agent_world_helpers.py` | Helper functions and data for ``agent_world_router``. |
+| `_agent_world_market_routes.py` | Marketplace store and lifecycle routes for ``agent_world_router``. |
 | `_agents_endpoints.py` | Endpoint handlers for the agents router. |
 | `_agents_endpoints_conversations.py` | Conversation (journal) endpoints for the agents router. |
 | `_agents_endpoints_crud.py` | Agent CRUD + visual + reload endpoints for the agents router. |
 | `_agents_endpoints_groups.py` | Agent-group endpoints for the agents router. |
 | `_agents_endpoints_shared.py` | Shared types for the ``_agents_endpoints`` submodules. |
+| `_agents_endpoints_social.py` | Agent social space endpoints: personal homepage, Moments, and growth journal. |
 | `_agents_endpoints_system.py` | System-level endpoints (regeneration status + capabilities) for the agents router. |
 | `_agents_endpoints_tasks.py` | Task (pause/resume) endpoints for the agents router. |
 | `_agents_endpoints_tools.py` | Arms + tool-registry endpoints for the agents router. |
@@ -47,8 +50,12 @@ tier: "standard"
 | `_computer_observe_routes.py` | Status, activity, screenshot, and UIA observation routes for computer automation. |
 | `_computer_plan_routes.py` | Preview, plan, ground, and vision routes for computer automation. |
 | `_config_endpoints.py` | Endpoint handlers for the config router. |
+| `_config_endpoints_antigravity.py` | Local Google Antigravity CLI (`agy`) account & model helpers. |
+| `_config_endpoints_codebuddy.py` | Local CodeBuddy account helpers; the official CLI owns credentials. |
 | `_config_endpoints_codex.py` | Principal-scoped Coder/Codex account and model control endpoints. |
+| `_config_endpoints_codex_prewarm.py` | ``POST /api/codex/prewarm``: warm the App Server for the next Codex chat reply. |
 | `_config_endpoints_custom_models.py` | Custom-model lifecycle endpoints for the config router. |
+| `_config_endpoints_dsh.py` | Local DeepSeek Harness (dsh) account, API key, model catalog, and balance helpers. |
 | `_config_endpoints_local_models.py` | Local-model discovery + one-click import endpoints for the config router. |
 | `_config_endpoints_models.py` | Model listing & compatibility endpoints for the config router. |
 | `_config_endpoints_security.py` | Security & safety config endpoints for the config router. |
@@ -57,6 +64,7 @@ tier: "standard"
 | `_config_models.py` | Pydantic response models for the config router. |
 | `_conversation_error_diagnostics.py` | Privacy-bounded diagnostics for errors persisted in conversation snapshots. |
 | `_cowork_coordination.py` | Group-scoped coordination HTTP API; identity comes only from request ACLs. |
+| `_cowork_coordination_extras.py` | Plan-before-execute drafting, batch DAG dispatch, and shared Canvas routes. |
 | `_cowork_group_access.py` | Authorization helpers for the cowork group HTTP router. |
 | `_cowork_group_collector_endpoints.py` | Collector retry / cancel / archive endpoints for the cowork router. |
 | `_cowork_group_deps.py` | Shared dependencies for the ``/api/cowork/*`` thread-group router. |
@@ -67,7 +75,9 @@ tier: "standard"
 | `_cowork_group_run_endpoints.py` | Collaboration run, collector child, and delivery endpoints for cowork. |
 | `_cowork_group_session.py` | Read-side projection helpers for unified cowork sessions. |
 | `_cowork_room_projection.py` | Project completed realtime agent output into the linked cowork room. |
+| `_design_studio_comfyui_routes.py` | ComfyUI manager, model, workflow, and prompt-queue routes for Design Studio. |
 | `_design_studio_models.py` | Request bodies and static ComfyUI catalogs for the Design Studio router. |
+| `_design_studio_security.py` | Security validation & zip-bomb-safe asset-pack extraction for Design Studio. |
 | `_device_flow_models.py` | Typed wire models for connector device-flow generations. |
 | `_event_bridge_tool_items.py` | Tool-event → item/description builders for the realtime bridge. |
 | `_evolution_candidate_endpoints.py` | Evidence, candidate, dual-helix shadow, and fitness endpoints for evolution. |
@@ -81,7 +91,9 @@ tier: "standard"
 | `_evolution_ops_learning_endpoints.py` | Learning-insight and skill-forge endpoints for the evolution ops router. |
 | `_evolution_ops_proposal_endpoints.py` | Skill, model, and MCP proposal endpoints for the evolution ops router. |
 | `_evolution_repair_endpoints.py` | Repair-recipe, verifier, and subagent endpoints for the evolution router. |
+| `_fs_file_preview.py` | Passive, scoped file previews for conversation references. |
 | `_fs_file_reads.py` | Filesystem read endpoints, retaining canonical workspace and local ACLs. |
+| `_fs_reference_resolution.py` | Resolve shortened conversation references within the owning thread only. |
 | `_fs_router_diff.py` | Unified-diff parsing / reverse-apply helpers for the filesystem router. |
 | `_fs_router_endpoints.py` | Endpoint handlers for the filesystem router. |
 | `_fs_router_helpers.py` | Shared helpers for the filesystem router factory. |
@@ -122,8 +134,10 @@ tier: "standard"
 | `_realtime_cerebrum_steering.py` | Active-turn lease + steering management for the realtime runtime. |
 | `_realtime_cerebrum_thread.py` | Thread/session + emit helpers for the realtime runtime. |
 | `_realtime_claim_aware_emitter.py` | Thread-claim-aware event emitter used by the realtime gateway. |
+| `_realtime_cli_engine_backend.py` | Shared driver for translating external CLI/server engine sessions into realtime items. |
 | `_realtime_cowork_delivery.py` | Resume an authorized coordinator once its durable member batch settles. |
 | `_realtime_detached_turn.py` | Connection-detached emitter for server-resident turns (audit T-01). |
+| `_realtime_event_bridge_tools.py` | Tool-lifecycle, file-edit journal, and deliverable mixin for ``_ReactBridgeState``. |
 | `_realtime_gateway_approval.py` | Per-connection approval manager and gateway-wide interrupt registry. |
 | `_realtime_gateway_connection.py` | Per-WebSocket RPC connection (``RpcConnection``). |
 | `_realtime_gateway_frame.py` | Last-ditch frame-size guard so no single WS frame exceeds the ceiling. |
@@ -138,6 +152,7 @@ tier: "standard"
 | `_realtime_team_stream_mesh.py` | Mesh swarm stream driver — auto-selecting swarm (mesh vs team) + fallback. |
 | `_realtime_thread_delete_probe.py` | Durable permanent-delete fence shared by realtime turn boundaries. |
 | `_realtime_turn_context.py` | Explicit in-memory state shared by the phases of a single realtime turn. |
+| `_realtime_turn_cowork_helpers.py` | Cowork responder resolution helper split from ``_realtime_turn_lifecycle_helpers.py``. |
 | `_realtime_turn_dispatch.py` | Composer routing and coordinated delivery acceptance for realtime turns. |
 | `_realtime_turn_idempotency.py` | Durable ``userItemId`` replay helpers for realtime turn startup. |
 | `_realtime_turn_lifecycle_helpers.py` | Shared helpers for the realtime turn lifecycle. |
@@ -161,6 +176,8 @@ tier: "standard"
 | `_team_rooms_access.py` | Room membership and administration checks for the Team Rooms router. |
 | `_team_rooms_state.py` | Persistence and wire-serialization helpers for Team Rooms. |
 | `_team_stream_group_fanout.py` | Group fan-out stream driver — 蜂群 / 冒泡 cowork dispatch. |
+| `_team_stream_group_fanout_member.py` | Member invocation, continuation, steering, and fallback mixin for cowork fan-out. |
+| `_team_stream_group_fanout_trace.py` | Trace, persistent run/collector, and summary mixin for cowork group fan-out. |
 | `_team_stream_topology.py` | Multi-agent team-topology stream driver — topology resolution + bridge. |
 | `_team_task_events.py` | Post-commit task notifications and optional compatibility consumers. |
 | `_team_task_execution.py` | Runner construction and the server-owned team execution boundary. |
@@ -195,17 +212,18 @@ tier: "standard"
 | `_tool_bridge_scoring.py` | Per-turn quality scoring + auto-evolution tick helpers. |
 | `_tool_bridge_session.py` | Session metadata + browser operation guidance helpers. |
 | `_untrusted_content.py` | Response hardening for user/agent-generated files served inline. |
+| `_upload_storage.py` | Immutable upload instances and compatibility reads for legacy flat files. |
 | `_workbench_admin.py` | Admin gate for machine-wide workbench and cloud plugin lifecycle changes. |
 | `_workspace_file_updates.py` | Read-only hints for authorized workspace readers, without paths or content. |
 | `a2a_router.py` | A2A (Agent-to-Agent) remote agent registry + relay router. |
 | `a2a_server.py` | Official A2A v1 inbound server mounted on the Echo runtime. |
 | `account_usage_router.py` | — |
+| `acp_engines_router.py` | HUB CRUD & handshake probe endpoints for user-configured Custom ACP engines. |
 | `adaptive_delta_buffer.py` | 自适应流式刷新策略（纯决策，不存内容） |
 | `agent_market_sources/financial-services/agent-plugins/model-builder/skills/dcf-model/scripts/validate_dcf.py` | DCF Model Validation Script Validates Excel DCF models for formula errors and common DCF mistakes |
 | `agent_market_sources/financial-services/agent-plugins/pitch-agent/skills/dcf-model/scripts/validate_dcf.py` | DCF Model Validation Script Validates Excel DCF models for formula errors and common DCF mistakes |
 | `agent_market_sources/financial-services/agent-plugins/pitch-agent/skills/ib-check-deck/scripts/extract_numbers.py` | Extract numerical values from presentation content for consistency checking. |
 | `agent_modes_router.py` | Agent project/code mode detection endpoints. |
-| `agent_trace_dependencies.py` | State factories and promotion helpers for the agent-trace API. |
 | `agent_trace_router.py` | Read-only API for the durable agent trace store. |
 | `agent_world_router.py` | Agent Market router · local agent marketplace. |
 | `agents_models.py` | Pydantic wire models for ``agents_router``. |
@@ -220,6 +238,7 @@ tier: "standard"
 | `artifact_proposals.py` | Disk-backed HTML edit proposals. Callers hold the artifact's shared edit lock. |
 | `asset_registry_router.py` | 统一资产仓库路由 —— 插件 / 技能 / 角色(WorkBuddy + Codex + 本地 + 内置)归一视图。 |
 | `assistant_activity_router.py` | A read-only personal projection of existing work ledgers. |
+| `bot_bridge_dispatch.py` | Outbound mention wake-ups and profile lookup for external Bot Bridge members. |
 | `capability_router.py` | 统一「插件」市场路由 —— 所有外部能力(WorkBuddy MCP 服务 + Codex 插件)统一叫插件。 |
 | `channels_lifecycle_router.py` | Admin-only lifecycle actions for configured channel transports. |
 | `channels_router.py` | — |
@@ -266,6 +285,7 @@ tier: "standard"
 | `execution_nodes_router.py` | Authenticated task dispatch, node claims and verified result collection. |
 | `fs_router.py` | Filesystem router · ``/api/fs/{tree,read,write}``. |
 | `git_worktrees_router.py` | Local Git worktree task entry points, sharing the filesystem boundary. |
+| `group_bot_bridge_router.py` | HTTP routes for PaChat-style external Bot pairing, pull/reply, and management. |
 | `group_reply_stream.py` | Deliver committed fan-out replies while the synchronous worker is still running. |
 | `hotspot_control.py` | Local Echo control plane for the separate invitation-authenticated listener. |
 | `hotspot_discovery.py` | Read an invited hotspot's models from the receiving Echo backend. |
@@ -291,11 +311,10 @@ tier: "standard"
 | `observability_router.py` | Observability router · journal / reflect / kg / progress / stream / run. |
 | `openai_formatting.py` | Pure-function formatters for the OpenAI-compat gateway. |
 | `openai_gateway/context_manager.py` | — |
-| `openai_gateway/mix.py` | Echo Mix — a mixture-of-agents virtual model for the OpenAI gateway. |
 | `openai_gateway/request_parser.py` | — |
 | `openai_gateway/response_formatter.py` | — |
 | `openai_gateway/stream_handler.py` | — |
-| `openai_gateway/synthesis.py` | Final-answer synthesis for completed non-streaming gateway runs. |
+| `openai_gateway/streaming_text_filter.py` | Stateful streaming text filter for direct-LLM chat replies. |
 | `openai_gateway/tool_converter.py` | — |
 | `openai_gateway/turn_context.py` | Shared turn/session preparation for the OpenAI compatibility gateway. |
 | `openai_gateway_router.py` | — |
@@ -308,36 +327,42 @@ tier: "standard"
 | `projects_router.py` | Project OS API — drive milestone-driven projects over HTTP. |
 | `prompts_router.py` | Prompts router · ``/api/prompts/*``. |
 | `published_roles.py` | Owner-published role endpoints: stable identities, receiver-owned execution. |
+| `realtime_acp_backend.py` | Translate a Custom ACP session into Echo's realtime items. |
+| `realtime_antigravity_backend.py` | Translate an official Google Antigravity CLI session into Echo's ordinary realtime items. |
 | `realtime_approval.py` | Approval bridge between the blocking react loop and the async gateway. |
 | `realtime_cerebrum.py` | Cerebrum-backed realtime runtime. |
+| `realtime_codebuddy_backend.py` | Translate an official CodeBuddy session into Echo's ordinary realtime items. |
 | `realtime_codex_backend.py` | Realtime driver for the isolated Codex App Server execution backend. |
+| `realtime_dsh_backend.py` | Translate an official DeepSeek Harness (dsh) ACP session into Echo's realtime items. |
 | `realtime_echo.py` | Echo runtime — reference :class:`RealtimeRuntime` implementation. |
 | `realtime_engine_history.py` | Project the authorized Echo journal into an external engine's missing context. |
 | `realtime_event_bridge.py` | React-event → ``item/*`` bridge state for the realtime runtime. |
 | `realtime_execution.py` | Realtime adapters for the engine-neutral execution supervisor. |
 | `realtime_execution_context.py` | Project a validated realtime turn into the shared engine request. |
 | `realtime_execution_node.py` | Run a chat turn on a selected execution node (work location ``node``). |
-| `realtime_frame_bounds.py` | Last-resort frame bounding for realtime WebSocket notifications. |
 | `realtime_gateway.py` | Realtime gateway — JSON-RPC 2.0 over WebSocket. |
 | `realtime_interrupt_control.py` | Authoritative cross-worker interrupt control for realtime turns. |
 | `realtime_opencode_backend.py` | Translate an official OpenCode session into Echo's ordinary realtime items. |
+| `realtime_permission_context.py` | Canonicalize approval and filesystem boundaries independently. |
 | `realtime_preparation.py` | Role preparation before starting an engine; ownership comes from validated TurnParams. |
 | `realtime_project_acceptance.py` | Review actual deliverables before advancing an owner-gated milestone. |
 | `realtime_project_initiation.py` | Owner-approved staffing before a chat becomes a managed project. |
 | `realtime_project_phase.py` | Activate only the reviewed phase team, after an owner decision. |
-| `realtime_react_policy.py` | Routing policy and event translation for realtime agent streams. |
 | `realtime_react_stream.py` | Single-agent stream drivers for the realtime runtime. |
+| `realtime_react_stream_drive_steps.py` | Split out of :mod:`_realtime_react_stream_drive` so that module stays under the 1000-line god-file ratchet. Everything here is re-exported by the original module, so import sites do not move. |
+| `realtime_react_stream_drive_verify.py` | Split out of :mod:`realtime_react_stream_drive_steps` so that module stays under the 1000-line god-file ratchet. Everything here is re-exported by the original module, so import sites do not move. |
 | `realtime_remote_approval.py` | Route an approval to a message channel only once nobody is at the UI. |
 | `realtime_remote_echo.py` | Run a chat turn on a remote Echo over SSH or WSL (work location ``remote``). |
 | `realtime_team_stream.py` | Multi-agent team-topology stream driver for the realtime runtime. |
 | `realtime_thread_history.py` | Realtime turn ↔ legacy conversation history adapters. |
 | `realtime_thread_ops.py` | Thread maintenance operations for the realtime runtime. |
 | `realtime_turn_input.py` | Turn-input shaping for the realtime runtime. |
+| `realtime_turn_input_helpers.py` | Split out of :mod:`realtime_turn_input` so that module stays under the 1000-line god-file ratchet. Everything here is re-exported by the original module, so import sites do not move. |
 | `realtime_turn_lifecycle.py` | Realtime turn validation, dispatch, resume handling, and finalization. |
 | `realtime_turn_outcome.py` | Turn outcome inspection for the realtime runtime. |
+| `realtime_turn_outcome_verification.py` | Verification evidence helpers for realtime turn outcomes. |
 | `realtime_turn_queue.py` | Async ownership and cancellation boundary for explicit queued turn/start. |
 | `realtime_turn_routing.py` | Turn-routing helpers for the realtime runtime. |
-| `realtime_turn_support.py` | Observable-output, cowork-context, and resume-intent helpers. |
 | `realtime_workbench.py` | Workbench snapshot + workspace-focus helpers for the realtime runtime. |
 | `recorder_store.py` | Durable, privacy-aware event store for the optional Echo REC plugin. |
 | `registry_consumer_router.py` | 资产 Registry 消费路由(母体接 registry · 只读浏览 + 安装 prompt-skill)。 |
@@ -346,8 +371,11 @@ tier: "standard"
 | `remote_group_member.py` | Explicit, membership-checked A2A lanes for group conversations. |
 | `remote_transport.py` | Remote Transport · connect a desktop session to a remote echo-ai runtime over authenticated HTTP and WebSocket. |
 | `retrieve_router.py` | Retrieval router · ``/api/retrieve/rank``. |
+| `securities_live_router.py` | Echo securities workbench live-order API. |
+| `securities_simulation_router.py` | Echo securities workbench local simulation API and its background quote clock. |
 | `skill_market_router.py` | — |
 | `slash_command_expansion.py` | Slash-command expansion for realtime chat input. |
+| `square_router.py` | 广场(Square)只读代理 · ``/api/square/*``。 |
 | `storage_proxy_router.py` | Same-origin gateway for the private echo-storage service. |
 | `storage_supervisor.py` | Optional co-launch of the echo-storage sibling service. |
 | `streaming_journal.py` | — |
@@ -424,11 +452,35 @@ tier: "standard"
 | --- | --- | --- |
 | func | `def register_trace_endpoints(router, deps)` |  |
 
+### `_agent_world_cloud_routes.py`
+
+| Kind | Symbol | Doc |
+| --- | --- | --- |
+| func | `def register_cloud_store_routes(router, registry, runtime, skill_registry, admin_dep)` | Register cloud expert store and read-only Echo catalog routes. |
+| func | `def register_cloud_catalog_routes(router, skill_registry, admin_dep)` | Register cloud plugins/skills catalog, installed inventory, and skill install routes. |
+| func | `def register_cloud_plugin_lifecycle_routes(router, plugin_admin_dep)` | Register cloud plugin install, rollback, enable/disable, and uninstall routes. |
+
 ### `_agent_world_helpers.py`
 
 | Kind | Symbol | Doc |
 | --- | --- | --- |
 | func | `def template_to_agent_dict(template, installed, private_skills, available_skills, source_kind)` | 模板 → 与 ``_list_local_agents`` 同形状的 dict(供按 id 直查 / 安装用, 不进入列表)。 |
+
+### `_agent_world_market_routes.py`
+
+| Kind | Symbol | Doc |
+| --- | --- | --- |
+| func | `def register_market_store_routes(router, registry, skill_registry, admin_dep)` | Register local agent-market catalog, subagent promotion, detail, and readiness routes. |
+| func | `def register_market_lifecycle_routes(router, registry, runtime, skill_registry, admin_dep)` | Register market template install/uninstall, profile, memory, ratings, and social routes. |
+
+### `_agents_endpoints_social.py`
+
+| Kind | Symbol | Doc |
+| --- | --- | --- |
+| class | `class UpdateSocialProfileBody(BaseModel)` |  |
+| class | `class CreateMomentBody(BaseModel)` |  |
+| class | `class AddCommentBody(BaseModel)` |  |
+| class | `class CreateJournalBody(BaseModel)` |  |
 
 ### `_capability_icons.py`
 
@@ -454,6 +506,12 @@ tier: "standard"
 | --- | --- | --- |
 | func | `def register_computer_appshot_routes(router, state, screenshot, preview_action, auth_dependency)` | Register screenshot-grounded semantic target routes on ``router``. |
 
+### `_config_endpoints_codex_prewarm.py`
+
+| Kind | Symbol | Doc |
+| --- | --- | --- |
+| func | `def register_codex_prewarm(router, stack)` |  |
+
 ### `_conversation_error_diagnostics.py`
 
 | Kind | Symbol | Doc |
@@ -469,6 +527,16 @@ tier: "standard"
 | class | `class ReceiptBody(BaseModel)` |  |
 | class | `class RecruitmentDecision(BaseModel)` |  |
 | func | `def mount_coordination_routes(router, service, access, runtime, invite)` |  |
+
+### `_cowork_coordination_extras.py`
+
+| Kind | Symbol | Doc |
+| --- | --- | --- |
+| class | `class PlanDraftBody(BaseModel)` |  |
+| class | `class PlanDraftItem(BaseModel)` |  |
+| class | `class PlanDispatchBody(BaseModel)` |  |
+| class | `class CanvasActionBody(BaseModel)` |  |
+| func | `def mount_coordination_extra_routes(router, service, access, runtime)` | Mount drafting, batch DAG dispatch, and shared canvas routes. |
 
 ### `_cowork_group_access.py`
 
@@ -552,6 +620,13 @@ tier: "standard"
 | class | `class ComfyModelAction(BaseModel)` |  |
 | class | `class ComfyModelRestore(BaseModel)` |  |
 
+### `_design_studio_security.py`
+
+| Kind | Symbol | Doc |
+| --- | --- | --- |
+| func | `def validate_comfyui_prompt_id(prompt_id)` | Restrict ComfyUI prompt IDs against path-traversal / query injection. |
+| func | `def extract_design_asset_pack_sync(raw_zip, owner_dir, source_pack_name, persona_id, max_asset_bytes, asset_categories, safe_name_re, asset_kind_fn, write_metadata_fn)` | Validate and extract a design asset pack zip on a worker thread. |
+
 ### `_device_flow_models.py`
 
 | Kind | Symbol | Doc |
@@ -582,11 +657,23 @@ tier: "standard"
 | func | `def evolution_learning_curve_payload(journal, weeks)` |  |
 | func | `def evolution_recommendations_payload(journal, registry, planner)` |  |
 
+### `_fs_file_preview.py`
+
+| Kind | Symbol | Doc |
+| --- | --- | --- |
+| func | `def register_file_preview_endpoint(router, ctx)` |  |
+
 ### `_fs_file_reads.py`
 
 | Kind | Symbol | Doc |
 | --- | --- | --- |
 | func | `def register_file_read_endpoints(router, ctx)` |  |
+
+### `_fs_reference_resolution.py`
+
+| Kind | Symbol | Doc |
+| --- | --- | --- |
+| func | `def resolve_conversation_file(ctx, path, thread_id, reference, workspace_path)` | Prefer the exact path; resolve a missing relative citation by unique suffix. |
 
 ### `_fs_router_endpoints.py`
 
@@ -647,7 +734,7 @@ tier: "standard"
 
 | Kind | Symbol | Doc |
 | --- | --- | --- |
-| func | `def synthesize_reply(stack, goal, trajectory, model, agent, conversation_messages, profile_memories, user_context, usage_out)` |  |
+| func | `def synthesize_reply(stack, goal, trajectory, model, agent, conversation_messages, profile_memories, user_context, usage_out, workbench_agent)` |  |
 
 ### `_projects_group_projections.py`
 
@@ -718,6 +805,14 @@ tier: "standard"
 | Kind | Symbol | Doc |
 | --- | --- | --- |
 | class | `class BackgroundThreadWriteFenced(RuntimeError)` | A late background projection lost thread write authority. |
+
+### `_realtime_cli_engine_backend.py`
+
+| Kind | Symbol | Doc |
+| --- | --- | --- |
+| class | `class CliEngineDriverSpec` | Engine-specific strings and error behavior for :func:`drive_cli_engine`. |
+| func | `def scope_for_turn_with_error(turn, error_cls)` | Validate actor/tenant symmetry for a turn and construct its TenantScope. |
+| func | `async def drive_cli_engine(spec, runtime, turn, log, emitter, intent, agent, provider, text, resolve_and_format_model, stream_role_fn, get_request, get_session, engine_history_for_turn_fn)` | Drive an external CLI/server engine and apply its events onto the Echo turn. |
 
 ### `_realtime_cowork_delivery.py`
 
@@ -928,6 +1023,12 @@ tier: "standard"
 | class | `class ThreadStateDeps` | Per-router stores, flags, and closures shared by the endpoint groups. |
 | func | `def build_thread_state_deps(store, logs_root, session_titles, identity_store, require_auth, managed_workspace_required, jwt_secret, jwt_issuer, jwt_audience, workspace_root, group_store, project_store, access_resolver, share_store, share_relay)` | Build the closures exactly as the factory used to define them. |
 
+### `_thread_state_endpoints.py`
+
+| Kind | Symbol | Doc |
+| --- | --- | --- |
+| class | `class ThreadExistsResponse(BaseModel)` |  |
+
 ### `_thread_state_search_projection.py`
 
 | Kind | Symbol | Doc |
@@ -964,6 +1065,12 @@ tier: "standard"
 | func | `def untrusted_content_headers(media_type, allow_scripts, download)` | Headers for serving untrusted file bytes from the app origin. |
 | func | `def untrusted_file_response(path, filename, download, media_type, allow_scripts, headers, **kwargs)` | ``FileResponse`` for user/agent-generated content with sandbox headers. |
 
+### `_upload_storage.py`
+
+| Kind | Symbol | Doc |
+| --- | --- | --- |
+| class | `class UploadStorage` |  |
+
 ### `_workbench_admin.py`
 
 | Kind | Symbol | Doc |
@@ -994,6 +1101,16 @@ tier: "standard"
 | Kind | Symbol | Doc |
 | --- | --- | --- |
 | func | `def create_account_usage_router(journal, identity_store, require_auth, jwt_secret, jwt_issuer, jwt_audience)` |  |
+
+### `acp_engines_router.py`
+
+| Kind | Symbol | Doc |
+| --- | --- | --- |
+| class | `class CustomAcpEngineUpsertBody(BaseModel)` |  |
+| class | `class CustomAcpEngineUpdateBody(BaseModel)` |  |
+| class | `class ManagedAcpApiKeyBody(BaseModel)` |  |
+| func | `def create_acp_engines_router(identity_store, require_auth, jwt_secret, jwt_issuer, jwt_audience, registry)` |  |
+| func | `def mount_acp_engines_router(ctx)` | Mount custom ACP engine endpoints and register pool cleanup at app shutdown. |
 
 ### `adaptive_delta_buffer.py`
 
@@ -1159,6 +1276,15 @@ tier: "standard"
 | class | `class AssistantActivitySummary(BaseModel)` |  |
 | class | `class AssistantActivityResponse(BaseModel)` |  |
 | func | `def create_assistant_activity_router(supervisor, project_store, collaboration_store, thread_store, group_store, team_rooms_router, identity_store, require_auth, jwt_secret, jwt_issuer, jwt_audience)` |  |
+
+### `bot_bridge_dispatch.py`
+
+| Kind | Symbol | Doc |
+| --- | --- | --- |
+| func | `def bot_bridge_profile(member_id, store)` |  |
+| func | `def resolve_bot_bridge_mentions(text, roster_ids, store)` | Resolve unique active bot display names to explicit ``@agent:<id>`` tokens. |
+| func | `def sign_webhook_payload(secret, payload)` |  |
+| func | `async def call_webhook_bot_member(runtime, turn, agent_id, text, history, authorization, timeout_s, should_cancel, store)` | Fail-closed wake-up for paired external bots (webhook push or poll queue). |
 
 ### `capability_router.py`
 
@@ -1336,7 +1462,8 @@ tier: "standard"
 | class | `class EngineInstallJob(BaseModel)` |  |
 | class | `class EngineStatus(BaseModel)` |  |
 | class | `class EngineListResponse(BaseModel)` |  |
-| func | `def create_engine_packages_router(identity_store, require_auth, jwt_secret, jwt_issuer, jwt_audience, installer)` |  |
+| class | `class CheckEngineUpdatesBody(BaseModel)` |  |
+| func | `def create_engine_packages_router(identity_store, require_auth, jwt_secret, jwt_issuer, jwt_audience, installer, auto_check_updates)` |  |
 | func | `def mount_engine_packages_router(ctx)` | Mount the endpoints on the app being assembled by ``create_app``. |
 
 ### `enterprise_assets_router.py`
@@ -1385,6 +1512,15 @@ tier: "standard"
 | class | `class GitWorktreeCreated(BaseModel)` |  |
 | func | `def register_git_worktree_endpoints(router, ctx)` |  |
 
+### `group_bot_bridge_router.py`
+
+| Kind | Symbol | Doc |
+| --- | --- | --- |
+| class | `class CreateBotBridgeBody(BaseModel)` |  |
+| class | `class PairBotBridgeBody(BaseModel)` |  |
+| class | `class BotReplyBody(BaseModel)` |  |
+| func | `def create_group_bot_bridge_router(store, async_store, collaboration_store, room_message_store, team_rooms_state_path, team_tasks_state_path, team_rooms_router, team_tasks_router, runtime, project_store, bridge_store, identity_store, require_auth, jwt_secret, jwt_issuer, jwt_audience)` | Create routes for inviting, pairing, reading, and replying as external bots. |
+
 ### `group_reply_stream.py`
 
 | Kind | Symbol | Doc |
@@ -1401,7 +1537,7 @@ tier: "standard"
 | func | `async def ensure_running()` |  |
 | func | `async def control(method, path, body)` |  |
 | func | `def mount_control(router)` |  |
-| func | `async def register_local_role(engine)` |  |
+| func | `async def register_local_role(engine, owner)` |  |
 
 ### `hotspot_discovery.py`
 
@@ -1549,22 +1685,11 @@ tier: "standard"
 | --- | --- | --- |
 | func | `def chat_completion_envelope(reply, model, actor, agent, extra)` | Wrap a plain assistant reply string in the OpenAI-compat ``chat.completion`` response shape. |
 
-### `openai_gateway/mix.py`
+### `openai_gateway/stream_handler.py`
 
 | Kind | Symbol | Doc |
 | --- | --- | --- |
-| func | `def is_mix_model(model)` | True if ``model`` selects the Mix virtual model. |
-| func | `def mix_model_ids()` | Virtual-model ids to advertise on /v1/models. |
-| func | `def load_mix_config()` | User-configured Mix preset (proposer pool / aggregator / count). |
-| func | `def save_mix_config(cfg)` | Validate + persist the Mix preset; returns the cleaned config. |
-| func | `def run_mix_chat(stack, intent, requested_model, default_arm, actor, agent, run_chat, optimizer)` | Answer ``intent`` via mixture-of-agents and return a chat.completion. |
-| func | `def mix_sse_frames(result, model)` | Wrap a finished Mix completion as OpenAI-standard streaming SSE. |
-
-### `openai_gateway/synthesis.py`
-
-| Kind | Symbol | Doc |
-| --- | --- | --- |
-| func | `def synthesize_reply(stack, goal, trajectory, model, agent, conversation_messages, profile_memories, user_context, usage_out)` |  |
+| func | `def workbench_stream_context(frames)` | Keep one request context across Starlette's thread-pool iterator calls. |
 
 ### `openai_gateway/turn_context.py`
 
@@ -1648,6 +1773,20 @@ tier: "standard"
 | --- | --- | --- |
 | func | `def mount_published_roles(app, data_dir, **auth)` |  |
 
+### `realtime_acp_backend.py`
+
+| Kind | Symbol | Doc |
+| --- | --- | --- |
+| func | `def scope_for_turn(turn)` | Validate actor/tenant symmetry for a custom ACP turn. |
+| func | `async def drive_acp(runtime, turn, log, emitter, intent, agent, provider, text)` | Drive a Custom ACP turn using module globals (monkeypatch-friendly). |
+
+### `realtime_antigravity_backend.py`
+
+| Kind | Symbol | Doc |
+| --- | --- | --- |
+| func | `def scope_for_turn(turn)` | Validate actor/tenant symmetry for an Antigravity turn. |
+| func | `async def drive_antigravity(runtime, turn, log, emitter, intent, agent, provider, text)` | Drive an Antigravity CLI turn using module globals (monkeypatch-friendly). |
+
 ### `realtime_approval.py`
 
 | Kind | Symbol | Doc |
@@ -1660,12 +1799,26 @@ tier: "standard"
 | --- | --- | --- |
 | class | `class CerebrumRuntime` | Realtime runtime backed by the project's ReAct planner. |
 
+### `realtime_codebuddy_backend.py`
+
+| Kind | Symbol | Doc |
+| --- | --- | --- |
+| func | `def scope_for_turn(turn)` | Validate actor/tenant symmetry for a CodeBuddy turn. |
+| func | `async def drive_codebuddy(runtime, turn, log, emitter, intent, agent, provider, text)` | Drive a CodeBuddy turn using module globals (monkeypatch-friendly). |
+
 ### `realtime_codex_backend.py`
 
 | Kind | Symbol | Doc |
 | --- | --- | --- |
 | func | `def agent_is_codex_app_server_partner(agent)` | Return whether routing should enter the Codex App Server boundary. |
 | func | `async def drive_codex_app_server(runtime, turn, log, emitter, intent, agent, provider, text)` | Run one outer turn through Codex and stream it into native UI items. |
+
+### `realtime_dsh_backend.py`
+
+| Kind | Symbol | Doc |
+| --- | --- | --- |
+| func | `def scope_for_turn(turn)` | Validate actor/tenant symmetry for a DSH turn. |
+| func | `async def drive_dsh(runtime, turn, log, emitter, intent, agent, provider, text)` | Drive a DeepSeek Harness (DSH) ACP turn using module globals (monkeypatch-friendly). |
 
 ### `realtime_echo.py`
 
@@ -1678,7 +1831,7 @@ tier: "standard"
 | Kind | Symbol | Doc |
 | --- | --- | --- |
 | class | `class EngineHistory` |  |
-| func | `def engine_history_for_turn(log, turn, engine)` |  |
+| func | `def engine_history_for_turn(log, turn, engine, lane)` | ``lane`` names a separate inner session of the same engine. |
 
 ### `realtime_execution.py`
 
@@ -1688,11 +1841,16 @@ tier: "standard"
 | func | `def turn_requires_vision(turn, intent)` | True when the turn carries an image the model is expected to look at. |
 | func | `def turn_capability_request(turn, intent)` | What this turn structurally needs from its engine. |
 | func | `def codex_readiness_for_turn(runtime, turn, agent)` |  |
-| func | `async def select_turn_execution(runtime, turn, agent, intent, project_command, group_fanout, topology_id, codex_partner, reflection_fast_path, coordinated)` |  |
+| func | `def native_model_ready(runtime, turn)` | Whether Echo's own path has a model for this turn. |
+| func | `async def select_turn_execution(runtime, turn, agent, intent, project_command, group_fanout, topology_id, codex_partner, reflection_fast_path, coordinated, requested_model)` | ``requested_model`` is the caller's pick before smart routing rewrote ``turn.params.model`` for the native path; external engines run that p |
 | class | `class TurnExecutionRequest` |  |
 | class | `class NativeExecutionAdapter` |  |
 | class | `class CodexExecutionAdapter` |  |
 | class | `class OpenCodeExecutionAdapter` |  |
+| class | `class CodeBuddyExecutionAdapter` |  |
+| class | `class AntigravityExecutionAdapter` |  |
+| class | `class DshExecutionAdapter` |  |
+| class | `class AcpExecutionAdapter` |  |
 | func | `def bind_turn_execution(runtime, turn, log, emitter, provider, agent, route, topology_id)` | Bind an authenticated turn and persist every invocation before dispatch. |
 
 ### `realtime_execution_context.py`
@@ -1733,8 +1891,14 @@ tier: "standard"
 
 | Kind | Symbol | Doc |
 | --- | --- | --- |
-| func | `def scope_for_turn(turn)` |  |
-| func | `async def drive_opencode(runtime, turn, log, emitter, intent, agent, provider, text)` |  |
+| func | `def scope_for_turn(turn)` | Validate actor/tenant symmetry for an OpenCode turn. |
+| func | `async def drive_opencode(runtime, turn, log, emitter, intent, agent, provider, text)` | Drive an OpenCode turn using module globals (monkeypatch-friendly). |
+
+### `realtime_permission_context.py`
+
+| Kind | Symbol | Doc |
+| --- | --- | --- |
+| func | `def canonical_permission_context(context_payload, approval_policy)` |  |
 
 ### `realtime_preparation.py`
 
@@ -1761,13 +1925,6 @@ tier: "standard"
 | func | `async def adjust_budget(runtime, turn, log, emitter, store, project, value, owner_id, tenant_id)` |  |
 | func | `async def approve_initiation_in_chat(runtime, turn, log, emitter, store, project, owner_id, tenant_id)` | A project created on the project page waits for the owner's initiation. |
 | func | `async def authorize_phase(runtime, turn, log, emitter, store, project, owner_id, tenant_id)` |  |
-
-### `realtime_react_policy.py`
-
-| Kind | Symbol | Doc |
-| --- | --- | --- |
-| func | `def agentic_stream_event_to_react_event(kind, delta, final)` | Translate native tool-loop tuple events into realtime bridge events. |
-| func | `def should_use_native_tool_loop(stack, intent, planning_mode)` | Return whether a turn should use protocol-native tool calls first. |
 
 ### `realtime_remote_approval.py`
 
@@ -1811,15 +1968,6 @@ tier: "standard"
 | func | `def looks_like_contextual_tool_followup(goal, conversation_messages)` | Detect short follow-ups that confirm a prior tool/research offer. |
 | func | `def local_non_tool_reply(goal)` | Last-resort reply when no model router exists for simple chat. |
 
-### `realtime_turn_support.py`
-
-| Kind | Symbol | Doc |
-| --- | --- | --- |
-| func | `def turn_has_observable_output(turn)` | Return true once the runtime produced visible output beyond input. |
-| func | `def inject_cowork_turn_plan(runtime, thread_id, text, intent)` | Attach cowork planning and context-grant diagnostics to an intent. |
-| func | `async def record_pending_resume_intent(runtime, thread_id, resume_intent)` |  |
-| func | `async def consume_confirmed_resume_intent(runtime, thread_id, text)` |  |
-
 ### `recorder_store.py`
 
 | Kind | Symbol | Doc |
@@ -1842,6 +1990,7 @@ tier: "standard"
 
 | Kind | Symbol | Doc |
 | --- | --- | --- |
+| func | `def validate_a2a_url(url, allow_loopback_http, resolve_dns)` |  |
 | func | `def save_token(token)` |  |
 | func | `def read_token(entry)` |  |
 | func | `async def remote_client(entry, token)` |  |
@@ -1876,6 +2025,23 @@ tier: "standard"
 | class | `class RankRequest(BaseModel)` |  |
 | func | `def create_retrieve_router(identity_store, require_auth, jwt_secret, jwt_issuer, jwt_audience)` | Build the router. ``app.include_router(create_retrieve_router())``. |
 
+### `securities_live_router.py`
+
+| Kind | Symbol | Doc |
+| --- | --- | --- |
+| class | `class BridgeUnavailable(Exception)` | The terminal bridge is not running or did not answer. |
+| class | `class ThsBridgeClient` | One request per connection: ``{"token", "op", ...}`` in, one JSON line out. |
+| class | `class PlaceOrderRequest(BaseModel)` |  |
+| class | `class CancelOrderRequest(BaseModel)` |  |
+| func | `def create_securities_live_router(client, audit_path, identity_store, require_auth, jwt_secret, jwt_issuer, jwt_audience)` |  |
+
+### `securities_simulation_router.py`
+
+| Kind | Symbol | Doc |
+| --- | --- | --- |
+| class | `class ConditionRequest(BaseModel)` |  |
+| func | `def create_securities_simulation_router(database, identity_store, require_auth, jwt_secret, jwt_issuer, jwt_audience)` |  |
+
 ### `skill_market_router.py`
 
 | Kind | Symbol | Doc |
@@ -1887,6 +2053,23 @@ tier: "standard"
 | Kind | Symbol | Doc |
 | --- | --- | --- |
 | func | `def maybe_expand_slash_command(goal)` | Expand a leading ``/<name>`` command into its configured template. |
+
+### `square_router.py`
+
+| Kind | Symbol | Doc |
+| --- | --- | --- |
+| func | `def is_allowed_upstream_path(path)` | True when ``path`` is one of the allowlisted templates with valid ids filled in. |
+| class | `class SquarePost(BaseModel)` |  |
+| class | `class SquareFeedResponse(BaseModel)` |  |
+| class | `class SquareComment(BaseModel)` |  |
+| class | `class SquareCommentsResponse(BaseModel)` |  |
+| class | `class SquareUser(BaseModel)` |  |
+| class | `class SquareUserResponse(BaseModel)` |  |
+| class | `class SquareMarketItem(BaseModel)` |  |
+| class | `class SquareMarketResponse(BaseModel)` |  |
+| func | `def resolve_square_base_url(value)` | The configured Square root: an http(s) origin with an optional path, no trailing slash. |
+| func | `def create_square_router(base_url, transport, identity_store, require_auth, jwt_secret, jwt_issuer, jwt_audience)` | Build the ``/api/square`` read-only proxy. |
+| func | `def mount_square_router(ctx)` | Mount the proxy on the app being assembled by ``create_app``. |
 
 ### `storage_proxy_router.py`
 
@@ -1975,7 +2158,7 @@ tier: "standard"
 
 | Kind | Symbol | Doc |
 | --- | --- | --- |
-| func | `def register_team_invitation_routes(router, teams, lock, store, require_auth, principal_for, tenant_for, require_admin, require_member, save_rooms, room_payload, join_policy_for, project_id_for, refresh_rooms)` | Attach create/list/revoke/preview/join routes to a Team Room router. |
+| func | `def register_team_invitation_routes(router, teams, lock, store, require_auth, principal_for, tenant_for, require_admin, require_member, save_rooms, room_payload, join_policy_for, project_id_for, refresh_rooms, group_store)` | Attach create/list/revoke/preview/join routes to a Team Room router. |
 | func | `def scrub_legacy_room_invites(path)` | Remove plaintext invite fields from old room snapshots in place. |
 
 ### `team_role_models_router.py`
@@ -2050,6 +2233,7 @@ tier: "standard"
 | class | `class ShellSession` | One persistent shell process bound to a session_id. |
 | func | `def get_session(session_id, cwd)` |  |
 | func | `async def kill_session(session_id)` |  |
+| func | `async def kill_all_sessions()` |  |
 | func | `async def reap_sessions(exclude_id)` | Drop dead/idle terminal sessions to bound ``_sessions`` growth. |
 | func | `def mount_terminal_routes(app, identity_store, require_auth, jwt_secret, jwt_issuer, jwt_audience)` | Attach /api/terminal/ws/{session_id} to a FastAPI app. |
 
@@ -2106,6 +2290,7 @@ tier: "standard"
 
 | Kind | Symbol | Doc |
 | --- | --- | --- |
+| func | `def is_conversation_mode(mode)` | Return True when ``mode`` names a pure conversation mode. |
 | func | `def thread_owner_agent_id(thread_id, store)` | Return the immutable persona bound to an existing solo thread. |
 | func | `def build_turn_metadata(thread_id, body, store, authoritative_workspace, owner_actor_id, tenant_id)` | Merge per-turn context with persisted thread metadata. |
 | func | `def build_turn_session(actor, agent, thread_id, body, store)` | Assemble the per-turn ``Session`` object from request and state. |
@@ -2201,14 +2386,17 @@ tier: "standard"
 
 ## Who imports this
 
-**20** file(s) reference this package:
+**22** file(s) reference this package:
 
 - **`runtime/_cli_commands.py/`** · 1 file(s)
   - `runtime/_cli_commands.py`
 - **`runtime/cli_serve.py/`** · 1 file(s)
   - `runtime/cli_serve.py`
-- **`runtime/evals/`** · 1 file(s)
+- **`runtime/cli_serve_tasks.py/`** · 1 file(s)
+  - `runtime/cli_serve_tasks.py`
+- **`runtime/evals/`** · 2 file(s)
   - `runtime/evals/multi_agent_benchmark.py`
+  - `runtime/evals/multi_agent_benchmark_scenarios.py`
 - **`runtime/kernel/`** · 1 file(s)
   - `runtime/kernel/kernel.py`
 - **`runtime/platform/`** · 15 file(s)

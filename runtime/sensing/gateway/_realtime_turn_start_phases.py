@@ -338,14 +338,34 @@ async def _apply_cowork_turn_context(
     return explicit_project_command, _planned_pattern_execution
 
 
-async def _attach_resume_context(*, runtime, thread_id, text, intent):
+async def _attach_resume_context(
+    *,
+    runtime,
+    thread_id,
+    text,
+    intent,
+    user_item_id=None,
+):
     """Attach a confirmed resume intent or the recent paused-task context."""
     confirmed_resume_intent = await runtime._consume_confirmed_resume_intent(thread_id, text)
     if confirmed_resume_intent is None:
-        confirmed_resume_intent = await runtime._consume_paused_task_resume_intent(
-            thread_id,
-            text,
-        )
+        if user_item_id is not None:
+            try:
+                confirmed_resume_intent = await runtime._consume_paused_task_resume_intent(
+                    thread_id,
+                    text,
+                    user_item_id=user_item_id,
+                )
+            except TypeError:
+                confirmed_resume_intent = await runtime._consume_paused_task_resume_intent(
+                    thread_id,
+                    text,
+                )
+        else:
+            confirmed_resume_intent = await runtime._consume_paused_task_resume_intent(
+                thread_id,
+                text,
+            )
     if confirmed_resume_intent is not None:
         intent.user_context["resume_intent"] = confirmed_resume_intent
     else:
@@ -355,12 +375,14 @@ async def _attach_resume_context(*, runtime, thread_id, text, intent):
         # greeting while keeping a new objective isolated from old drafts.
         from runtime.core.cerebrum.pause_control import get_pause_controller
 
+        pause_ctrl = get_pause_controller()
+        resumable_requests = (
+            pause_ctrl.list_resumable()
+            if hasattr(pause_ctrl, "list_resumable")
+            else pause_ctrl.list_paused()
+        )
         paused_requests = sorted(
-            (
-                request
-                for request in get_pause_controller().list_paused()
-                if request.thread_id == thread_id
-            ),
+            (request for request in resumable_requests if request.thread_id == thread_id),
             key=lambda request: request.requested_at,
             reverse=True,
         )[:5]
@@ -515,6 +537,7 @@ async def _select_turn_route(
     thread_id,
     turn,
     intent,
+    requested_model=None,
 ):
     """Classify fan-out / orchestration / fast paths and select the execution route."""
     group_presence = bool(_cowork_context.get("cowork_group")) and (
@@ -564,12 +587,17 @@ async def _select_turn_route(
         codex_partner=codex_partner,
         reflection_fast_path=reflection,
         coordinated=coordinated,
+        requested_model=requested_model,
     )
-    if route.engine == "opencode" and not orchestrated and not reflection:
-        # The selected role may advertise Codex as its default backend
-        # even when the user explicitly chose OpenCode. Re-evaluate the
+    if (
+        route.engine in {"opencode", "codex", "codebuddy", "antigravity", "dsh", "acp"}
+        and not orchestrated
+        and not reflection
+    ):
+        # A role that runs on Codex by default skips the classification
+        # above, and so does one the user moved to OpenCode. Re-evaluate the
         # cheap host predicate after final engine selection so safe
-        # text-only turns still skip the per-turn tool bridge.
+        # text-only turns still skip the per-turn tools.
         reflection = _should_use_direct_text_path(
             text,
             validated,

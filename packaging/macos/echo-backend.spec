@@ -47,9 +47,34 @@ datas = [
         )
     )
 ]
+# Skills invoke these helpers by filesystem path; PYZ modules cannot satisfy
+# `python scripts/foo.py`. Preserve their package-relative paths as data.
+datas += collect_data_files(
+    "runtime",
+    include_py_files=True,
+    includes=["execution/all_skills/**/*.py", "sensing/gateway/agent_market_sources/**/*.py"],
+)
 reflex_rules = repo_root / "data" / "reflex_rules.yaml"
+workbench = Path("extensions/workbench-apps/securities")
+record = Path("extensions/workbench-release-records/securities.json")
+datas += [
+    (str(repo_root / workbench / "app.json"), workbench.as_posix()),
+    (str(repo_root / workbench / "dist"), (workbench / "dist").as_posix()),
+    (str(repo_root / record), record.parent.as_posix()),
+]
 if reflex_rules.exists():
     datas.append((str(reflex_rules), "data"))
+
+connector_root = repo_root / "extensions" / "workbuddy-connectors"
+if connector_root.exists():
+    for path in sorted(connector_root.rglob("*")):
+        if path.is_dir():
+            continue
+        parts = path.relative_to(connector_root).parts
+        if "vendor" in parts:
+            continue
+        dest = "/".join(("extensions", "workbuddy-connectors") + parts[:-1])
+        datas.append((str(path), dest))
 
 a = Analysis(
     [str(entry)],
