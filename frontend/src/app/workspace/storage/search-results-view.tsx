@@ -135,7 +135,7 @@ export function SearchResultsView({
                     })
                   }
                   className={cn(
-                    "grid size-5 shrink-0 place-items-center rounded border text-[11px] transition-colors",
+                    "grid size-5 shrink-0 place-items-center rounded border text-xs transition-colors",
                     selectedPaths.has(hit.path)
                       ? "border-foreground bg-foreground text-background"
                       : "border-border bg-card hover:border-foreground/50",

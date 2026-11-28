@@ -78,13 +78,13 @@ export function CoordinationCanvasPanel({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <span className="font-medium text-foreground">{title}</span>
-          <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
+          <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
             v{canvas?.version ?? 0}
           </span>
           {history.length > 0 && (
             <select
               aria-label="画布版本对比"
-              className="rounded border bg-background px-1.5 py-0.5 text-[11px]"
+              className="rounded border bg-background px-1.5 py-0.5 text-xs"
               value={String(selectedVer)}
               onChange={(e) => {
                 const raw = e.target.value;
@@ -156,7 +156,7 @@ export function CoordinationCanvasPanel({
       ) : viewedContent.trim() ? (
         <div className="max-h-56 overflow-auto rounded border border-border/60 bg-muted/20 p-2.5">
           {selectedVer !== "current" && (
-            <p className="mb-1.5 flex items-center gap-1 text-[11px] text-warning">
+            <p className="mb-1.5 flex items-center gap-1 text-xs text-warning">
               <GitCompareIcon className="size-3" />
               正在查看历史版本 v{selectedVer}
             </p>

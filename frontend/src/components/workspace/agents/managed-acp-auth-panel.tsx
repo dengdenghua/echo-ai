@@ -134,7 +134,7 @@ export function ManagedAcpAuthPanel({
             </span>
             <span
               data-testid="managed-acp-auth-status"
-              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${
+              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${
                 authenticated
                   ? "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
                   : "bg-amber-500/12 text-amber-700 dark:text-amber-300"
@@ -148,7 +148,7 @@ export function ManagedAcpAuthPanel({
             {state?.hint_zh || copy.sectionHint}
           </p>
           {state?.detail ? (
-            <p className="font-mono text-[11px] text-muted-foreground">
+            <p className="font-mono text-xs text-muted-foreground">
               {copy.sourceLabel}: {state.detail}
             </p>
           ) : null}
@@ -201,11 +201,11 @@ export function ManagedAcpAuthPanel({
                   : copy.oauthLoginBtn}
               </Button>
               {loginHint ? (
-                <span className="text-[11px] text-primary">{loginHint}</span>
+                <span className="text-xs text-primary">{loginHint}</span>
               ) : null}
             </div>
           ) : state ? (
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               {copy.oauthNotSupported}
             </p>
           ) : null}
@@ -220,7 +220,7 @@ export function ManagedAcpAuthPanel({
                 {copy.apiKeyLabel(state?.api_key_env ?? "API_KEY")}
               </label>
               {state?.api_key_configured && state.api_key_masked ? (
-                <span className="font-mono text-[11px] text-muted-foreground">
+                <span className="font-mono text-xs text-muted-foreground">
                   {copy.apiKeySavedBadge(state.api_key_masked)}
                 </span>
               ) : null}

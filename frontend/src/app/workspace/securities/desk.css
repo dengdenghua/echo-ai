@@ -162,7 +162,6 @@
 .sd-name h2 {
   font-size: 22px;
   font-weight: 650;
-  letter-spacing: -0.04em;
 }
 .sd-star {
   color: var(--desk-muted);
@@ -180,7 +179,6 @@
 .sd-last strong {
   font-size: 26px;
   font-weight: 600;
-  letter-spacing: -0.025em;
   line-height: 1.25;
 }
 .sd-up {

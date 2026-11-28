@@ -280,7 +280,7 @@ function EngineRow({
           <span className="flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground">
             <span>{engine.name}</span>
             {ACP_NATIVE_STORE_IDS.has(engine.id) ? (
-              <span className="inline-flex items-center rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+              <span className="inline-flex items-center rounded-full bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
                 {acpCopy.sectionBadge}
               </span>
             ) : null}

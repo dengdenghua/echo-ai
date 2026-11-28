@@ -374,7 +374,7 @@ export default function TeamJoinPage() {
                       <div className="text-xs font-medium text-foreground">
                         {bridgeCopy.bringAgentsTitle}
                       </div>
-                      <p className="text-[11px] leading-snug text-muted-foreground">
+                      <p className="text-xs leading-snug text-muted-foreground">
                         {bridgeCopy.bringAgentsHint}
                       </p>
                       <div className="flex flex-wrap gap-1.5 pt-1">

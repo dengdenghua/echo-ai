@@ -254,7 +254,7 @@ export function CustomAcpEngineRow({
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-foreground">
             <span className="truncate">{engine.name}</span>
-            <span className="inline-flex items-center rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+            <span className="inline-flex items-center rounded-full bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
               {copy.sectionBadge}
             </span>
             <span className="truncate font-mono text-xs font-normal text-muted-foreground">
@@ -334,10 +334,10 @@ export function CustomAcpEngineRow({
               </div>
               {!probe.ok && probe.raw_detail && probe.raw_detail !== probe.error ? (
                 <details className="mt-1.5">
-                  <summary className="cursor-pointer select-none text-[11px] opacity-80 hover:opacity-100">
+                  <summary className="cursor-pointer select-none text-xs opacity-80 hover:opacity-100">
                     {copy.diagnosticDetails}
                   </summary>
-                  <pre className="mt-1 max-h-28 overflow-auto whitespace-pre-wrap break-all rounded bg-background/60 p-1.5 font-mono text-[11px] text-foreground/85">
+                  <pre className="mt-1 max-h-28 overflow-auto whitespace-pre-wrap break-all rounded bg-background/60 p-1.5 font-mono text-xs text-foreground/85">
                     {probe.raw_detail}
                   </pre>
                 </details>

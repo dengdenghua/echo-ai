@@ -36,7 +36,7 @@ export function CoordinationDagBar({
   return (
     <div
       data-testid="coordination-dag-bar"
-      className="space-y-1.5 rounded-md border border-border/60 bg-muted/25 p-2 text-[11px]"
+      className="space-y-1.5 rounded-md border border-border/60 bg-muted/25 p-2 text-xs"
     >
       <div className="flex items-center justify-between gap-2">
         <span className="font-medium text-foreground">

@@ -61,7 +61,6 @@ class AtomicWriteError(OSError):
 # servers that touch many files.
 _PATH_LOCKS: weakref.WeakValueDictionary[str, threading.Lock] = weakref.WeakValueDictionary()
 _LOCKS_GUARD = threading.Lock()
-_HELD_CROSS_PROCESS_LOCKS = threading.local()
 
 
 def _lock_for(path: Path) -> threading.Lock:
@@ -102,14 +101,6 @@ def _cross_process_lock(
     wait; existing callers that omit it retain the blocking behaviour.
     """
     lock_path = target.parent / (target.name + ".lock")
-    lock_key = str(lock_path.resolve(strict=False))
-    held: set[str] | None = getattr(_HELD_CROSS_PROCESS_LOCKS, "paths", None)
-    if held is not None and lock_key in held:
-        yield
-        return
-    if held is None:
-        held = set()
-        _HELD_CROSS_PROCESS_LOCKS.paths = held
     try:
         lock_path.parent.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
@@ -129,7 +120,6 @@ def _cross_process_lock(
         yield
         return
     locked = False
-    entered_held = False
     try:
         deadline = time.monotonic() + max(0.0, float(timeout_s)) if timeout_s is not None else None
         if os.name == "nt":
@@ -173,12 +163,8 @@ def _cross_process_lock(
                 locked = False
         if required and not locked:
             raise AtomicWriteError(f"cross-process lock unavailable: {target}")
-        held.add(lock_key)
-        entered_held = True
         yield
     finally:
-        if entered_held:
-            held.discard(lock_key)
         if locked:
             try:
                 if os.name == "nt":

@@ -257,7 +257,7 @@ function CoordinationPanel({
                   role="tab"
                   aria-selected={tab === item.id}
                   onClick={() => setTab(item.id)}
-                  className={`rounded px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                  className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
                     tab === item.id
                       ? "bg-background text-foreground shadow-xs"
                       : "text-muted-foreground hover:text-foreground"
@@ -271,7 +271,7 @@ function CoordinationPanel({
               type="button"
               onClick={() => setPlanOpen(true)}
               disabled={!data?.runner_enabled || data?.can_write === false || !members.length}
-              className="inline-flex items-center gap-1 rounded border border-primary/40 bg-primary/5 px-2 py-1 text-[11px] font-medium text-primary hover:bg-primary/10 disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded border border-primary/40 bg-primary/5 px-2 py-1 text-xs font-medium text-primary hover:bg-primary/10 disabled:opacity-50"
             >
               <SparklesIcon className="size-3" aria-hidden="true" />
               智能分工

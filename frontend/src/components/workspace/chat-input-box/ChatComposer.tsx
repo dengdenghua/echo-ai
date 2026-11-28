@@ -1749,7 +1749,7 @@ export function ChatComposer({
               onClick={() => contextFileInputRef.current?.click()}
               title={uxCopy.quickAttachFile}
               aria-label={uxCopy.quickAttachFile}
-              className="flex size-[42px] shrink-0 items-center justify-center rounded-lg text-muted-foreground/75 outline-none transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-45 sm:size-8"
+              className="flex size-[42px] shrink-0 items-center justify-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-45 sm:size-8"
             >
               <PaperclipIcon className="size-4" aria-hidden="true" />
             </button>
@@ -1760,7 +1760,7 @@ export function ChatComposer({
               onClick={() => imageInputRef.current?.click()}
               title={uxCopy.quickUploadImage}
               aria-label={uxCopy.quickUploadImage}
-              className="flex size-[42px] shrink-0 items-center justify-center rounded-lg text-muted-foreground/75 outline-none transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-45 sm:size-8"
+              className="flex size-[42px] shrink-0 items-center justify-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-45 sm:size-8"
             >
               <ImageIcon className="size-4" aria-hidden="true" />
             </button>
@@ -1771,7 +1771,7 @@ export function ChatComposer({
               onClick={handleQuickMention}
               title={uxCopy.quickMentionFile}
               aria-label={uxCopy.quickMentionFile}
-              className="flex size-[42px] shrink-0 items-center justify-center rounded-lg text-muted-foreground/75 outline-none transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-45 sm:size-8"
+              className="flex size-[42px] shrink-0 items-center justify-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-45 sm:size-8"
             >
               <AtSignIcon className="size-4" aria-hidden="true" />
             </button>
@@ -1782,7 +1782,7 @@ export function ChatComposer({
               onClick={handleQuickSlash}
               title={uxCopy.quickSlashSkill}
               aria-label={uxCopy.quickSlashSkill}
-              className="flex size-[42px] shrink-0 items-center justify-center rounded-lg text-muted-foreground/75 outline-none transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-45 sm:size-8"
+              className="flex size-[42px] shrink-0 items-center justify-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-45 sm:size-8"
             >
               <SparklesIcon className="size-4" aria-hidden="true" />
             </button>

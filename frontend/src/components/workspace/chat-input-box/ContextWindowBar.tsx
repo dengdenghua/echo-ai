@@ -98,7 +98,7 @@ export function ContextWindowBar({
           maxContextTokens={maxContextTokens}
           segments={segments}
         />
-        {onCompressContext ? (
+        {onCompressContext && !openStatusMenu ? (
           <button
             type="button"
             data-testid="context-window-compress-btn"

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { resolve } from "node:path";
+import path, { resolve } from "node:path";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
@@ -81,6 +81,7 @@ function bridge({ packaged = true, disabled = false } = {}) {
   const backendProgress = vi.fn();
   const desktopProcess = {
     platform: "win32",
+    resourcesPath: "/resources",
     argv: [],
     env: { ECHO_PET_DISABLED: disabled ? "1" : "0" },
   };
@@ -109,7 +110,7 @@ function bridge({ packaged = true, disabled = false } = {}) {
       ) => handlers.set(channel, handler),
       on: vi.fn(),
     },
-    app: { isPackaged: packaged },
+    app: { isPackaged: packaged, getPath: () => "/tmp" },
     process: desktopProcess,
     petSidecar,
     ensureOptionalDeps,
@@ -124,6 +125,26 @@ function bridge({ packaged = true, disabled = false } = {}) {
       mainWindow,
       auxiliaryWindows: new Map(),
       DEV_URL: "http://127.0.0.1:3000",
+      require: (id: string) =>
+        id === "./voyager-private-install.cjs"
+          ? {
+              createVoyagerPrivateInstall: vi.fn(),
+              voyagerRelease: {
+                version: "0",
+                url: "https://example.invalid/voyager.exe",
+              },
+            }
+          : {},
+      createVoyagerApp: vi.fn(),
+      createHithinkMarket: vi.fn(),
+      cliEntry: vi.fn(() => ""),
+      resolveBackendBaseURL: vi.fn(() => "http://127.0.0.1:8310"),
+      shell: { openExternal: vi.fn() },
+      path,
+      fs: { existsSync: () => false },
+      screen: {},
+      __dirname: "",
+      SMOKE_TEST_BACKEND: false,
     },
   );
   let api: Window["echo"];

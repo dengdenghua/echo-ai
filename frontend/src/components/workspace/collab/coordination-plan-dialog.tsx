@@ -98,7 +98,7 @@ export function CoordinationPlanDialog({
                   className="space-y-1.5 rounded-md border p-2.5"
                 >
                   <div className="flex items-center gap-2">
-                    <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]">
+                    <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">
                       {item.temp_id}
                     </span>
                     <select
@@ -120,7 +120,7 @@ export function CoordinationPlanDialog({
                       ))}
                     </select>
                     {item.depends_on.length > 0 && (
-                      <span className="text-[11px] text-muted-foreground">
+                      <span className="text-xs text-muted-foreground">
                         依赖：{item.depends_on.join("、")}
                       </span>
                     )}

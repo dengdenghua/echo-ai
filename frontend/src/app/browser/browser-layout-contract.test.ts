@@ -38,7 +38,8 @@ describe("AI browser layout hierarchy", () => {
     expect(content.indexOf("ref={stageRef}")).toBeLessThan(
       content.indexOf("state.copilotOpen"),
     );
-    expect(surfaceSource).toContain("border-l border-border-subtle");
+    expect(surfaceSource).toContain("border-border-subtle");
+    expect(surfaceSource).toContain('"border-l"');
     expect(assistantSource).toContain("dragRef.current.startX - ev.clientX");
     expect(assistantSource).toContain('className="absolute left-0');
   });

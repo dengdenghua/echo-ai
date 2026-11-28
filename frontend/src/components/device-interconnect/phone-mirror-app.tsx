@@ -516,7 +516,7 @@ export function PhoneMirrorApp({ deviceId, deviceName, onClose }: Props) {
               />
               {online ? "设备在线" : "等待设备连接"}
               {collabNotice && (
-                <span className="text-[11px] text-amber-500">{collabNotice}</span>
+                <span className="text-xs text-amber-500">{collabNotice}</span>
               )}
             </span>
             <div className="flex items-center gap-2">
@@ -524,7 +524,7 @@ export function PhoneMirrorApp({ deviceId, deviceName, onClose }: Props) {
                 <div
                   role="group"
                   aria-label="画面刷新档位"
-                  className="inline-flex items-center rounded-lg border border-border bg-card p-0.5 text-[11px]"
+                  className="inline-flex items-center rounded-lg border border-border bg-card p-0.5 text-xs"
                 >
                   {(
                     [
@@ -556,7 +556,7 @@ export function PhoneMirrorApp({ deviceId, deviceName, onClose }: Props) {
                   <div
                     role="group"
                     aria-label="实时码率档位"
-                    className="inline-flex items-center rounded-lg border border-border bg-card p-0.5 text-[11px]"
+                    className="inline-flex items-center rounded-lg border border-border bg-card p-0.5 text-xs"
                   >
                     {(
                       [
@@ -584,7 +584,7 @@ export function PhoneMirrorApp({ deviceId, deviceName, onClose }: Props) {
                     type="button"
                     aria-label={liveAudioMuted ? "开启手机音频" : "静音手机音频"}
                     onClick={() => setLiveAudioMuted((prev) => !prev)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2 py-0.5 text-[11px] text-foreground hover:bg-muted"
+                    className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2 py-0.5 text-xs text-foreground hover:bg-muted"
                   >
                     {liveAudioMuted ? <VolumeX size={13} /> : <Volume2 size={13} />}
                     <span>{liveAudioMuted ? "已静音" : "声音开"}</span>

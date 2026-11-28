@@ -325,7 +325,7 @@ export function createGroupRenderers({
         <div className="mt-1 flex flex-wrap items-center gap-2 opacity-0 transition-opacity group-hover/assistant-frame:opacity-100 focus-within:opacity-100">
           <button
             type="button"
-            className="text-[11px] text-muted-foreground hover:text-foreground hover:underline"
+            className="text-xs text-muted-foreground hover:text-foreground hover:underline"
             onClick={() =>
               eventBus.emit("composer:insert-mention", {
                 text: `@${speakerLabel} `,
@@ -337,7 +337,7 @@ export function createGroupRenderers({
           </button>
           <button
             type="button"
-            className="text-[11px] text-muted-foreground hover:text-foreground hover:underline"
+            className="text-xs text-muted-foreground hover:text-foreground hover:underline"
             onClick={() =>
               eventBus.emit("composer:insert-mention", {
                 text: `@${speakerLabel} 请换一个不同视角补充回答刚才的问题：`,
@@ -350,7 +350,7 @@ export function createGroupRenderers({
           {canPin && (
             <button
               type="button"
-              className="text-[11px] text-muted-foreground hover:text-foreground hover:underline"
+              className="text-xs text-muted-foreground hover:text-foreground hover:underline"
               onClick={() => {
                 void writeCoworkBlackboard(
                   threadId,

@@ -168,7 +168,7 @@ export function CoordinationTaskCard({
           {memberLabel} · 发起人 {task.actor_id}
         </span>
         {!isTerminal && live?.stage && (
-          <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-foreground">
+          <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-foreground">
             {live.stage}
           </span>
         )}
@@ -213,7 +213,7 @@ export function CoordinationTaskCard({
         </details>
       )}
 
-      <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+      <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         {task.background !== false && (
           <button
             type="button"
@@ -326,7 +326,7 @@ export function CoordinationTaskCard({
                           message: choice,
                         })
                       }
-                      className="rounded border border-amber-500/40 bg-background px-2 py-0.5 text-[11px] font-medium hover:bg-amber-500/15 disabled:opacity-50"
+                      className="rounded border border-amber-500/40 bg-background px-2 py-0.5 text-xs font-medium hover:bg-amber-500/15 disabled:opacity-50"
                     >
                       {choice}
                     </button>
