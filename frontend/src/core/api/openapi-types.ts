@@ -598,12 +598,7 @@ export interface paths {
         get: operations["partial_api_a2a_server_v1_tasks__id__pushNotificationConfigs__push_id__get"];
         put?: never;
         post?: never;
-        /**
-         * Partial
-         * @description partial(func, *args, **keywords) - new function with partial application
-         *     of the given arguments and keywords.
-         */
-        delete: operations["partial_api_a2a_server_v1_tasks__id__pushNotificationConfigs__push_id__delete"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -23898,12 +23893,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description A2A CancelTaskRequest */
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["CancelTaskRequest"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -24138,29 +24128,6 @@ export interface operations {
             };
         };
     };
-    partial_api_a2a_server_v1_tasks__id__pushNotificationConfigs__push_id__delete: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @example 1.0 */
-                "A2A-Version": "1.0";
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-        };
-    };
     partial_api_a2a_server_v1_tasks__id__cancel_post: {
         parameters: {
             query?: never;
@@ -24171,12 +24138,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description A2A CancelTaskRequest */
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["CancelTaskRequest"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

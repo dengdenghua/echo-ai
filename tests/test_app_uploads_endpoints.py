@@ -80,9 +80,9 @@ class TestUploadPost:
     ) -> None:
         name = "2LAW\u00a0设计规格书_20240709(2)(1).xlsx"
         buffer = BytesIO()
-        from openpyxl import Workbook
+        openpyxl = pytest.importorskip("openpyxl")
 
-        workbook = Workbook()
+        workbook = openpyxl.Workbook()
         workbook.active.append(["规格", "仿真结果", "93 lp/mm"])
         workbook.save(buffer)
         content = buffer.getvalue()

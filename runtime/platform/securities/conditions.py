@@ -12,7 +12,30 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from runtime.platform.io import sqlite_schema
+
 from . import market
+
+_MIGRATIONS = (
+    sqlite_schema.Migration(
+        1,
+        """
+        CREATE TABLE IF NOT EXISTS conditions (
+            owner TEXT NOT NULL, id TEXT PRIMARY KEY, request_id TEXT NOT NULL,
+            code TEXT NOT NULL, side TEXT NOT NULL, qty INTEGER NOT NULL,
+            comparison TEXT NOT NULL, trigger_price REAL NOT NULL, status TEXT NOT NULL,
+            created_at TEXT NOT NULL, updated_at TEXT NOT NULL, observed_price REAL,
+            order_id TEXT, fill_price REAL, message TEXT NOT NULL DEFAULT '',
+            UNIQUE(owner, request_id)
+        );
+        CREATE INDEX IF NOT EXISTS pending_conditions ON conditions(owner)
+            WHERE status='pending';
+        CREATE TABLE IF NOT EXISTS accounts (
+            owner TEXT PRIMARY KEY, last_tick INTEGER NOT NULL, state TEXT NOT NULL
+        );
+        """,
+    ),
+)
 
 TICK_SECONDS = 3
 SYMBOLS = frozenset(row[0] for row in market.DEFAULT_UNIVERSE)
@@ -47,21 +70,7 @@ class SimulationConditions:
         self.database.parent.mkdir(parents=True, exist_ok=True)
         with closing(sqlite3.connect(self.database, timeout=10)) as db, db:
             db.row_factory = sqlite3.Row
-            db.executescript("""
-                CREATE TABLE IF NOT EXISTS conditions (
-                    owner TEXT NOT NULL, id TEXT PRIMARY KEY, request_id TEXT NOT NULL,
-                    code TEXT NOT NULL, side TEXT NOT NULL, qty INTEGER NOT NULL,
-                    comparison TEXT NOT NULL, trigger_price REAL NOT NULL, status TEXT NOT NULL,
-                    created_at TEXT NOT NULL, updated_at TEXT NOT NULL, observed_price REAL,
-                    order_id TEXT, fill_price REAL, message TEXT NOT NULL DEFAULT '',
-                    UNIQUE(owner, request_id)
-                );
-                CREATE INDEX IF NOT EXISTS pending_conditions ON conditions(owner)
-                    WHERE status='pending';
-                CREATE TABLE IF NOT EXISTS accounts (
-                    owner TEXT PRIMARY KEY, last_tick INTEGER NOT NULL, state TEXT NOT NULL
-                );
-            """)
+            sqlite_schema.migrate(db, _MIGRATIONS, name="securities_conditions")
             if write:
                 db.execute("BEGIN IMMEDIATE")
             yield db

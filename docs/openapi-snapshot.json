@@ -14219,17 +14219,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CancelTaskRequest"
-              }
-            }
-          },
-          "description": "A2A CancelTaskRequest",
-          "required": false
-        },
         "responses": {
           "200": {
             "content": {
@@ -14548,38 +14537,6 @@
       }
     },
     "/api/a2a/server/v1/tasks/{id}/pushNotificationConfigs/{push_id}": {
-      "delete": {
-        "description": "partial(func, *args, **keywords) - new function with partial application\nof the given arguments and keywords.",
-        "operationId": "partial_api_a2a_server_v1_tasks__id__pushNotificationConfigs__push_id__delete",
-        "parameters": [
-          {
-            "example": "1.0",
-            "in": "header",
-            "name": "A2A-Version",
-            "required": true,
-            "schema": {
-              "enum": [
-                "1.0"
-              ],
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Partial",
-        "tags": [
-          "A2A: REST"
-        ]
-      },
       "get": {
         "description": "partial(func, *args, **keywords) - new function with partial application\nof the given arguments and keywords.",
         "operationId": "partial_api_a2a_server_v1_tasks__id__pushNotificationConfigs__push_id__get",
@@ -14631,17 +14588,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CancelTaskRequest"
-              }
-            }
-          },
-          "description": "A2A CancelTaskRequest",
-          "required": false
-        },
         "responses": {
           "200": {
             "content": {

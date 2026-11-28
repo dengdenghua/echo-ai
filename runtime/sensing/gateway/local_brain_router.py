@@ -73,9 +73,16 @@ def create_local_brain_router(
         from runtime.platform.plugins.knowledge_storage import managed_service
         from runtime.sensing.gateway.local_brain import local_brain_status
 
-        service = managed_service(request)
+        plugin_disabled = False
+        try:
+            service = managed_service(request)
+        except RuntimeError:
+            plugin_disabled = True
+            service = None
 
         def _probe_storage() -> dict[str, Any] | None:
+            if plugin_disabled:
+                return None
             if service is not None:
                 if not service.running:
                     return None

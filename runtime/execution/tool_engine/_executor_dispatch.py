@@ -162,7 +162,10 @@ def _run_pre_dispatch_safety_checks(
         scoped_args,
     )
     if read_guard_reason is not None:
-        raise ReadBeforeWriteRequired(read_guard_reason)
+        raise ReadBeforeWriteRequired(
+            read_guard_reason,
+            target_path=canonical_tool_path(scoped_args),
+        )
     # Credential-file denylist. Write scope decides
     # *where* a skill may write; this decides *what it may
     # never name* — .env, id_rsa, ~/.ssh/*, /etc/shadow,
@@ -248,7 +251,7 @@ def _dispatch_exception_outcome(
             "blocked_operation": str(sucker_id),
             "recovery": {
                 "tool": read_tool,
-                "arguments": {"path": str(canonical_tool_path(args))},
+                "arguments": {"path": str(exc.target_path or canonical_tool_path(args))},
                 "then": "review_current_content_and_retry",
                 "message": (
                     "Read this file in the current turn, review its current contents, "

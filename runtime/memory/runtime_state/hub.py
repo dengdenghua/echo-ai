@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import posixpath
 import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -330,7 +331,9 @@ def _norm_project_key(raw: Any) -> str:
     text = str(raw or "").strip()
     if not text:
         return ""
-    if "/" in text or "\\" in text:
+    if "\\" in text or (len(text) >= 2 and text[0].isalpha() and text[1] == ":"):
+        return posixpath.normpath(text.replace("\\", "/")).lower()
+    if "/" in text:
         return os.path.normcase(os.path.normpath(text))
     return text.lower()
 

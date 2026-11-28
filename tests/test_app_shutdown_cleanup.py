@@ -262,7 +262,7 @@ def test_serve_shutdown_leaves_no_background_threads(
         lifespan["tasks"] = _record_lifespan_tasks(app)
         with TestClient(app):
             lifespan["alive"] = _alive_named(
-                {"regeneration-scheduler", "ambient-suggestions-scheduler", "storage-heartbeat"}
+                {"regeneration-scheduler", "ambient-suggestions-scheduler"}
             )
 
     monkeypatch.setattr(uvicorn, "run", fake_uvicorn_run)
@@ -280,7 +280,6 @@ def test_serve_shutdown_leaves_no_background_threads(
     assert lifespan["alive"] == {
         "regeneration-scheduler",
         "ambient-suggestions-scheduler",
-        "storage-heartbeat",
     }
     assert lifespan["tasks"]["pending"] == []
     assert ss.storage_status()["heartbeat"] is False

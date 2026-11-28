@@ -1,3 +1,5 @@
+import { externalFetch } from "@/core/api/request";
+
 interface BundledRelease {
   id: string;
   version: string;
@@ -49,7 +51,7 @@ export async function verifyBundledSecurities(
             !/^dist\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_.-]+$/.test(file)
           )
             throw new Error("invalid asset");
-          const response = await fetch(prefix + file, {
+          const response = await externalFetch(prefix + file, {
             signal,
             cache: "no-store",
             credentials: "same-origin",

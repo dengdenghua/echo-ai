@@ -381,6 +381,11 @@ def test_desktop_backend_routes_mutable_state_to_user_data() -> None:
             "to": "backend/echo-backend.exe",
         },
         {
+            "from": "electron-tools/hithink-finance/node_modules",
+            "to": "hithink-finance/node_modules",
+            "filter": ["**/*"],
+        },
+        {
             "from": "../extras/desktop/build/backend/_internal",
             "to": "backend/_internal",
             "filter": ["**/*"],
@@ -1096,15 +1101,21 @@ def test_legacy_desktop_package_delegates_and_cannot_publish_old_shell() -> None
     assert "main" not in package
     assert "build" not in package
     assert "electron-builder" not in LEGACY_PACKAGE.read_text(encoding="utf-8")
-    assert scripts["backend:build:win"] == "node build-backend-win.cjs"
+    assert scripts["backend:build:win"] == (
+        "node ../../frontend/scripts/build-local-workbench.mjs securities && node build-backend-win.cjs"
+    )
     assert scripts["codex:prepare:win"] == "node prepare-codex-win.cjs"
     assert "../../frontend electron:build:win" in scripts["electron:build:win"]
     assert "../../frontend electron:dev" in scripts["electron:dev"]
-    assert scripts["backend:build:mac"] == "node build-backend-mac.cjs"
+    assert scripts["backend:build:mac"] == (
+        "node ../../frontend/scripts/build-local-workbench.mjs securities && node build-backend-mac.cjs"
+    )
     assert scripts["codex:prepare:mac"] == "node prepare-codex-mac.cjs"
     assert "backend:build:mac" in scripts["electron:build:mac"]
     assert "../../frontend electron:build:mac" in scripts["electron:build:mac"]
-    assert scripts["backend:build:linux"] == "node build-backend-linux.cjs"
+    assert scripts["backend:build:linux"] == (
+        "node ../../frontend/scripts/build-local-workbench.mjs securities && node build-backend-linux.cjs"
+    )
     assert scripts["codex:prepare:linux"] == "node prepare-codex-linux.cjs"
     assert "backend:build:linux" in scripts["electron:build:linux"]
     assert "../../frontend electron:build:linux" in scripts["electron:build:linux"]

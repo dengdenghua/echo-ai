@@ -3,6 +3,7 @@ import {
   readOfficialDaily,
 } from "@/app/workspace/securities/official-daily";
 import type { SecurityMarketData } from "@/app/workspace/securities/market-data";
+import { externalFetch } from "@/core/api/request";
 import { getBackendBaseURL } from "@/core/config";
 import { isRecord } from "@/core/utils/guards";
 
@@ -59,7 +60,7 @@ export async function fetchHithinkDaily(
   let payload: unknown;
   let status: number;
   try {
-    const response = await fetch(url, {
+    const response = await externalFetch(url, {
       method: "GET",
       mode: "cors",
       credentials: "omit",

@@ -38,6 +38,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import time
 from collections.abc import Iterable
 from contextvars import ContextVar
@@ -100,7 +101,12 @@ def _expand(prefix: str) -> str:
     if not raw:
         return ""
     try:
-        expanded = os.path.expandvars(os.path.expanduser(raw))
+        win_expanded = re.sub(
+            r"%([A-Za-z_][A-Za-z0-9_]*)%",
+            lambda m: os.environ.get(m.group(1), m.group(0)),
+            raw,
+        )
+        expanded = os.path.expandvars(os.path.expanduser(win_expanded))
         return str(Path(expanded).resolve(strict=False))
     except (OSError, ValueError):
         return raw

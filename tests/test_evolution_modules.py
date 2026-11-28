@@ -647,10 +647,10 @@ class TestAgentCompetitorScorecard:
 
         assert report["schema"] == "echo.agent_competitor_scorecard.v1"
         assert report["target_score"] == 95
-        assert report["baseline_context"]["as_of"] == "2026-08-04"
+        assert report["baseline_context"]["as_of"] == "2026-11-28"
         assert report["baseline_context"]["source"] == "git_commit"
         assert report["baseline_context"]["source_revision"] == (
-            "a41dc160a4056563891cc069fcbcf6b961cf56d9"
+            "8aacc67fee9eb1fa1190d0a725269957147c2c59"
         )
         assert report["baseline_context"]["max_age_days"] == 90
         assert (

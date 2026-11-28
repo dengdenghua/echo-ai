@@ -52,6 +52,7 @@ class Tone:
 async def test_audio_requires_live_identity_authorization_and_explicit_opt_in(
     tmp_path, monkeypatch
 ):
+    pytest.importorskip("aiortc")
     monkeypatch.setenv("ECHO_REMOTE_ICE_SERVERS", "[]")
     server = SimpleNamespace(_connections={"phone": Socket()})
     Tone.instances = []
@@ -91,6 +92,7 @@ async def test_audio_requires_live_identity_authorization_and_explicit_opt_in(
 
 @pytest.mark.asyncio
 async def test_actual_webrtc_opus_audio_and_video_arrive_together():
+    pytest.importorskip("aiortc")
     from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
 
     sender = DesktopPeer([], lambda _: None, lambda _: None, Capture, Tone)
@@ -133,6 +135,7 @@ async def test_missing_audio_does_not_break_video(peer_type):
         raise OSError("sensitive native paths must never be forwarded")
 
     if peer_type is DesktopPeer:
+        pytest.importorskip("aiortc")
         peer = peer_type([], lambda _: None, lambda _: None, Capture, missing)
     else:
 

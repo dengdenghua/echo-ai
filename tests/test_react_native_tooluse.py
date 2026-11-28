@@ -734,7 +734,8 @@ def test_native_eof_without_done_discards_pending_answer_lane() -> None:
         and "terminal done event" in str(event.get("message") or "")
         for event in events
     )
-    fallback.assert_called_once()
+    assert fallback.call_count == 3
+    assert len(router.requests) == 3
     assert result is None
 
 
@@ -785,7 +786,8 @@ def test_native_done_without_final_discards_pending_answer_lane() -> None:
         and "lacked its final response" in str(event.get("message") or "")
         for event in events
     )
-    fallback.assert_called_once()
+    assert fallback.call_count == 3
+    assert len(router.requests) == 3
     assert result is None
 
 
