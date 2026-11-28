@@ -656,8 +656,15 @@ class CerebrumRuntime:
         self,
         thread_id: str,
         text: str,
+        *,
+        user_item_id: str | None = None,
     ) -> dict[str, Any] | None:
-        return await _consume_paused_task_resume_intent(self, thread_id, text)
+        return await _consume_paused_task_resume_intent(
+            self,
+            thread_id,
+            text,
+            user_item_id=user_item_id,
+        )
 
     async def handle_request(
         self,

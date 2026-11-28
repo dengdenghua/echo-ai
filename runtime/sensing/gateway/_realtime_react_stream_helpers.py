@@ -406,8 +406,14 @@ def _should_use_direct_text_path(
         with contextlib.suppress(Exception):
             from runtime.core.cerebrum.pause_control import get_pause_controller
 
+            pause_ctrl = get_pause_controller()
+            resumable_requests = (
+                pause_ctrl.list_resumable()
+                if hasattr(pause_ctrl, "list_resumable")
+                else pause_ctrl.list_paused()
+            )
             has_resumable_task = any(
-                request.thread_id == thread_id for request in get_pause_controller().list_paused()
+                request.thread_id == thread_id for request in resumable_requests
             )
     if has_resumable_task:
         return False

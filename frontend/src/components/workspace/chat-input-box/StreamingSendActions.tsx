@@ -45,7 +45,9 @@ export function ConnectionStatusBanner({
           onClick={() => {
             if (retryingConnection) return;
             setRetryingConnection(true);
-            void Promise.resolve(onRetryConnection())
+            void new Promise((resolve) => {
+              resolve(onRetryConnection());
+            })
               .catch((error: unknown) => {
                 toast.error(
                   error instanceof Error ? error.message : t.common.error,

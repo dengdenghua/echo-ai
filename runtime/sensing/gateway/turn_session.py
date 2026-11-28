@@ -116,6 +116,11 @@ def _apply_mode_and_browser_fields(
         "code_mode",
         "agent_mode",
         "personal_mode",
+        "workflow_mode",
+        "completion_policy",
+        "goal_mode",
+        "budget_auto_pause",
+        "pause_on_unavailable_review",
         "mode_preset",
         "workflow_preset",
         "skill_pack_profile",
@@ -135,7 +140,10 @@ def _apply_mode_and_browser_fields(
     ):
         if authoritative_workspace is not None and key == "personal_workspace_path":
             continue
-        value = ctx.get(key) if explicit_conversation_mode else ctx.get(key) or stored_meta.get(key)
+        if explicit_conversation_mode:
+            value = ctx.get(key)
+        else:
+            value = ctx[key] if key in ctx and ctx[key] is not None else stored_meta.get(key)
         if isinstance(value, str) and value.strip():
             metadata[key] = value.strip()
         elif isinstance(value, bool):
