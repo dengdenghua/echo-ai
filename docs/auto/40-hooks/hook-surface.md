@@ -13,10 +13,10 @@ tier: "standard"
 
 - `runtime/execution/suckers/plan_mode.py:205`
 - `runtime/execution/tool_engine/_executor_helpers.py:886`
-- `runtime/execution/tool_engine/executor.py:552`
-- `runtime/execution/tool_engine/executor.py:555`
-- `runtime/execution/tool_engine/executor.py:590`
-- `runtime/execution/tool_engine/executor.py:593`
+- `runtime/execution/tool_engine/executor.py:475`
+- `runtime/execution/tool_engine/executor.py:478`
+- `runtime/execution/tool_engine/executor.py:513`
+- `runtime/execution/tool_engine/executor.py:516`
 - `runtime/sensing/model_router/anthropic_router.py:240`
 - `runtime/sensing/model_router/anthropic_router.py:251`
 - `runtime/sensing/model_router/anthropic_router.py:532`
@@ -24,7 +24,7 @@ tier: "standard"
 
 ## `post_tool` · 1 处
 
-- `runtime/execution/tool_engine/executor.py:1018`
+- `runtime/execution/tool_engine/executor.py:708`
 
 ## `pre_tool` · 1 处
 

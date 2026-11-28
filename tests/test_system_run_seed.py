@@ -8,7 +8,7 @@ import pytest
 
 from benchmarks.eval_harness import EvalCase
 from benchmarks.system_run_seed import load_system_run_seed, merge_seed_reports
-from runtime.safety.evolution.behavioral_surpass_evidence import (
+from runtime.safety.evolution.certifications.behavioral_surpass_evidence import (
     behavioral_system_provenance_digest,
 )
 

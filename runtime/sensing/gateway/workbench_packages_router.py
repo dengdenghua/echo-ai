@@ -124,7 +124,29 @@ def create_workbench_packages_router(
                 samesite="strict",
             )
         response.headers["Cache-Control"] = "no-store"
-        return manifest.to_public(asset_base=asset_base)
+        public = manifest.to_public(asset_base=asset_base)
+        if (
+            plugin_id == "securities"
+            and store.require_integrity
+            and "host.assistant" in manifest.permissions
+        ):
+            from runtime.platform.plugins import _cloud_catalog_support
+            from runtime.platform.plugins.bundled_securities import bundled_digest
+
+            # This is a host grant, never a field trusted from app.json.
+            trust = store.verify_installed_integrity(plugin_id)
+            release = bundled_digest(_cloud_catalog_support.REPO)
+            first_party = bool(
+                (release and trust["content_digest"] == release)
+                or (
+                    trust.get("publisher_verified") is True
+                    and trust.get("publisher_id") == "echoai"
+                )
+            )
+            public["host_assistant"] = first_party
+            if "host.securities.official_daily" in manifest.permissions:
+                public["host_official_daily"] = first_party
+        return public
 
     @router.get("/{plugin_id}/assets/{asset_path:path}")
     def get_asset(plugin_id: str, asset_path: str) -> FileResponse:

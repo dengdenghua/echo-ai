@@ -109,7 +109,7 @@ describe("AgentAvatar", () => {
     expect(screen.getByText("R")).toBeInTheDocument();
   });
 
-  it("draws the default Echo agent with the ECHO mark, not its portrait", () => {
+  it("draws the default Echo agent with the synced huibud pet portrait and falls back to the ECHO mark on error", () => {
     const agent: Agent = {
       name: "echo",
       display_name: "Echo",
@@ -121,9 +121,14 @@ describe("AgentAvatar", () => {
     };
 
     const { container } = render(<AgentAvatar agent={agent} />);
+    expect(container.querySelector('[data-echo-pet="echo-imp"]')).toBeInTheDocument();
+    const img = container.querySelector("img");
+    expect(img).toHaveAttribute("src", "/companion-assets/droplet.png?v=5");
+    expect(screen.queryByText("🤖")).not.toBeInTheDocument();
+
+    fireEvent.error(img!);
     expect(container.querySelector("img")).not.toBeInTheDocument();
     expect(container.querySelector("[data-echo-core]")).toBeInTheDocument();
-    expect(screen.queryByText("🤖")).not.toBeInTheDocument();
   });
 
   it("retries a built-in persona's own avatar route when avatar_url fails", () => {

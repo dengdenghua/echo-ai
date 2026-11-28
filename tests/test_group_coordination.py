@@ -569,3 +569,150 @@ def test_recruitment_http_requires_group_management_permission(service, monkeypa
         json={"accept": True},
     )
     assert response.status_code == 403 and not invites and not service.queue.list("group")
+
+
+def test_http_coordination_steer_retry_dismiss_and_event_sink(service):
+    emitted: list[tuple[str, dict]] = []
+    service.event_sink = lambda thread_id, payload: emitted.append((thread_id, dict(payload)))
+    runtime = SimpleNamespace(coordination=service, runner_enabled=True, thread_store=None)
+    app = FastAPI()
+    app.include_router(
+        create_cowork_group_router(
+            store=service.groups,
+            async_store=service.queue,
+            collaboration_store=service.ledger.store,
+            runtime=runtime,
+        )
+    )
+    client = TestClient(app)
+    base = "/api/collab/group/coordination"
+
+    created = client.post(
+        base + "/tasks",
+        json={"assignee": "builder", "prompt": "生成报告", "request_id": "req-live-1"},
+    )
+    assert created.status_code == 200
+    task_id = created.json()["task"]["id"]
+    assert any(
+        ev[1].get("event") == "created" and ev[1].get("task_id") == task_id for ev in emitted
+    )
+
+    steered = client.post(
+        base + "/receipt",
+        json={"task_id": task_id, "action": "steer", "message": "补加性能测试表"},
+    )
+    assert steered.status_code == 200
+    assert steered.json()["steered"] is True
+    inbox = service.ledger.inbox(task_id)
+    assert inbox and inbox[0]["body"] == "补加性能测试表"
+    assert any(ev[1].get("event") == "steered" for ev in emitted)
+
+    claimed_first = service.queue.claim_execution(task_id)
+    assert claimed_first is not None
+    assert service.queue.fail(task_id, "boom", expected_attempt=claimed_first.attempts)
+    service.sync("group")
+    assert any(ev[1].get("event") == "failed" and ev[1].get("task_id") == task_id for ev in emitted)
+
+    retried = client.post(base + "/receipt", json={"task_id": task_id, "action": "retry"})
+    assert retried.status_code == 200
+    new_task_id = retried.json()["task"]["id"]
+    assert new_task_id != task_id
+    snap = client.get(base).json()["tasks"]
+    by_id = {item["id"]: item for item in snap}
+    assert by_id[task_id]["dismissed"] is True
+    assert by_id[new_task_id]["dismissed"] is False
+
+    claimed_second = service.queue.claim_execution(new_task_id)
+    assert claimed_second is not None
+    assert service.queue.complete(new_task_id, "ok", expected_attempt=claimed_second.attempts)
+    service.sync("group")
+    dismissed = client.post(base + "/receipt", json={"task_id": new_task_id, "action": "dismiss"})
+    assert dismissed.status_code == 200
+    snap_after = {item["id"]: item for item in client.get(base).json()["tasks"]}
+    assert snap_after[new_task_id]["dismissed"] is True
+
+
+def test_http_plan_draft_dispatch_canvas_and_clarify_reply(service):
+    emitted: list[tuple[str, dict]] = []
+    service.event_sink = lambda thread_id, payload: emitted.append((thread_id, dict(payload)))
+    runtime = SimpleNamespace(coordination=service, runner_enabled=True, thread_store=None)
+    app = FastAPI()
+    app.include_router(
+        create_cowork_group_router(
+            store=service.groups,
+            async_store=service.queue,
+            collaboration_store=service.ledger.store,
+            runtime=runtime,
+        )
+    )
+    client = TestClient(app)
+    base = "/api/collab/group/coordination"
+
+    draft_res = client.post(base + "/plan/draft", json={"goal": "评测客厅投影仪"})
+    assert draft_res.status_code == 200
+    items = draft_res.json()["items"]
+    assert len(items) == 3
+    assert items[-1]["depends_on"] == ["step-1", "step-2"]
+
+    cycle_res = client.post(
+        base + "/plan/dispatch",
+        json={
+            "request_id": "plan-cyc",
+            "items": [
+                {"temp_id": "a", "assignee": "builder", "prompt": "step a", "depends_on": ["b"]},
+                {"temp_id": "b", "assignee": "drafter", "prompt": "step b", "depends_on": ["a"]},
+            ],
+        },
+    )
+    assert cycle_res.status_code == 409
+
+    dispatch_res = client.post(
+        base + "/plan/dispatch",
+        json={"request_id": "plan-ok", "items": items},
+    )
+    assert dispatch_res.status_code == 200
+    dispatched = dispatch_res.json()["tasks"]
+    assert len(dispatched) == 3
+    assert set(dispatched[2]["dependencies"]) == {dispatched[0]["id"], dispatched[1]["id"]}
+
+    t1 = dispatched[0]["id"]
+    claimed1 = service.queue.claim_execution(t1)
+    assert claimed1 is not None
+    assert service.queue.complete(
+        t1, "## 对比\n三色激光亮度高。", expected_attempt=claimed1.attempts
+    )
+    service.sync("group")
+
+    merged = client.post(base + "/canvas", json={"action": "merge_delivered"})
+    assert merged.status_code == 200
+    assert merged.json()["version"] == 1
+    assert "三色激光亮度高" in merged.json()["content"]
+
+    saved = client.post(
+        base + "/canvas",
+        json={"action": "save", "title": "选型文档", "content": "# 选型结论\n推荐 A 型号"},
+    )
+    assert saved.status_code == 200
+    assert saved.json()["version"] == 2
+    assert len(saved.json()["history"]) == 1
+    assert any(ev[1].get("event") == "canvas_updated" for ev in emitted)
+
+    revised = client.post(
+        base + "/canvas",
+        json={
+            "action": "revise",
+            "member_id": "drafter",
+            "selection": "推荐 A 型号",
+            "instruction": "补充实测噪声数据",
+        },
+    )
+    assert revised.status_code == 200
+    assert revised.json()["task"]["member_id"] == "drafter"
+
+    clarify = client.post(
+        base + "/receipt",
+        json={"task_id": dispatched[1]["id"], "action": "clarify_reply", "message": "优先抗光幕"},
+    )
+    assert clarify.status_code == 200
+    assert clarify.json()["steered"] is True
+    assert "优先抗光幕" in service.ledger.inbox(dispatched[1]["id"])[0]["body"]

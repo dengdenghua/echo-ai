@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from runtime.memory.control_sessions import ControlSessionStore
 from runtime.memory.learning.review_queue import ReviewQueue
 from runtime.safety.approval.approval_policy_store import load_policy
-from runtime.safety.evolution.kimi_swarm_load_test import (
+from runtime.safety.evolution.certifications.kimi_swarm_load_test import (
     KimiSwarmLoadTestConfig,
     build_kimi_swarm_resume_plan,
     run_kimi_swarm_load_test,
@@ -777,7 +777,7 @@ def test_repair_route_promotion_candidates_can_queue_from_router(
         }
 
     monkeypatch.setattr(
-        "runtime.safety.evolution.repair_route_quality.queue_repair_route_promotion_candidates",
+        "runtime.safety.evolution.certifications.repair_route_quality.queue_repair_route_promotion_candidates",
         fake_queue,
     )
     app = FastAPI()

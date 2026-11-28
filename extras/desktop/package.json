@@ -4,9 +4,9 @@
   "description": "Platform build bridge for the canonical frontend/electron desktop shell",
   "private": true,
   "scripts": {
-    "backend:build:win": "node build-backend-win.cjs",
-    "backend:build:mac": "node build-backend-mac.cjs",
-    "backend:build:linux": "node build-backend-linux.cjs",
+    "backend:build:win": "node ../../frontend/scripts/build-local-workbench.mjs securities && node build-backend-win.cjs",
+    "backend:build:mac": "node ../../frontend/scripts/build-local-workbench.mjs securities && node build-backend-mac.cjs",
+    "backend:build:linux": "node ../../frontend/scripts/build-local-workbench.mjs securities && node build-backend-linux.cjs",
     "codex:prepare:win": "node prepare-codex-win.cjs",
     "codex:prepare:mac": "node prepare-codex-mac.cjs",
     "codex:prepare:linux": "node prepare-codex-linux.cjs",

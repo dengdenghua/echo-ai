@@ -510,6 +510,39 @@ export function CollabProvider({
               queryKey: teamTaskQueryKeys.byRoom(taskEvent.room_id),
             });
           }
+        } else if (msg.type === "coordination:stream") {
+          const incomingThreadId =
+            typeof msg.thread_id === "string" ? msg.thread_id : "";
+          if (normalizedThreadId && incomingThreadId && incomingThreadId !== normalizedThreadId) {
+            return;
+          }
+          if (typeof window !== "undefined") {
+            window.dispatchEvent(
+              new CustomEvent("echo:coordination-stream", { detail: msg }),
+            );
+          }
+          const evKind = typeof msg.event === "string" ? msg.event : "";
+          if (evKind === "canvas_updated" && normalizedThreadId) {
+            void queryClient.invalidateQueries({
+              queryKey: ["coordination-canvas", normalizedThreadId],
+            });
+          }
+          if (
+            normalizedThreadId &&
+            [
+              "created",
+              "started",
+              "completed",
+              "failed",
+              "cancelled",
+              "dismissed",
+              "steered",
+            ].includes(evKind)
+          ) {
+            void queryClient.invalidateQueries({
+              queryKey: ["coordination", normalizedThreadId],
+            });
+          }
         }
       };
       socket.onclose = (event) => {

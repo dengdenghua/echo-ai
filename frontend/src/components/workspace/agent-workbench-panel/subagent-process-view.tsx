@@ -11,6 +11,7 @@ import { eventBus } from "@/core/events/event-bus";
 import { canonicalAgentId } from "@/core/agents/aliases";
 import { useAgents } from "@/core/agents/hooks";
 import { useI18n } from "@/core/i18n/hooks";
+import { coordinationRequest } from "@/core/cowork/coordination";
 import { subagentViewCopy } from "@/core/i18n/locales/subagent-view";
 import type { AgentTile } from "../agent-workbench-utils";
 import type { WorkBlock } from "../work-blocks";
@@ -59,9 +60,12 @@ function MemberProcessContent({
   blocks,
   onOpenMain,
   summaryOnly = false,
+  threadId,
   scope,
   positions,
 }: ProcessViewProps & { scope: string; positions: MemberReadingPositions }) {
+  const meta = useContext(ThreadMetaContext);
+  const resolvedThreadId = threadId ?? meta?.threadId;
   const { t, locale } = useI18n();
   const copy = subagentViewCopy(locale);
   const navigate = useNavigate();
@@ -75,6 +79,12 @@ function MemberProcessContent({
       )?.name
     : undefined;
   const [followupText, setFollowupText] = useState("");
+  const [steerSending, setSteerSending] = useState(false);
+  const canSteerInPlace = Boolean(
+    resolvedThreadId &&
+      agent.coordinationTaskId &&
+      (agent.status === "running" || agent.status === "pending"),
+  );
   const [taskOpen, setTaskOpen] = useState(
     positions.get(scope)?.taskOpen ?? false,
   );
@@ -105,12 +115,33 @@ function MemberProcessContent({
   };
   const handlePrivateChat = (event: React.FormEvent) => {
     event.preventDefault();
+    const note = followupText.trim();
+    if (canSteerInPlace && resolvedThreadId && agent.coordinationTaskId) {
+      if (!note || steerSending) return;
+      setSteerSending(true);
+      void coordinationRequest(resolvedThreadId, "/receipt", {
+        task_id: agent.coordinationTaskId,
+        action: "steer",
+        message: note,
+      })
+        .then(() => {
+          setFollowupText("");
+          toast.success(`已向 ${memberName} 发送原地纠偏指令`);
+        })
+        .catch((err: unknown) => {
+          toast.error(
+            err instanceof Error ? err.message : "发送纠偏指令失败",
+          );
+        })
+        .finally(() => setSteerSending(false));
+      return;
+    }
     if (!privateProfileId) return;
     const params = new URLSearchParams({
       agent: privateProfileId,
       private: "1",
     });
-    if (followupText.trim()) params.set("prompt", followupText.trim());
+    if (note) params.set("prompt", note);
     void navigate("/workspace/realtime/new?" + params.toString());
     setFollowupText("");
   };
@@ -213,7 +244,7 @@ function MemberProcessContent({
               </h3>
               <MessageListItem
                 message={messages.answer}
-                isLoading={false}
+                isLoading={isRunning}
                 isLastMessage
                 allowConversationActions={false}
               />
@@ -239,7 +270,7 @@ function MemberProcessContent({
           </button>
         </div>
       )}
-      {privateProfileId && (
+      {(privateProfileId || canSteerInPlace) && (
         <div
           data-testid="subagent-followup-bar"
           className="min-w-0 shrink-0 border-t border-border-subtle bg-background px-3 py-2.5"
@@ -250,24 +281,40 @@ function MemberProcessContent({
           >
             <input
               type="text"
-              disabled={!privateProfileId}
-              aria-label={copy.privateChatLabel(memberName)}
+              disabled={steerSending}
+              aria-label={
+                canSteerInPlace
+                  ? `原地向 ${memberName} 追加要求`
+                  : copy.privateChatLabel(memberName)
+              }
               value={followupText}
               onChange={(event) => setFollowupText(event.target.value)}
-              placeholder={copy.privateChatPlaceholder(memberName)}
+              placeholder={
+                canSteerInPlace
+                  ? `向运行中的 ${memberName} 追加要求或纠偏（原地生效，不离开群聊）`
+                  : copy.privateChatPlaceholder(memberName)
+              }
               className="min-w-0 flex-[1_1_180px] rounded-md border border-input bg-background px-3 py-2 text-xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
             <button
               type="submit"
-              disabled={!privateProfileId}
-              title={copy.privateChatTitle(memberName)}
+              disabled={
+                canSteerInPlace ? steerSending || !followupText.trim() : !privateProfileId
+              }
+              title={
+                canSteerInPlace
+                  ? `原地向 ${memberName} 发送纠偏指令`
+                  : copy.privateChatTitle(memberName)
+              }
               className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-md bg-muted px-3 py-2 text-xs font-medium hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
             >
               <MessageCircleIcon className="size-3.5" aria-hidden="true" />
-              {copy.privateChat}
+              {canSteerInPlace ? "发送纠偏" : copy.privateChat}
             </button>
             <p className="w-full text-xs text-muted-foreground">
-              {copy.privateChatHint}
+              {canSteerInPlace
+                ? "指令会直接写入当前任务的收件箱，成员将在当前上下文中继续执行。"
+                : copy.privateChatHint}
             </p>
           </form>
         </div>

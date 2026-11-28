@@ -5,7 +5,7 @@ Coverage:
   * ``LocalMountBackend`` — full read/write/list/stat/mkdir/remove/test_connection
     cycle against a real ``tmp_path`` plus path-whitelist enforcement.
   * ``SftpMountBackend`` — mocked paramiko ``SFTPClient``.
-  * ``WebdavMountBackend`` — mocked ``requests``.
+  * ``WebdavMountBackend`` — mocked ``httpx``.
   * ``SmbMountBackend`` / ``S3MountBackend`` — graceful-fallback when the
     optional dep is missing.
   * ``MountBackendRegistry`` — routing + instance caching.
@@ -435,7 +435,7 @@ async def test_sftp_constructor_validates_port() -> None:
 
 
 # ═══════════════════════════════════════════════════════════
-# WebdavMountBackend (mocked requests)
+# WebdavMountBackend (mocked httpx)
 # ═══════════════════════════════════════════════════════════
 
 
@@ -465,11 +465,11 @@ def _webdav_propfind_response(payloads: list[tuple[str, bool, int, float]]) -> b
     return "".join(parts).encode("utf-8")
 
 
-def _install_mock_requests(monkeypatch, response: MagicMock) -> MagicMock:
-    """Install a fake ``requests`` module that returns ``response``."""
+def _install_mock_httpx(monkeypatch, response: MagicMock) -> MagicMock:
+    """Install a fake ``httpx`` module that returns ``response``."""
     fake = MagicMock()
     fake.request.return_value = response
-    monkeypatch.setitem(sys.modules, "requests", fake)
+    monkeypatch.setitem(sys.modules, "httpx", fake)
     return fake
 
 
@@ -478,7 +478,7 @@ async def test_webdav_read_file(monkeypatch) -> None:
     response = MagicMock()
     response.status_code = 200
     response.content = b"hello webdav"
-    fake = _install_mock_requests(monkeypatch, response)
+    fake = _install_mock_httpx(monkeypatch, response)
 
     backend = WebdavMountBackend(
         base_url="https://dav.example.com/remote.php/dav/files/me",
@@ -499,7 +499,7 @@ async def test_webdav_read_file_raises_on_http_error(monkeypatch) -> None:
     response = MagicMock()
     response.status_code = 404
     response.text = "Not Found"
-    _install_mock_requests(monkeypatch, response)
+    _install_mock_httpx(monkeypatch, response)
 
     backend = WebdavMountBackend(base_url="https://dav.example.com", username="u", password="p")
     with pytest.raises(Exception, match="404"):
@@ -511,13 +511,15 @@ async def test_webdav_write_file(monkeypatch) -> None:
     response = MagicMock()
     response.status_code = 201
     response.text = ""
-    fake = _install_mock_requests(monkeypatch, response)
+    fake = _install_mock_httpx(monkeypatch, response)
 
     backend = WebdavMountBackend(base_url="https://dav.example.com", username="u", password="p")
     await backend.write_file("foo.txt", b"payload")
     methods = [call.args[0] for call in fake.request.call_args_list]
     # At least one MKCOL (parent) + one PUT.
     assert "PUT" in methods
+    put_calls = [call for call in fake.request.call_args_list if call.args[0] == "PUT"]
+    assert put_calls[-1].kwargs["content"] == b"payload"
 
 
 @pytest.mark.asyncio
@@ -533,7 +535,7 @@ async def test_webdav_list_dir(monkeypatch) -> None:
     response.status_code = 207
     response.content = body
     response.text = ""
-    fake = _install_mock_requests(monkeypatch, response)
+    fake = _install_mock_httpx(monkeypatch, response)
 
     backend = WebdavMountBackend(base_url="https://dav.example.com/dav", username="u", password="p")
     entries = await backend.list_dir(".", depth=1)
@@ -543,9 +545,10 @@ async def test_webdav_list_dir(monkeypatch) -> None:
     assert by_name["sub"].is_dir is True
     assert by_name["foo.txt"].is_dir is False
     assert by_name["foo.txt"].size == 11
-    # PROPFIND was used.
+    # PROPFIND was used with XML content body.
     methods = [call.args[0] for call in fake.request.call_args_list]
     assert "PROPFIND" in methods
+    assert "D:propfind" in fake.request.call_args.kwargs["content"]
 
 
 @pytest.mark.asyncio
@@ -559,7 +562,7 @@ async def test_webdav_stat(monkeypatch) -> None:
     response.status_code = 207
     response.content = body
     response.text = ""
-    _install_mock_requests(monkeypatch, response)
+    _install_mock_httpx(monkeypatch, response)
 
     backend = WebdavMountBackend(base_url="https://dav.example.com/dav", username="u", password="p")
     st = await backend.stat("foo.txt")
@@ -573,7 +576,7 @@ async def test_webdav_mkdir(monkeypatch) -> None:
     response = MagicMock()
     response.status_code = 201
     response.text = ""
-    fake = _install_mock_requests(monkeypatch, response)
+    fake = _install_mock_httpx(monkeypatch, response)
 
     backend = WebdavMountBackend(base_url="https://dav.example.com/dav", username="u", password="p")
     await backend.mkdir("newdir")
@@ -586,7 +589,7 @@ async def test_webdav_remove(monkeypatch) -> None:
     response = MagicMock()
     response.status_code = 204
     response.text = ""
-    fake = _install_mock_requests(monkeypatch, response)
+    fake = _install_mock_httpx(monkeypatch, response)
 
     backend = WebdavMountBackend(base_url="https://dav.example.com/dav", username="u", password="p")
     await backend.remove("foo.txt")
@@ -599,7 +602,7 @@ async def test_webdav_remove_accepts_404(monkeypatch) -> None:
     response = MagicMock()
     response.status_code = 404
     response.text = ""
-    _install_mock_requests(monkeypatch, response)
+    _install_mock_httpx(monkeypatch, response)
 
     backend = WebdavMountBackend(base_url="https://dav.example.com/dav", username="u", password="p")
     # 404 is treated as success (idempotent delete).
@@ -613,17 +616,35 @@ async def test_webdav_test_connection_true(monkeypatch) -> None:
     response.status_code = 207
     response.content = body
     response.text = ""
-    _install_mock_requests(monkeypatch, response)
+    _install_mock_httpx(monkeypatch, response)
 
     backend = WebdavMountBackend(base_url="https://dav.example.com/dav", username="u", password="p")
     assert await backend.test_connection() is True
 
 
 @pytest.mark.asyncio
-async def test_webdav_test_connection_unavailable_when_requests_missing(monkeypatch) -> None:
-    monkeypatch.setitem(sys.modules, "requests", None)
+async def test_webdav_test_connection_unavailable_when_httpx_missing(monkeypatch) -> None:
+    monkeypatch.setitem(sys.modules, "httpx", None)
     backend = WebdavMountBackend(base_url="https://dav.example.com/dav", username="u", password="p")
     assert await backend.test_connection() is False
+
+
+@pytest.mark.asyncio
+async def test_webdav_real_httpx_compatibility(monkeypatch) -> None:
+    import httpx
+
+    captured: list[httpx.Request] = []
+
+    def _fake_handle_request(self, request: httpx.Request) -> httpx.Response:
+        captured.append(request)
+        return httpx.Response(201, content=b"real-httpx", request=request)
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", _fake_handle_request)
+    backend = WebdavMountBackend(base_url="https://dav.example.com/dav", username="u", password="p")
+    await backend.write_file("sub/note.txt", b"hello-real-httpx")
+    assert captured[-1].method == "PUT"
+    assert captured[-1].content == b"hello-real-httpx"
+    assert "authorization" in {k.lower() for k in captured[-1].headers}
 
 
 @pytest.mark.asyncio

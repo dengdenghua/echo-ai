@@ -266,7 +266,7 @@ export interface UseRealtimeThreadValue {
     sandboxPolicy?: SandboxPolicy;
     planningMode?: boolean;
     model?: string;
-    executionEngine?: "auto" | "echo" | "codex" | "opencode" | "codebuddy";
+    executionEngine?: "auto" | "echo" | "codex" | "opencode" | "codebuddy" | "antigravity" | "dsh" | "acp";
     effort?: ReasoningEffort;
     metadata?: Record<string, unknown>;
     /** Optional topology id for callers that explicitly need the

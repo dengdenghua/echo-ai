@@ -265,7 +265,7 @@ tier: "core"
   - `runtime/execution/cron_executor.py`
   - `runtime/execution/jobs/subagent_producer.py`
   - `runtime/execution/parallel_agents/helpers.py`
-  - `runtime/execution/subagents/sessions.py`
+  - `runtime/execution/subagents/_sessions_formatting.py`
   - `runtime/execution/suckers/_ephemeral_events.py`
   - _… and 7 more_
 - **`runtime/memory/`** · 5 file(s)

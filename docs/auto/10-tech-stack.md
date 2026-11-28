@@ -44,5 +44,5 @@ tier: "standard"
 - `@radix-ui/react-switch`
 - `@radix-ui/react-tabs`
 - `@radix-ui/react-toggle`
-- … 共 69 个依赖
+- … 共 66 个依赖
 

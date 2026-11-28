@@ -109,11 +109,11 @@ def test_agnes_image_accepts_aspect_ratio_size_alias(monkeypatch) -> None:
         def json(self):
             return {"data": [{"url": "https://example.test/echo.png"}]}
 
-    def post(url, *, headers, data, timeout):
-        captured.update({"url": url, "payload": json.loads(data)})
+    def post(url, *, headers, content, timeout):
+        captured.update({"url": url, "payload": json.loads(content)})
         return Response()
 
-    monkeypatch.setattr(module.requests, "post", post)
+    monkeypatch.setattr(module.httpx, "post", post)
 
     result = module.generate_image(
         "a small echo",
@@ -224,18 +224,18 @@ def test_agnes_video_25_omits_forbidden_legacy_frame_controls(monkeypatch) -> No
         def json(self):
             return {"id": "task-25", "status": "queued"}
 
-    def post(url, *, headers, data, timeout):
+    def post(url, *, headers, content, timeout):
         captured.update(
             {
                 "url": url,
                 "headers": headers,
-                "payload": json.loads(data),
+                "payload": json.loads(content),
                 "timeout": timeout,
             }
         )
         return Response()
 
-    monkeypatch.setattr(module.requests, "post", post)
+    monkeypatch.setattr(module.httpx, "post", post)
 
     result = module.generate_video(
         "a waving echo",
@@ -264,7 +264,7 @@ def test_agnes_video_keyframes_poll_the_video_identifier_with_model(monkeypatch)
     requests: list[dict] = []
 
     def post(url, **kwargs):
-        requests.append(json.loads(kwargs["data"]))
+        requests.append(json.loads(kwargs["content"]))
         return SimpleNamespace(
             status_code=200,
             json=lambda: {
@@ -284,8 +284,8 @@ def test_agnes_video_keyframes_poll_the_video_identifier_with_model(monkeypatch)
             },
         )
 
-    monkeypatch.setattr(module.requests, "post", post)
-    monkeypatch.setattr(module.requests, "get", get)
+    monkeypatch.setattr(module.httpx, "post", post)
+    monkeypatch.setattr(module.httpx, "get", get)
     monkeypatch.setattr(module.time, "sleep", lambda _: None)
     result = module.generate_video(
         "turn towards the window",
@@ -311,7 +311,7 @@ def test_agnes_video_keyframes_poll_the_video_identifier_with_model(monkeypatch)
 def test_agnes_video_rejects_legacy_extra_before_submission(monkeypatch) -> None:
     module = media._load_bundled_media_module("video")
     monkeypatch.setattr(
-        module.requests, "post", lambda *args, **kwargs: pytest.fail("invalid payload submitted")
+        module.httpx, "post", lambda *args, **kwargs: pytest.fail("invalid payload submitted")
     )
     with pytest.raises(ValueError, match="legacy frame controls"):
         module.generate_video(

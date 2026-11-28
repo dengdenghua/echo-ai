@@ -44,6 +44,7 @@ Tool contracts are available without constructing the executor import graph.
 
 | Module | Summary |
 | --- | --- |
+| `_executor_dispatch.py` | Dispatch, pre-flight safety, terminal canonicalization, and post-write helpers for ToolExecutor. |
 | `_executor_fileops.py` | — |
 | `_executor_helpers.py` | — |
 | `coordination_guard.py` | Host-wide exclusion for declared device resources, including direct tools. |
@@ -300,7 +301,7 @@ Tool contracts are available without constructing the executor import graph.
 
 ## Who imports this
 
-**41** file(s) reference this package:
+**44** file(s) reference this package:
 
 - **`runtime/cli_core.py/`** · 1 file(s)
   - `runtime/cli_core.py`
@@ -315,23 +316,23 @@ Tool contracts are available without constructing the executor import graph.
   - `runtime/core/cerebrum/design_capabilities.py`
   - `runtime/core/cerebrum/react_action_outcomes.py`
   - _… and 4 more_
-- **`runtime/execution/`** · 15 file(s)
+- **`runtime/execution/`** · 19 file(s)
+  - `runtime/execution/acp_custom_roles.py`
+  - `runtime/execution/antigravity_roles.py`
   - `runtime/execution/codebuddy_events.py`
   - `runtime/execution/codebuddy_roles.py`
   - `runtime/execution/codex_backend/dynamic_tools.py`
-  - `runtime/execution/codex_backend/role_context.py`
-  - `runtime/execution/graph_planning.py`
-  - _… and 10 more_
+  - _… and 14 more_
 - **`runtime/platform/`** · 1 file(s)
   - `runtime/platform/config/builder.py`
 - **`runtime/safety/`** · 2 file(s)
   - `runtime/safety/auth/path_guard.py`
   - `runtime/safety/recovery/skill_forge.py`
-- **`runtime/sensing/`** · 11 file(s)
+- **`runtime/sensing/`** · 10 file(s)
   - `runtime/sensing/gateway/_observability_rollback_panels.py`
   - `runtime/sensing/gateway/_realtime_react_stream_helpers.py`
   - `runtime/sensing/gateway/_team_stream_topology.py`
   - `runtime/sensing/gateway/_tool_bridge_exec.py`
   - `runtime/sensing/gateway/_tool_bridge_loop_results.py`
-  - _… and 6 more_
+  - _… and 5 more_
 

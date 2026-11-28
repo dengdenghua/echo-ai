@@ -7,8 +7,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from runtime.memory.learning.review_queue import ReviewQueue
-from runtime.safety.evolution.automation_radar import compute_automation_radar
-from runtime.safety.evolution.browser_desktop_quality import (
+from runtime.safety.evolution.certifications.automation_radar import compute_automation_radar
+from runtime.safety.evolution.certifications.browser_desktop_quality import (
     RELAY_BACKGROUND_PATH,
     RELAY_MANIFEST_PATH,
     _relay_manifest_findings,

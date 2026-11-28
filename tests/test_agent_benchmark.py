@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from runtime.safety.evolution.agent_benchmark import compute_agent_benchmark
+from runtime.safety.evolution.certifications.agent_benchmark import compute_agent_benchmark
 
 
 def test_agent_benchmark_is_replayable_and_dimensioned() -> None:

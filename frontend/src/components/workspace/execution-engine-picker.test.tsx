@@ -154,7 +154,7 @@ it("offers three engines and Auto, without creating new native selections", asyn
   expect(
     screen.getByRole("menuitem", { name: /Codex.*Connect a Codex account/ }),
   ).toHaveAttribute("aria-disabled", "true");
-  expect(screen.getAllByRole("menuitem")).toHaveLength(4);
+  expect(screen.getAllByRole("menuitem")).toHaveLength(7);
   expect(screen.queryByRole("menuitem", { name: /Echo/ })).toBeNull();
   await user.click(
     screen.getByRole("menuitem", { name: /OpenCode.*OpenCode identity/ }),
@@ -263,4 +263,145 @@ it("explains a missing CodeBuddy CLI without starting an unrelated download", as
   await user.click(screen.getByRole("button", { name: /CodeBuddy/ }));
   expect(screen.getByRole("menuitem", { name: /CodeBuddy/ })).toHaveAttribute("aria-disabled", "true");
   expect(apiPost).not.toHaveBeenCalled();
+});
+
+it("selects a local Antigravity CLI engine and preserves its history badge", async () => {
+  const user = userEvent.setup();
+  const onChange = vi.fn();
+  const { rerender } = renderWithProviders(
+    <ExecutionEnginePicker
+      value="auto"
+      codexAvailable
+      antigravityAvailable
+      onChange={onChange}
+    />,
+  );
+  await user.click(screen.getByRole("button", { name: /Execution engine:/ }));
+  await user.click(screen.getByRole("menuitem", { name: /Antigravity CLI/ }));
+  expect(onChange).toHaveBeenCalledWith("antigravity");
+
+  rerender(
+    <ExecutionEnginePicker
+      value="antigravity"
+      codexAvailable
+      antigravityAvailable
+      onChange={onChange}
+    />,
+  );
+  const trigger = screen.getByRole("button", {
+    name: "Execution engine: Antigravity CLI",
+  });
+  expect(
+    trigger.querySelector('[data-testid="antigravity-logo"]'),
+  ).toBeInTheDocument();
+
+  renderWithProviders(<ExecutionEngineBadge engine="antigravity" />);
+  expect(screen.getByTitle("Executed by Antigravity CLI")).toBeVisible();
+});
+
+it("selects a local DeepSeek Harness (DSH) engine and preserves its history badge", async () => {
+  const user = userEvent.setup();
+  const onChange = vi.fn();
+  const { rerender } = renderWithProviders(
+    <ExecutionEnginePicker
+      value="auto"
+      codexAvailable
+      dshAvailable
+      onChange={onChange}
+    />,
+  );
+  await user.click(screen.getByRole("button", { name: /Execution engine:/ }));
+  await user.click(
+    screen.getByRole("menuitem", { name: /DeepSeek Harness \(DSH\)/ }),
+  );
+  expect(onChange).toHaveBeenCalledWith("dsh");
+
+  rerender(
+    <ExecutionEnginePicker
+      value="dsh"
+      codexAvailable
+      dshAvailable
+      onChange={onChange}
+    />,
+  );
+  const trigger = screen.getByRole("button", {
+    name: "Execution engine: DeepSeek Harness (DSH)",
+  });
+  expect(trigger.querySelector('[data-testid="dsh-logo"]')).toBeInTheDocument();
+
+  renderWithProviders(<ExecutionEngineBadge engine="dsh" />);
+  expect(screen.getByTitle("Executed by DeepSeek Harness")).toBeVisible();
+});
+
+it("shows an update hint inside the engine menu when a ready engine has a newer official release", async () => {
+  const user = userEvent.setup();
+  vi.mocked(apiGet).mockResolvedValue({
+    engines: [
+      {
+        id: "codex",
+        name: "Codex",
+        version: "0.162.0",
+        license: "Apache-2.0",
+        homepage: "https://github.com/openai/codex",
+        supported: true,
+        download_size: 165_147_932,
+        state: "ready",
+        source: "installed",
+        installed_version: "0.162.0",
+        detected_version: "0.162.0",
+        latest_version: "0.165.0",
+        installed_size: null,
+        update_available: true,
+        can_uninstall: true,
+        job: null,
+      },
+    ],
+  });
+  renderWithProviders(
+    <ExecutionEnginePicker
+      value="codex"
+      codexAvailable
+      onChange={vi.fn()}
+    />,
+  );
+  await user.click(
+    screen.getByRole("button", { name: "Execution engine: Codex" }),
+  );
+  expect(
+    await screen.findByText(/Update v0\.165\.0 available in HUB Execution Engines/),
+  ).toBeVisible();
+});
+
+it("selects a custom ACP engine and renders its history badge", async () => {
+  const user = userEvent.setup();
+  const onChange = vi.fn();
+  renderWithProviders(
+    <ExecutionEnginePicker
+      value="auto"
+      codexAvailable
+      acpAvailable
+      onChange={onChange}
+    />,
+  );
+  await user.click(
+    screen.getByRole("button", { name: "Execution engine: Auto" }),
+  );
+  await user.click(screen.getByRole("menuitem", { name: /Custom ACP/ }));
+  expect(onChange).toHaveBeenCalledExactlyOnceWith("acp");
+
+  renderWithProviders(
+    <ExecutionEnginePicker
+      value="acp"
+      codexAvailable
+      acpAvailable
+      onChange={onChange}
+    />,
+  );
+  const trigger = screen.getByRole("button", {
+    name: "Execution engine: Custom ACP",
+  });
+  expect(trigger.querySelector('[data-testid="acp-logo"]')).toBeInTheDocument();
+
+  renderWithProviders(<ExecutionEngineBadge engine="acp" />);
+  expect(screen.getByTitle("Executed by Custom ACP")).toBeVisible();
 });

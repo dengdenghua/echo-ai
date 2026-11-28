@@ -103,12 +103,9 @@ Suckers = skill pool.
 | `delegation_result_cache.py` | Spawn-level content-hash result cache · resume a graph without respawning. |
 | `delegation_skills.py` | — |
 | `desktop_grounding.py` | Semantic grounding for the desktop vision loop. |
-| `echo_skills.py` | ECHO Universe Engine 叙事 Ganglion 接入. |
-| `enterprise_skills.py` | Echo Enterprise 企业服务 Arm 接入. |
 | `ephemeral_agents.py` | Ephemeral sub-agent roles · lightweight personas for one-shot delegation tasks (``researcher`` / ``debugger`` / ``reviewer`` / …). |
 | `ephemeral_agents_registration.py` | Split out of :mod:`ephemeral_agents` so that module stays under the 1000-line god-file ratchet. Everything here is re-exported by the original module, so import sites do not move. |
 | `ephemeral_injection_gate.py` | Prompt-injection taint gate for ephemeral sub-agent tool calls. |
-| `ephemeral_limits.py` | Round, truncation, and model-selection policy for ephemeral agents. |
 | `ephemeral_runner.py` | LLM-backed runner for ephemeral sub-agent roles. |
 | `ephemeral_runner_support.py` | Budget, signature, report, and registry helpers for the ephemeral runner. |
 | `find_capability.py` | Read-only capability fallback; execution stays in the normal tool loop. |
@@ -128,7 +125,6 @@ Suckers = skill pool.
 | `lsp_skills.py` | LSP (Language Server Protocol) integration skills. |
 | `market_skills.py` | — |
 | `media_gateway.py` | Server-owned media adapter. No credential or endpoint arguments from the agent. |
-| `memory_file_ops.py` | Low-level append operations for Markdown-backed agent memory. |
 | `memory_skills.py` | memory_skills · per-agent long-term memory / user-profile / diary skills. |
 | `notebook_skills.py` | — |
 | `plan_mode.py` | — |
@@ -457,18 +453,6 @@ Suckers = skill pool.
 | func | `def uia_control_grounding(max_elements, max_depth)` | Windows counterpart of ``ax_control_grounding`` — the foreground app's actionable UIA controls (kind label @ center). ``""`` off Windows or  |
 | func | `def combined_grounding()` | Window list + frontmost-app actionable controls, for the vision loop. Each part is best-effort and contributes nothing (``""``) when unavail |
 
-### `echo_skills.py`
-
-| Kind | Symbol | Doc |
-| --- | --- | --- |
-| func | `def register_echo_skills(registry)` | 注册 ECHO 宇宙引擎 skill。始终注册;服务不可达时自报告。 |
-
-### `enterprise_skills.py`
-
-| Kind | Symbol | Doc |
-| --- | --- | --- |
-| func | `def register_enterprise_skills(registry)` | 注册企业版 skill。始终注册;服务不可达时自报告。 |
-
 ### `ephemeral_agents.py`
 
 | Kind | Symbol | Doc |
@@ -495,15 +479,6 @@ Suckers = skill pool.
 | func | `def mark_inherited_ephemeral_taint(context)` | Re-mark the spawning parent's prompt-injection taint inside an ephemeral sub-agent run, reading it from the sub-agent ``context``. |
 | func | `def ephemeral_injection_taint_block(call, tool_name)` | Fail-closed taint gate. Returns a block message when a risky tool must be refused because the delegating turn is injection-tainted, else ``N |
 | func | `def scan_and_escalate_ephemeral_taint(tool_name, affinity, rendered)` | Raise the turn taint if an untrusted tool returned injection-flagged content, so a later risky tool in the same ephemeral run is gated too. |
-
-### `ephemeral_limits.py`
-
-| Kind | Symbol | Doc |
-| --- | --- | --- |
-| class | `class EphemeralRoundCapExceeded(RuntimeError)` | Raised when a sub-agent fails to converge within its round cap. |
-| func | `def is_length_limited_finish(reason)` |  |
-| func | `def looks_truncated_text(text, output_tokens, max_tokens)` | Best-effort fallback when a provider omits a truncation finish reason. |
-| func | `def select_call_model(default_model, context)` | Honor one call's explicit model override, falling back to the factory model. |
 
 ### `ephemeral_runner.py`
 
@@ -627,13 +602,6 @@ Suckers = skill pool.
 | func | `def model_catalog()` |  |
 | func | `def configuration_error(kind)` |  |
 | func | `def generate(kind, prompt, model, task_id, **parameters)` |  |
-
-### `memory_file_ops.py`
-
-| Kind | Symbol | Doc |
-| --- | --- | --- |
-| func | `def iso_now()` |  |
-| func | `def append_memory_line(path, fact, tags)` | Append one timestamped fact, removing the empty scaffold marker. |
 
 ### `notebook_skills.py`
 
@@ -777,12 +745,14 @@ Suckers = skill pool.
 
 ## Who imports this
 
-**112** file(s) reference this package:
+**117** file(s) reference this package:
 
 - **`runtime/_cli_commands.py/`** · 1 file(s)
   - `runtime/_cli_commands.py`
 - **`runtime/adapters/`** · 1 file(s)
   - `runtime/adapters/mcp_client/bridge.py`
+- **`runtime/cli_acp.py/`** · 1 file(s)
+  - `runtime/cli_acp.py`
 - **`runtime/cli_code.py/`** · 1 file(s)
   - `runtime/cli_code.py`
 - **`runtime/cli_core.py/`** · 1 file(s)
@@ -802,24 +772,24 @@ Suckers = skill pool.
   - _… and 4 more_
 - **`runtime/evals/`** · 1 file(s)
   - `runtime/evals/multi_agent_benchmark.py`
-- **`runtime/execution/`** · 22 file(s)
+- **`runtime/execution/`** · 24 file(s)
   - `runtime/execution/all_skills/__init__.py`
   - `runtime/execution/all_skills/documents/__init__.py`
   - `runtime/execution/all_skills/presentations/__init__.py`
   - `runtime/execution/all_skills/spreadsheets/__init__.py`
   - `runtime/execution/arms/base.py`
-  - _… and 17 more_
+  - _… and 19 more_
 - **`runtime/memory/`** · 3 file(s)
   - `runtime/memory/cowork/recruitment.py`
   - `runtime/memory/cowork/runtime.py`
   - `runtime/memory/hemolymph/composer.py`
-- **`runtime/platform/`** · 32 file(s)
+- **`runtime/platform/`** · 33 file(s)
   - `runtime/platform/assets/skill_lifecycle.py`
   - `runtime/platform/config/_mcp_bootstrap.py`
   - `runtime/platform/config/builder.py`
   - `runtime/platform/lifecycle/demo.py`
   - `runtime/platform/plugins/automation.py`
-  - _… and 27 more_
+  - _… and 28 more_
 - **`runtime/research/`** · 2 file(s)
   - `runtime/research/pipeline.py`
   - `runtime/research/prefetch.py`
@@ -827,16 +797,16 @@ Suckers = skill pool.
   - `runtime/safety/evolution/_recipes_evidence.py`
   - `runtime/safety/evolution/auto_trigger.py`
   - `runtime/safety/evolution/auto_verifier.py`
-  - `runtime/safety/evolution/browser_desktop_quality.py`
+  - `runtime/safety/evolution/certifications/browser_desktop_quality.py`
   - `runtime/safety/evolution/runtime_deployment.py`
   - _… and 3 more_
-- **`runtime/sensing/`** · 27 file(s)
+- **`runtime/sensing/`** · 28 file(s)
+  - `runtime/sensing/gateway/_agent_world_cloud_routes.py`
   - `runtime/sensing/gateway/_agent_world_helpers.py`
+  - `runtime/sensing/gateway/_agent_world_market_routes.py`
   - `runtime/sensing/gateway/_computer_appshot_routes.py`
   - `runtime/sensing/gateway/_computer_observe_routes.py`
-  - `runtime/sensing/gateway/_evolution_ops_proposal_endpoints.py`
-  - `runtime/sensing/gateway/_meta_mentions.py`
-  - _… and 22 more_
+  - _… and 23 more_
 - **`runtime/tour.py/`** · 1 file(s)
   - `runtime/tour.py`
 

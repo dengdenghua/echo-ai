@@ -192,6 +192,7 @@ describe("DingTalk unified organization hub helpers", () => {
 
 describe("DingTalk unified organization hub UI", () => {
   beforeEach(() => {
+    localStorage.clear();
     vi.resetAllMocks();
     mocks.user = { user_id: "owner", username: "Owner", roles: ["admin"] };
     mocks.listOrgs.mockResolvedValue([sampleOrg]);
@@ -391,5 +392,28 @@ describe("DingTalk unified organization hub UI", () => {
       );
     });
     expect(overviewBtn).toHaveAttribute("aria-current", "page");
+  });
+
+  it("collapses and re-expands the organization directory sidebar", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(
+      <>
+        <LocationSpy />
+        <OrganizationsPage />
+      </>,
+      { locale: "zh-CN", initialRoute: "/workspace/organizations" },
+    );
+
+    expect(await screen.findByTestId("org-directory-sidebar")).toBeVisible();
+    expect(screen.queryByTestId("org-sidebar-expand")).toBeNull();
+
+    await user.click(screen.getByTestId("org-sidebar-collapse"));
+    expect(screen.queryByTestId("org-directory-sidebar")).toBeNull();
+    const expandBtn = screen.getByTestId("org-sidebar-expand");
+    expect(expandBtn).toHaveAccessibleName("展开侧栏 (Ctrl/⌘+B)");
+
+    await user.click(expandBtn);
+    expect(await screen.findByTestId("org-directory-sidebar")).toBeVisible();
+    expect(screen.queryByTestId("org-sidebar-expand")).toBeNull();
   });
 });

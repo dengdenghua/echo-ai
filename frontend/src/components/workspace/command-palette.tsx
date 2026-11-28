@@ -9,6 +9,7 @@ import {
   FolderIcon,
   GlobeIcon,
   KeyboardIcon,
+  LayoutGridIcon,
   MessageSquarePlusIcon,
   MonitorSmartphoneIcon,
   PlugIcon,
@@ -43,6 +44,7 @@ import { ORG_COPY } from "@/core/organizations/copy";
 import { creationCopy } from "@/core/i18n/locales/asset-creation";
 import { desktopCopy } from "@/core/workspace/desktop-navigation";
 import { BROWSER_WORKSPACE_ROUTE } from "@/core/workspace/sidebar-routing";
+import { WORKBENCH_HOME_ROUTE } from "@/core/workspace/workbench-application";
 import { useGlobalShortcuts } from "@/hooks/use-global-shortcuts";
 
 export function CommandPalette() {
@@ -114,6 +116,14 @@ export function CommandPalette() {
   );
   const PAGE_ITEMS = useMemo(
     () => [
+      {
+        id: "workbench",
+        to: WORKBENCH_HOME_ROUTE,
+        label: desktopCopy(locale).workbench,
+        icon: LayoutGridIcon,
+        keywords:
+          "workbench workspace apps projects design paper trading web 工作台 自建网页 项目 设计 炒股 应用",
+      },
       {
         id: "organizations",
         to: "/workspace/organizations",

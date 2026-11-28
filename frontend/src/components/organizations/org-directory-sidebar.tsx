@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { SidebarCollapseButton } from "@/components/workspace/sidebar-collapse-button";
 import type { Organization } from "@/core/organizations/api";
 import type { OrgCopy } from "@/core/organizations/copy";
 import { cn } from "@/lib/utils";
@@ -80,6 +81,7 @@ export function OrgDirectorySidebar({
   onSelectView,
   onSelectOrg,
   onSelectOverview,
+  onCollapse,
 }: {
   organizations: Organization[];
   selectedOrgId: string;
@@ -91,9 +93,11 @@ export function OrgDirectorySidebar({
   onSelectView: (view: OrgHubView) => void;
   onSelectOrg: (orgId: string, section?: OrgSection) => void;
   onSelectOverview?: () => void;
+  onCollapse?: () => void;
 }) {
   return (
     <aside
+      data-testid="org-directory-sidebar"
       aria-label={copy.directory}
       className="flex w-full shrink-0 flex-col border-b border-border bg-muted/20 md:h-full md:w-64 md:overflow-y-auto md:border-b-0 md:border-r"
     >
@@ -104,18 +108,27 @@ export function OrgDirectorySidebar({
           </span>
           <span className="truncate text-sm font-semibold">{copy.hubTitle}</span>
         </div>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          disabled={refreshing}
-          aria-label={copy.refresh}
-          onClick={onRefresh}
-        >
-          <RefreshCwIcon
-            className={cn("size-3.5", refreshing && "animate-spin")}
-          />
-        </Button>
+        <div className="flex shrink-0 items-center gap-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            disabled={refreshing}
+            aria-label={copy.refresh}
+            onClick={onRefresh}
+          >
+            <RefreshCwIcon
+              className={cn("size-3.5", refreshing && "animate-spin")}
+            />
+          </Button>
+          {onCollapse ? (
+            <SidebarCollapseButton
+              open
+              onToggle={onCollapse}
+              testId="org-sidebar-collapse"
+            />
+          ) : null}
+        </div>
       </div>
 
       <div className="space-y-0.5 p-2">

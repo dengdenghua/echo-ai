@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
@@ -26,7 +27,11 @@ from runtime.memory.cowork.async_work import AsyncTask, AsyncWorkStore
 from runtime.memory.cowork.context_view import materialize_messages, resolve_view
 from runtime.memory.cowork.group_store import GroupStore
 from runtime.memory.cowork.nominate import CompetenceStore, tokenize
-from runtime.safety.approval.cancellation import current_cancellation_token
+from runtime.safety.approval.cancellation import (
+    CancellationSource,
+    current_cancellation_token,
+    scoped_cancellation,
+)
 
 _LOG = logging.getLogger("echo.cowork.async_runner")
 
@@ -87,6 +92,7 @@ class AsyncWorkRunner:
         self._last_recovered: dict[str, int] = {"requeued": 0, "failed": 0}
         self._last_ran_count = 0
         self._last_concurrency = 0
+        self._active_sources: set[CancellationSource] = set()
 
     @property
     def running(self) -> bool:
@@ -184,8 +190,19 @@ class AsyncWorkRunner:
         if claimed is None:
             return False
         task = claimed
+        started_at = time.monotonic()
+        max_task_seconds = max(60.0, self._recover_stale_seconds)
+        stop_source = CancellationSource(parent=parent)
+        with self._state_lock:
+            self._active_sources.add(stop_source)
+
+        def _renew_claim() -> bool:
+            if time.monotonic() - started_at > max_task_seconds:
+                return False
+            return bool(self._store.heartbeat(task.task_id, expected_attempt=task.attempts))
+
         guard = ExecutionClaimGuard(
-            lambda: self._store.heartbeat(task.task_id, expected_attempt=task.attempts),
+            _renew_claim,
             interval_s=min(30.0, self._recover_stale_seconds / 3),
         )
 
@@ -194,12 +211,14 @@ class AsyncWorkRunner:
         def cancel_claim(reason: str) -> None:
             self._store.cancel_claim(task.task_id, expected_attempt=task.attempts, reason=reason)
 
-        unlink = parent.on_cancelled(cancel_claim)
+        unlink = stop_source.token.on_cancelled(cancel_claim)
         try:
-            with guard.scope():
+            with scoped_cancellation(stop_source.token), guard.scope():
                 return self._run_claimed(task, guard)
         finally:
             unlink()
+            with self._state_lock:
+                self._active_sources.discard(stop_source)
 
     def _run_claimed(self, task: AsyncTask, guard: ExecutionClaimGuard) -> bool:
         try:
@@ -285,18 +304,25 @@ class AsyncWorkRunner:
         staged = self._store.staged_older_than(
             max_age_seconds=self._recover_stale_seconds,
         )
+        stale_working = self._store.working_older_than(
+            max_age_seconds=self._recover_stale_seconds,
+            min_attempts=self._max_attempts,
+        )
         recovered = self._store.recover_stale_working(
             max_age_seconds=self._recover_stale_seconds,
             max_attempts=self._max_attempts,
         )
-        for task in staged:
+        for task, default_msg in (
+            *((item, "task staging did not complete") for item in staged),
+            *((item, "task abandoned after repeated worker restarts") for item in stale_working),
+        ):
             current = self._store.get(task.task_id)
             if current is None or current.status != "failed":
                 continue
             self._notify_completion(
                 current,
                 success=False,
-                result=current.result or "task staging did not complete",
+                result=current.result or default_msg,
             )
         if recovered.get("requeued") or recovered.get("failed"):
             _LOG.warning("async runner recovered stale tasks: %s", recovered)
@@ -346,6 +372,10 @@ class AsyncWorkRunner:
     def stop(self, timeout: float = 5.0) -> None:
         self._stop.set()
         self._wake.set()
+        with self._state_lock:
+            active_sources = list(self._active_sources)
+        for source in active_sources:
+            source.cancel(reason="async runner stopped")
         if self._thread is not None:
             self._thread.join(timeout=timeout)
             self._thread = None

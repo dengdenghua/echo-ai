@@ -57,6 +57,37 @@ const lineNumberTransformer: ShikiTransformer = {
   },
 };
 
+const _HIGHLIGHT_HTML_CACHE_MAX = 200;
+const _HIGHLIGHT_HTML_CACHE = new Map<string, string>();
+
+function highlightCacheKey(
+  theme: string,
+  showLineNumbers: boolean,
+  language: string,
+  code: string,
+): string {
+  return `${theme}\0${showLineNumbers ? "1" : "0"}\0${language}\0${code}`;
+}
+
+function getCachedSanitizedHighlight(key: string): string | undefined {
+  const hit = _HIGHLIGHT_HTML_CACHE.get(key);
+  if (hit === undefined) return undefined;
+  // Refresh LRU order on read.
+  _HIGHLIGHT_HTML_CACHE.delete(key);
+  _HIGHLIGHT_HTML_CACHE.set(key, hit);
+  return hit;
+}
+
+function setCachedSanitizedHighlight(key: string, html: string): void {
+  if (_HIGHLIGHT_HTML_CACHE.has(key)) {
+    _HIGHLIGHT_HTML_CACHE.delete(key);
+  } else if (_HIGHLIGHT_HTML_CACHE.size >= _HIGHLIGHT_HTML_CACHE_MAX) {
+    const oldest = _HIGHLIGHT_HTML_CACHE.keys().next().value;
+    if (oldest !== undefined) _HIGHLIGHT_HTML_CACHE.delete(oldest);
+  }
+  _HIGHLIGHT_HTML_CACHE.set(key, html);
+}
+
 export async function highlightCode(
   code: string,
   language: BundledLanguage,
@@ -148,7 +179,15 @@ export const CodeBlock = ({
   const { t } = useI18n();
   const isDark = resolvedTheme === "dark";
   const shikiTheme = isDark ? "one-dark-pro" : "one-light";
-  const [html, setHtml] = useState<string>("");
+  const cacheKey = highlightCacheKey(
+    shikiTheme,
+    showLineNumbers,
+    language,
+    code,
+  );
+  const [html, setHtml] = useState<string>(() =>
+    !isStreaming ? (getCachedSanitizedHighlight(cacheKey) ?? "") : "",
+  );
   const [wrap, setWrap] = useLocalStorage("echo:code-block-wrap", true);
   const mountedRef = useRef(false);
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -174,10 +213,20 @@ export const CodeBlock = ({
       highlightTimerRef.current = null;
     }
 
+    if (!isStreaming) {
+      const cached = getCachedSanitizedHighlight(cacheKey);
+      if (cached !== undefined) {
+        setHtml(cached);
+        return;
+      }
+    }
+
     const requestId = ++highlightRequestRef.current;
     const applyHighlight = (result: string) => {
+      const clean = DOMPurify.sanitize(result);
+      setCachedSanitizedHighlight(cacheKey, clean);
       if (mountedRef.current && highlightRequestRef.current === requestId) {
-        setHtml(result);
+        setHtml(clean);
       }
     };
 
@@ -216,7 +265,7 @@ export const CodeBlock = ({
         highlightTimerRef.current = null;
       }
     };
-  }, [code, language, showLineNumbers, isStreaming, shikiTheme]);
+  }, [cacheKey, code, language, showLineNumbers, isStreaming, shikiTheme]);
 
   const showHighlighted = !!html;
   const streamingHeader = isStreaming && !showHighlighted;
@@ -281,8 +330,8 @@ export const CodeBlock = ({
               aria-label={`${language} · ${wrap ? t.streaming.codeBlockWrap : t.streaming.codeBlockScroll}`}
               data-testid="code-block-scroll"
               onKeyDown={horizontalScrollKey}
-              // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized via DOMPurify (audit C3/M4).
-              dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(html) }}
+              // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized via DOMPurify before state/cache insertion.
+              dangerouslySetInnerHTML={{ __html: html }}
             />
           ) : isStreaming ? (
             <div

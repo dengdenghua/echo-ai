@@ -36,6 +36,8 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from runtime.platform.io.sqlite import connect_wal
+
 from ._image_semantic_vectors import (
     _blob_to_vec,
     _compute_dhash,
@@ -168,7 +170,7 @@ def face_capable() -> bool:
 
 def _open(path: Path):
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(path))
+    conn = connect_wal(str(path))
     try:
         conn.execute(
             "CREATE TABLE IF NOT EXISTS image_clip (path TEXT PRIMARY KEY, clip_embedding BLOB)"
@@ -380,7 +382,7 @@ def _load_clip_rows(db_path: Path) -> list[tuple[str, list[float]]]:
     if not db_path.exists():
         return []
     try:
-        conn = sqlite3.connect(str(db_path))
+        conn = connect_wal(str(db_path))
         try:
             rows = conn.execute("SELECT path, clip_embedding FROM image_clip").fetchall()
         finally:
@@ -466,7 +468,7 @@ def group_faces(
     if not path.exists():
         return None
     try:
-        conn = sqlite3.connect(str(path))
+        conn = connect_wal(str(path))
         try:
             rows = conn.execute(
                 "SELECT path, face_index, face_embedding FROM image_faces"
@@ -531,7 +533,7 @@ def search_face(
     if not path.exists():
         return None
     try:
-        conn = sqlite3.connect(str(path))
+        conn = connect_wal(str(path))
         try:
             rows = conn.execute(
                 "SELECT path, face_embedding FROM image_faces ORDER BY path"
@@ -584,7 +586,7 @@ def _read_db(db_path, *, table: str, columns: str):
     if not path.exists():
         return None
     try:
-        conn = sqlite3.connect(str(path))
+        conn = connect_wal(str(path))
         try:
             return conn.execute(query).fetchall()
         finally:
@@ -698,7 +700,7 @@ def ocr_image(
     if text:
         path = Path(db_path) if db_path is not None else _DEFAULT_DB
         try:
-            conn = sqlite3.connect(str(path))
+            conn = connect_wal(str(path))
             try:
                 conn.execute(
                     "INSERT OR REPLACE INTO image_ocr VALUES (?, ?)",

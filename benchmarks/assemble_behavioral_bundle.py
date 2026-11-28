@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from benchmarks.eval_harness import write_behavioral_bundle
-from runtime.safety.evolution.behavioral_surpass_evidence import (
+from runtime.safety.evolution.certifications.behavioral_surpass_evidence import (
     compute_behavioral_surpass_evidence,
 )
 

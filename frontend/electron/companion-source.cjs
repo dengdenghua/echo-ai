@@ -17,7 +17,8 @@ async function readTasks(contents,devURL){
   const body=await response.json();
   if(!Array.isArray(body.items)&&!Array.isArray(body.tasks))throw Error("Invalid task snapshot");
   let user={};try{user=JSON.parse(sessionStorage.getItem("echo_user")||"{}")}catch{}
-  return {connected:true,scope:String(user?.actor_id||user?.user_id||body.filters?.owner_id||"local"),
+  let assistantName="";try{assistantName=(localStorage.getItem("echo.assistant-name")||"").trim().slice(0,48)}catch{}
+  return {connected:true,assistantName,scope:String(user?.actor_id||user?.user_id||body.filters?.owner_id||"local"),
    quiet:Boolean(document.fullscreenElement||document.querySelector(".tv-player")),
    streams:typeof window.echoCompanionActivity==="function"?window.echoCompanionActivity():[],
    items:(body.items||body.tasks).map(item=>{const t=item.task_run||item;return {task_run:{task_id:t.task_id,thread_id:t.thread_id,status:t.status,title:String(t.title||"").slice(0,100),updated_at:t.updated_at,completed_at:t.completed_at,created_at:t.created_at,turn_id:t.metadata?.turn_id},lease_health:{state:item.lease_health?.state}}})};
@@ -43,7 +44,7 @@ async function openConversation(win,devURL,threadId){
     if(input()){input().focus();return true;}
    }
    return false;
-  }else{const target="#/workspace/realtime/"+(id||"new");
+  }else{const target=id?"#/workspace/realtime/"+id:"#/workspace/realtime/echo-assistant?agent=echo";
    if(location.hash!==target)location.hash=target;
    else document.querySelector('[contenteditable="true"],textarea')?.focus();
   }
@@ -51,4 +52,3 @@ async function openConversation(win,devURL,threadId){
  })()`,true);
 }
 module.exports={readTasks,openConversation,trustedMainURL};
-

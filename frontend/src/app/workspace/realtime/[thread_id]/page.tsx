@@ -424,14 +424,14 @@ function RealtimePageContent({
   // persona. Runtime focus events still take precedence by marking the tab as
   // touched before this passive defaulting effect can run.
   useEffect(() => {
-    if (boundProjectQuery.isPending || agentWorkbenchTabTouched) return;
+    if (boundProjectQuery.isLoading || agentWorkbenchTabTouched) return;
     setAgentWorkbenchTab(
       preferredWorkbenchTab(effectiveAgentId, Boolean(boundProjectQuery.data)),
     );
   }, [
     agentWorkbenchTabTouched,
     boundProjectQuery.data,
-    boundProjectQuery.isPending,
+    boundProjectQuery.isLoading,
     effectiveAgentId,
     setAgentWorkbenchTab,
     threadId,
@@ -1398,7 +1398,7 @@ function RealtimePageContent({
                     }
                     rightPanelMenu={
                       <RightPanelMenu
-                        key={threadId}
+                        key={`right-panel:${threadId}`}
                         threadId={threadId}
                         workbenchTab={agentWorkbenchTab}
                         onRestoreWorkbench={selectAgentWorkbenchTab}
@@ -1563,7 +1563,7 @@ function RealtimePageContent({
                     modelName={settings.context.model_name}
                     selectedExecutionEngine={selectedExecutionEngine}
                     isStopping={isStopping}
-                    handleSubmit={handleSubmit}
+                    handleSubmit={handleSubmit} onPrefillTemplate={setComposerSeed}
                     chatInput={
                       <RealtimeChatInput
                         threadId={threadId}

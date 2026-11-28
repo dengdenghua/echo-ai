@@ -3,10 +3,10 @@ from __future__ import annotations
 from pathlib import Path
 
 from runtime.memory.control_sessions import ControlSessionStore
-from runtime.safety.evolution.kimi_swarm_certification import (
+from runtime.safety.evolution.certifications.kimi_swarm_certification import (
     compute_kimi_swarm_certification,
 )
-from runtime.safety.evolution.kimi_swarm_load_test import (
+from runtime.safety.evolution.certifications.kimi_swarm_load_test import (
     KimiSwarmLoadTestConfig,
     run_kimi_swarm_load_test,
 )

@@ -252,7 +252,7 @@ def _deterministic_plugin_policy_coverage(monkeypatch):
     Pinning a ready report keeps those tests asserting gate logic. Tests that
     care about the not-ready branch stub the coverage themselves.
     """
-    from runtime.safety.evolution import permission_sandbox_quality as _psq
+    from runtime.safety.evolution.certifications import permission_sandbox_quality as _psq
 
     monkeypatch.setattr(
         _psq,

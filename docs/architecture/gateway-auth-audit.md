@@ -15,7 +15,6 @@ identity. Client-supplied role and tenant headers do not grant these roles.
 | `/api/storage/*` | operator or admin | Proxies requests using the host storage token. |
 | `/api/a2a/*` | operator or admin | Uses a shared agent registry, credential references, and task store. |
 | Enterprise asset list and detail | operator or admin | Uses the host enterprise credential and configured tenant. |
-| `PUT /api/mix-config` | operator or admin | Changes process-wide model configuration. |
 | `POST /api/agent-market/from-subagent` | admin | Writes to the shared installed agent catalog. |
 
 Enterprise installation retains its existing admin check. Agent promotion
@@ -24,7 +23,7 @@ configured trusted local desktop exception. `require_auth=False` preserves
 development access. Merely running on a local machine does not bypass the
 role requirements when authentication is enabled.
 
-Model metadata and reading mix configuration remain available to authenticated
+Model metadata remains available to authenticated
 users. Journal reads pass the scope derived from the authenticated principal
 directly to the index query and statistics operations.
 

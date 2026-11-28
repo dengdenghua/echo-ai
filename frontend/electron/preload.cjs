@@ -38,6 +38,7 @@ const api = {
   isElectron: true,
   platform: process.platform,
   windowControlsOverlay: process.argv.includes("--echo-titlebar-overlay"),
+  useDevApiProxy: process.argv.includes("--echo-dev-api-proxy"),
   backendBaseURL: ipcRenderer.sendSync("backend:getBaseURLSync"),
 
   clipboard: { writeText: invoke("clipboard:writeText") },
@@ -111,6 +112,23 @@ const api = {
     // Auto-update (no-op when electron-updater is unavailable / non-packaged).
     checkForUpdate: () => ipcRenderer.send("app:check-for-update"),
     installUpdate: () => ipcRenderer.send("app:install-update"),
+  },
+
+  ...(process.platform === "win32" ? { voyagerApp: {
+    status: invoke("voyager-app:status"),
+    navigateMarketTab: invoke("voyager-app:navigateMarketTab"),
+    navigateMarketPage: invoke("voyager-app:navigateMarketPage"),
+    install: invoke("voyager-app:install"),
+    open: invoke("voyager-app:open"),
+    resize: invoke("voyager-app:resize"),
+    stop: invoke("voyager-app:stop"),
+  } } : {}),
+
+  hithinkMarket: {
+    status: invoke("hithink-market:status"),
+    authorize: invoke("hithink-market:authorize"),
+    daily: invoke("hithink-market:daily"),
+    disconnect: invoke("hithink-market:disconnect"),
   },
 
   desktop: {

@@ -12,6 +12,7 @@ import { withAgentAvatarVersion } from "@/core/agents/avatar";
 import { useI18n } from "@/core/i18n/hooks";
 import { isolatedExecutionCopy } from "@/core/i18n/locales/isolated-execution";
 import { memberAvatarsCopy } from "@/core/i18n/locales/member-avatars";
+import { workbenchUxCopy } from "@/core/i18n/locales/workbench-ux";
 import type { Agent } from "@/core/agents/types";
 import {
   normalizePermissionMode,
@@ -145,10 +146,10 @@ export interface ChatInputBoxProps {
   /** Expected execution kernel for this task. Model source remains independently
    * selectable: Echo uses per-thread model_name, Codex uses its scoped
    * server profile. */
-  executionEngine?: "echo" | "codex" | "opencode" | "codebuddy";
+  executionEngine?: "echo" | "codex" | "opencode" | "codebuddy" | "antigravity" | "dsh" | "acp";
   /** A unified model pick binds both model and execution engine. */
   onExecutionEngineChange?: (
-    engine: "echo" | "codex" | "opencode" | "codebuddy",
+    engine: "echo" | "codex" | "opencode" | "codebuddy" | "antigravity" | "dsh" | "acp",
   ) => void;
   /** That engine can answer now; null while checking. Hides the first-run line. */
   executionEngineReady?: boolean | null;
@@ -567,116 +568,122 @@ function ChatInputBoxImpl(props: ChatInputBoxProps) {
     (showWorkDirSegment ? 1 : 0) +
     (showModeSegment ? 1 : 0) +
     (statusTrailing ? 1 : 0);
-  // Keep the under-composer strip whenever the context ring is present so it
-  // can sit on the same row as the workspace control, right-aligned.
-  const showStatusStrip = statusSegmentCount > 0 || showContextWindow;
+  const uxCopy = workbenchUxCopy(locale);
+  // Keep the under-composer strip whenever the context ring is present or the
+  // shortcut hint can align cleanly beside the config capsule.
+  const showShortcutHint =
+    !showContextWindow && props.status !== "streaming" && !contextActions;
+  const showStatusStrip =
+    statusSegmentCount > 0 || showContextWindow || showShortcutHint;
 
   const contextStrip = showStatusStrip ? (
     <div
       data-testid="chat-status-strip"
       data-composer-context-strip={statusTrailing ? undefined : "true"}
-      className="flex min-h-8 flex-wrap items-center gap-x-2 px-2 pt-1.5 text-ui text-muted-foreground"
+      className="mt-1.5 flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1 px-1 text-ui text-muted-foreground"
     >
-      <div className="inline-flex max-w-full items-center gap-1.5 rounded-lg px-0.5 py-0.5">
-        {showAgentSegment ? (
-          <>
-            <div
-              className="inline-flex min-w-0 max-w-[124px] items-center gap-1.5 rounded-full px-2 py-1"
-              title={displayAgentLabel}
-            >
-              <span className="flex size-4 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted text-xs font-semibold text-muted-foreground">
-                {displayAgentAvatar ? (
-                  <img
-                    src={displayAgentAvatar}
-                    alt={displayAgentLabel}
-                    className="size-full object-cover"
-                  />
-                ) : displayAgentIcon ? (
-                  displayAgentIcon
-                ) : (
-                  displayAgentInitial
-                )}
-              </span>
-              <span className="truncate">{displayAgentLabel}</span>
-            </div>
-            {(showWorkDirSegment || showModeSegment || showGroupMembers) && (
-              <span
-                className="h-3 w-px shrink-0 bg-border/35"
-                aria-hidden="true"
-              />
-            )}
-          </>
-        ) : null}
-        {showWorkDirSegment ? (
-          <>
-            <div className="composer-workspace-control">
-              {workspaceControl ?? (
-                <WorkDirSelector
-                  threadId={threadId}
-                  designSpace={visibleProjectMode === "uxui"}
-                  workDir={workDir ?? ""}
-                  onWorkDirChange={onWorkDirChange}
-                  lockToCurrentThread={lockWorkDirToThread}
-                  onOpenWorkDirInNewTask={onOpenWorkDirInNewTask}
-                  variant="muted"
-                  chromeless
-                  location={workLocation}
+      {statusSegmentCount > 0 ? (
+        <div className="inline-flex max-w-full flex-wrap items-center gap-0.5 px-0.5 py-0.5 text-muted-foreground/85">
+          {showAgentSegment ? (
+            <>
+              <div
+                className="inline-flex min-w-0 max-w-[124px] items-center gap-1.5 rounded-full px-2 py-1"
+                title={displayAgentLabel}
+              >
+                <span className="flex size-4 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted text-xs font-semibold text-muted-foreground">
+                  {displayAgentAvatar ? (
+                    <img
+                      src={displayAgentAvatar}
+                      alt={displayAgentLabel}
+                      className="size-full object-cover"
+                    />
+                  ) : displayAgentIcon ? (
+                    displayAgentIcon
+                  ) : (
+                    displayAgentInitial
+                  )}
+                </span>
+                <span className="truncate">{displayAgentLabel}</span>
+              </div>
+              {(showWorkDirSegment || showModeSegment || showGroupMembers) && (
+                <span
+                  className="h-3 w-px shrink-0 bg-border/35"
+                  aria-hidden="true"
                 />
               )}
-            </div>
-          </>
-        ) : null}
-        {showModeSegment ? (
-          <>
-            {showWorkDirSegment ? (
-              <span
-                className="h-3 w-px shrink-0 bg-border/35"
-                aria-hidden="true"
+            </>
+          ) : null}
+          {showWorkDirSegment ? (
+            <>
+              <div className="composer-workspace-control">
+                {workspaceControl ?? (
+                  <WorkDirSelector
+                    threadId={threadId}
+                    designSpace={visibleProjectMode === "uxui"}
+                    workDir={workDir ?? ""}
+                    onWorkDirChange={onWorkDirChange}
+                    lockToCurrentThread={lockWorkDirToThread}
+                    onOpenWorkDirInNewTask={onOpenWorkDirInNewTask}
+                    variant="muted"
+                    chromeless
+                    location={workLocation}
+                  />
+                )}
+              </div>
+            </>
+          ) : null}
+          {showModeSegment ? (
+            <>
+              {showWorkDirSegment ? (
+                <span
+                  className="h-3 w-px shrink-0 bg-border/35"
+                  aria-hidden="true"
+                />
+              ) : null}
+              <ModeSelector
+                workDir={workDir ?? ""}
+                sessionId={threadId ?? "new"}
+                mode={visibleProjectMode}
+                labelOverrides={groupProjectModeLabels}
+                codeModeUnlocked={codeModeUnlocked}
+                readOnlyHint={projectReadOnlyHint}
+                chromeless
+                permissionLabel={permissionLabel}
+                onModeChange={changeProjectMode}
+                onUserModeChange={onProjectAgentModeUserChange}
+                onDetectionChange={onProjectDetectionChange}
+                onManualOverrideChange={onManualOverrideChange}
               />
-            ) : null}
-            <ModeSelector
-              workDir={workDir ?? ""}
-              sessionId={threadId ?? "new"}
-              mode={visibleProjectMode}
-              labelOverrides={groupProjectModeLabels}
-              codeModeUnlocked={codeModeUnlocked}
-              readOnlyHint={projectReadOnlyHint}
-              chromeless
-              permissionLabel={permissionLabel}
-              onModeChange={changeProjectMode}
-              onUserModeChange={onProjectAgentModeUserChange}
-              onDetectionChange={onProjectDetectionChange}
-              onManualOverrideChange={onManualOverrideChange}
-            />
-          </>
-        ) : null}
-        {showGroupMembers ? (
-          <>
-            {(showAgentSegment || showWorkDirSegment || showModeSegment) && (
-              <span
-                className="h-3 w-px shrink-0 bg-border/35"
-                aria-hidden="true"
-              />
-            )}
-            <GroupMemberAvatarStack members={props.mentionMembers!} />
-          </>
-        ) : null}
-        {statusTrailing ? (
-          <>
-            {(showAgentSegment ||
-              showWorkDirSegment ||
-              showModeSegment ||
-              showGroupMembers) && (
-              <span
-                className="h-3 w-px shrink-0 bg-border/35"
-                aria-hidden="true"
-              />
-            )}
-            {statusTrailing}
-          </>
-        ) : null}
-      </div>
-      <div className="ml-auto flex items-center gap-1">
+            </>
+          ) : null}
+          {showGroupMembers ? (
+            <>
+              {(showAgentSegment || showWorkDirSegment || showModeSegment) && (
+                <span
+                  className="h-3 w-px shrink-0 bg-border/35"
+                  aria-hidden="true"
+                />
+              )}
+              <GroupMemberAvatarStack members={props.mentionMembers!} />
+            </>
+          ) : null}
+          {statusTrailing ? (
+            <>
+              {(showAgentSegment ||
+                showWorkDirSegment ||
+                showModeSegment ||
+                showGroupMembers) && (
+                <span
+                  className="h-3 w-px shrink-0 bg-border/35"
+                  aria-hidden="true"
+                />
+              )}
+              {statusTrailing}
+            </>
+          ) : null}
+        </div>
+      ) : null}
+      <div className="ml-auto flex items-center gap-1.5">
         {contextActions}
         {showContextWindow ? (
           <ContextWindowBar
@@ -686,6 +693,13 @@ function ChatInputBoxImpl(props: ChatInputBoxProps) {
             onCompressContext={props.onCompressContext}
             segments={props.contextSegments}
           />
+        ) : showShortcutHint ? (
+          <span
+            data-testid="composer-shortcut-hint"
+            className="hidden pr-1 text-xs text-muted-foreground/80 opacity-0 transition-opacity duration-150 group-focus-within/composer:opacity-100 group-hover/composer:opacity-100 md:inline"
+          >
+            {uxCopy.sendShortcutHint}
+          </span>
         ) : null}
       </div>
     </div>
@@ -713,8 +727,10 @@ function ChatInputBoxImpl(props: ChatInputBoxProps) {
         executionEngine={props.executionEngine}
         engineReady={props.executionEngineReady}
       />
-      <ChatComposer {...props} />
-      {contextStrip}
+      <div className="group/composer">
+        <ChatComposer {...props} />
+        {contextStrip}
+      </div>
     </>
   );
 }

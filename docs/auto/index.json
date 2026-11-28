@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "generated_at": "2026-11-21T19:46:01+00:00",
-  "files_analyzed": 37,
+  "generated_at": "2026-11-28T14:43:05+00:00",
+  "files_analyzed": 34,
   "tree": [
     {
       "type": "doc",
@@ -138,11 +138,6 @@
           "children": [
             {
               "type": "doc",
-              "title": "🤖 Build Agent",
-              "path": "20-backend/26-agents/build-agent.md"
-            },
-            {
-              "type": "doc",
               "title": "🤖 Echo",
               "path": "20-backend/26-agents/echo.md"
             },
@@ -178,18 +173,8 @@
             },
             {
               "type": "doc",
-              "title": "🤖 Policy Test Member",
-              "path": "20-backend/26-agents/policy-test-member.md"
-            },
-            {
-              "type": "doc",
               "title": "🖥️ Raven",
               "path": "20-backend/26-agents/raven.md"
-            },
-            {
-              "type": "doc",
-              "title": "🤖 Research Agent",
-              "path": "20-backend/26-agents/research-agent.md"
             },
             {
               "type": "doc",

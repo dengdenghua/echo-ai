@@ -15,7 +15,8 @@ function createProjector(now=Date.now()){
  let scope="",seen=new Map(),notice=null,started=now;
  return {reset(){scope="";seen.clear();notice=null;started=Date.now();},
  update(snapshot,at=Date.now()){
-  if(!snapshot?.connected){notice=null;return {status:snapshot?.signedOut?"signed_out":"offline",mood:"offline",label:LABELS[snapshot?.signedOut?"signed_out":"offline"],title:"",threadId:"",activeCount:0};}
+  const assistantName=bounded(snapshot?.assistantName,48)||"Echo";
+  if(!snapshot?.connected){notice=null;return {status:snapshot?.signedOut?"signed_out":"offline",mood:"offline",assistantName,label:LABELS[snapshot?.signedOut?"signed_out":"offline"],title:"",threadId:"",activeCount:0};}
   if(scope!==snapshot.scope){scope=snapshot.scope;seen.clear();notice=null;started=at;}
   const durable=(snapshot.items||[]).slice(0,500), covered=new Set(durable.flatMap(i=>{const t=i.task_run||i;return [t.task_id,t.turn_id]}));
   const streams=(snapshot.streams||[]).slice(0,100).filter(t=>!covered.has(t.task_id));
@@ -27,10 +28,9 @@ function createProjector(now=Date.now()){
   seen=new Map(rows.map(t=>[t.id,t.status]));
   const status=selected?.status||"idle";
   const phase=selected?.phase;
-  return {status,phase,mood:status==="running"&&phase==="thinking"?"thinking":mood(status),label:status==="running"&&phase==="thinking"?"正在思考":LABELS[status]||LABELS.unknown,title:selected?.title||"",threadId:selected?.threadId||"",taskId:selected?.id||"",eventKey:selected?[selected.id,selected.status,selected.outcomeAt].join("|"):"",activeCount:live.length};
+  return {status,phase,assistantName,mood:status==="running"&&phase==="thinking"?"thinking":mood(status),label:status==="running"&&phase==="thinking"?"正在思考":LABELS[status]||LABELS.unknown,title:selected?.title||"",threadId:selected?.threadId||"",taskId:selected?.id||"",eventKey:selected?[selected.id,selected.status,selected.outcomeAt].join("|"):"",activeCount:live.length};
  }};
 }
 function clampBounds(bounds,area){return {x:Math.round(Math.max(area.x,Math.min(bounds.x,area.x+Math.max(0,area.width-bounds.width)))),y:Math.round(Math.max(area.y,Math.min(bounds.y,area.y+Math.max(0,area.height-bounds.height)))),width:bounds.width,height:bounds.height};}
 function safeThread(value){return typeof value==="string"&&/^[a-zA-Z0-9_-]{1,160}$/.test(value)?value:"";}
 module.exports={createProjector,clampBounds,normalizeTask,safeThread};
-

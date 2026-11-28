@@ -1,5 +1,5 @@
-import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -10,7 +10,9 @@ import {
 import { untypedApi } from "@/core/api/request";
 import { useI18n } from "@/core/i18n/hooks";
 import { creationCopy } from "@/core/i18n/locales/asset-creation";
+import { EchoEntityIcon } from "@/core/icons/echo-entity-icon";
 import { PersonalAppViewer, type PersonalAppInfo } from "./personal-app-viewer";
+import { usePersonalApps } from "./use-personal-apps";
 
 export function PersonalAppsPanel({
   searchQuery = "",
@@ -20,14 +22,7 @@ export function PersonalAppsPanel({
   const { locale } = useI18n();
   const copy = creationCopy(locale);
   const [selected, setSelected] = useState<PersonalAppInfo | null>(null);
-  const catalog = useQuery({
-    queryKey: ["personal-apps"],
-    queryFn: () =>
-      untypedApi.get<{ apps: PersonalAppInfo[] }>("/api/personal-apps", {
-        reason:
-          "Independent personal-app catalog with app-scoped bridge permissions.",
-      }),
-  });
+  const catalog = usePersonalApps(true);
   const page = useQuery({
     queryKey: ["personal-app-document", selected?.id],
     enabled: selected !== null,
@@ -54,6 +49,10 @@ export function PersonalAppsPanel({
       .includes(searchQuery.trim().toLowerCase()),
   );
 
+  if (!catalog.isError && apps.length === 0) {
+    return null;
+  }
+
   return (
     <section className="mb-5 space-y-3" aria-label={copy.myApps}>
       <div className="flex items-center justify-between gap-2">
@@ -68,18 +67,30 @@ export function PersonalAppsPanel({
         </Button>
       </div>
       {catalog.isError ? <p role="alert">{copy.error}</p> : null}
-      {!catalog.isPending && !catalog.isError && apps.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{copy.empty}</p>
-      ) : null}
       <div className="grid gap-3 sm:grid-cols-2">
         {apps.map((item) => (
           <div
             key={item.id}
             className="flex items-center gap-3 rounded-lg border p-3"
           >
+            <EchoEntityIcon
+              id={item.app.id}
+              name={item.app.name}
+              tags={[item.app.description]}
+              kind="app"
+              size="lg"
+            />
             <div className="min-w-0 flex-1">
-              <h4 className="font-medium">{item.app.name}</h4>
-              <p className="text-sm text-muted-foreground">
+              <div className="flex items-center gap-2">
+                <h4 className="truncate font-medium">{item.app.name}</h4>
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  v{item.app.version}
+                </span>
+              </div>
+              <p
+                title={item.app.description}
+                className="truncate text-sm text-muted-foreground"
+              >
                 {item.app.description}
               </p>
             </div>

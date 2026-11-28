@@ -6,7 +6,13 @@ export type ExecutionEnginePreference = "auto" | ExecutionEngine;
 export function executionEnginePreference(
   value: unknown,
 ): ExecutionEnginePreference {
-  return value === "codex" || value === "echo" || value === "opencode" || value === "codebuddy"
+  return value === "codex" ||
+    value === "echo" ||
+    value === "opencode" ||
+    value === "codebuddy" ||
+    value === "antigravity" ||
+    value === "dsh" ||
+    value === "acp"
     ? value
     : "auto";
 }

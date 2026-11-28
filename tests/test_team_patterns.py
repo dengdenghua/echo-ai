@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from runtime.execution.agents.team_patterns import (
     is_coordinator_followup,
+    is_diagnostic_query,
     is_explicit_group_work_request,
     pattern_member_role,
     requires_coordinated_execution,
@@ -133,3 +134,12 @@ def test_adversarial_roles_are_stable_and_bounded() -> None:
         "alternative",
         "alternative",
     ]
+
+
+def test_diagnostic_questions_stay_focused_and_never_require_repair() -> None:
+    for q in ("什么原因", "为什么报错了", "怎么回事", "what went wrong"):
+        assert is_diagnostic_query(q) is True
+        decision = select_team_pattern(q, mode="cluster", member_count=4)
+        assert decision.spec.execution == "focused"
+    assert is_diagnostic_query("继续") is False
+    assert is_diagnostic_query("什么原因，顺便修复并测试") is False

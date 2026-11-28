@@ -111,7 +111,25 @@ import {
   resolveHubTalentView,
 } from "./agent-world-unified";
 
+const apiGetMock = vi.hoisted(() => vi.fn());
+vi.mock("@/core/api/request", async (original) => ({
+  ...(await original()),
+  apiGet: apiGetMock,
+}));
+const hubPluginsMock = vi.hoisted(() => ({
+  hubListPlugins: vi.fn(),
+  hubChangeLifecycle: vi.fn(),
+}));
+vi.mock("@/core/plugins/api", () => hubPluginsMock);
+
 beforeEach(() => {
+  apiGetMock.mockReset().mockResolvedValue({
+    engines: [],
+    checking_updates: false,
+    updates_checked_at: null,
+  });
+  hubPluginsMock.hubListPlugins.mockReset().mockResolvedValue([]);
+  hubPluginsMock.hubChangeLifecycle.mockReset();
   authState.current = undefined;
   listLocalAgentsMock.mockReset();
   listLocalAgentsMock.mockResolvedValue([]);
@@ -284,6 +302,21 @@ describe("HUB market shell", () => {
         .getAllByRole("tab")
         .map((tab) => tab.textContent?.trim()),
     ).toEqual(["应用", "插件", "技能"]);
+  });
+
+  it("opens the original Voyager installer in Echo while keeping the web analysis package separately managed", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(
+      <Routes>
+        <Route path="/workspace/agents" element={<SidebarProvider><AgentWorldUnified /></SidebarProvider>} />
+        <Route path="/workspace/securities" element={<LocationEcho />} />
+      </Routes>,
+      { initialRoute: "/workspace/agents?tab=applications", locale: "zh-CN" },
+    );
+    expect(await screen.findByRole("button", { name: /^Echo 行情分析 ·/ })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /^同花顺远航版/ }));
+    expect(await screen.findByTestId("redirect-location")).toHaveTextContent("/workspace/securities");
+    expect(agentWorldApiMocks.installCloudPlugin).not.toHaveBeenCalled();
   });
 
   it("maps HUB tabs cleanly and routes legacy agent deep links to Organization", () => {
@@ -614,5 +647,200 @@ describe("HUB market shell", () => {
     });
 
     expect(screen.queryByTestId("hub-market-navigation")).toBeNull();
+  });
+
+  it("handles cross-section search, filter pills, inline workbench updates, tab search reset, and local plugins in Plugins tab", async () => {
+    const user = userEvent.setup();
+    apiGetMock.mockResolvedValue({
+      engines: [
+        {
+          id: "antigravity",
+          name: "Antigravity CLI",
+          version: "1.5.15",
+          license: "Proprietary",
+          homepage: "https://antigravity.google/docs/cli/reference",
+          supported: true,
+          download_size: null,
+          state: "ready",
+          source: "system",
+          detected_version: "1.5.14",
+          latest_version: "1.5.15",
+          installed_version: null,
+          installed_size: null,
+          update_available: true,
+          can_uninstall: false,
+          job: null,
+        },
+      ],
+      checking_updates: false,
+      updates_checked_at: 1_700_000_000,
+    });
+    agentWorldApiMocks.fetchCloudInstalled.mockResolvedValue({
+      skills: [],
+      plugins: ["design"],
+      plugin_states: {
+        design: {
+          installed: true,
+          enabled: true,
+          lifecycle_state: "update_available",
+        },
+      },
+    });
+    hubPluginsMock.hubListPlugins.mockResolvedValue([
+      {
+        id: "clip_studio",
+        name: "AI 剪辑工坊",
+        version: "0.7.0",
+        description: "clip studio",
+        author: "Echo",
+        capabilities: [],
+        loaded: true,
+        installed: true,
+        started: true,
+        enabled: true,
+        optional: true,
+        dir: "",
+        dependencies: [],
+        state: "running",
+      },
+    ]);
+
+    renderWithProviders(
+      <SidebarProvider>
+        <AgentWorldUnified />
+      </SidebarProvider>,
+      {
+        initialRoute: "/workspace/agents?surface=chat&tab=applications",
+        locale: "zh-CN",
+      },
+    );
+
+    // Update badge sums workbench update (design) + engine update (antigravity) = 2
+    await waitFor(() =>
+      expect(screen.getByTestId("hub-apps-update-badge")).toHaveTextContent(
+        "2",
+      ),
+    );
+    expect(
+      await screen.findByRole("button", { name: "更新设计画布" }),
+    ).toBeVisible();
+
+    // Searching Antigravity matches Antigravity CLI without showing false "没有与 Antigravity 匹配的应用"
+    const searchInput = screen.getByTestId("agents-search-input");
+    await user.type(searchInput, "Antigravity");
+    expect(screen.getByTestId("engine-antigravity")).toBeVisible();
+    expect(screen.queryByText(/没有与“Antigravity”匹配的应用/)).toBeNull();
+    expect(screen.queryByTestId("hub-apps-empty-state")).toBeNull();
+
+    // Unknown search shows unified empty state with cross-tab jump links
+    await user.clear(searchInput);
+    await user.type(searchInput, "nonexistent-xyz");
+    const emptyState = await screen.findByTestId("hub-apps-empty-state");
+    expect(emptyState).toHaveTextContent("未找到与“nonexistent-xyz”匹配的应用或执行引擎。");
+    expect(
+      within(emptyState).getByRole("button", {
+        name: "在「插件」中搜索“nonexistent-xyz”",
+      }),
+    ).toBeVisible();
+
+    // Filtering by 可更新 shows only updatable items and clears query on normal tab switch
+    await user.clear(searchInput);
+    await user.click(screen.getByTestId("hub-apps-filter-updatable"));
+    expect(screen.getByTestId("engine-antigravity")).toBeVisible();
+    expect(screen.getByRole("button", { name: "更新设计画布" })).toBeVisible();
+
+    await user.type(searchInput, "temporary");
+    await user.click(screen.getByRole("tab", { name: "插件" }));
+    expect(screen.getByTestId("agents-search-input")).toHaveValue("");
+    expect(
+      await screen.findByTestId("optional-plugin-clip_studio"),
+    ).toBeVisible();
+  });
+
+  it("places knowledge_storage as 知识库 in 应用 with install & navigation and keeps it out of 插件", async () => {
+    const user = userEvent.setup();
+    let knowledgePlugin = {
+      id: "knowledge_storage",
+      name: "知识库",
+      display_name: "知识库",
+      version: "0.2.0",
+      description: "本地目录授权、中文全文检索与来源引用",
+      author: "Echo",
+      capabilities: [],
+      loaded: false,
+      installed: false,
+      started: false,
+      enabled: false,
+      optional: true,
+      dir: "",
+      dependencies: [],
+      state: "uninstalled",
+    };
+    hubPluginsMock.hubListPlugins.mockImplementation(async () => [
+      knowledgePlugin,
+    ]);
+    hubPluginsMock.hubChangeLifecycle.mockImplementation(async () => {
+      knowledgePlugin = {
+        ...knowledgePlugin,
+        installed: true,
+        enabled: true,
+        loaded: true,
+        started: true,
+        state: "running",
+      };
+    });
+
+    renderWithProviders(
+      <Routes>
+        <Route
+          path="/workspace/agents"
+          element={
+            <SidebarProvider>
+              <AgentWorldUnified />
+            </SidebarProvider>
+          }
+        />
+        <Route path="/workspace/storage" element={<LocationEcho />} />
+      </Routes>,
+      {
+        initialRoute: "/workspace/agents?surface=chat&tab=applications",
+        locale: "zh-CN",
+      },
+    );
+
+    const row = await screen.findByTestId("hub-app-plugin-knowledge_storage");
+    expect(row).toBeVisible();
+    expect(within(row).getByText("知识库")).toBeVisible();
+
+    const searchInput = screen.getByTestId("agents-search-input");
+    await user.type(searchInput, "知识库");
+    expect(row).toBeVisible();
+    expect(screen.queryByTestId("hub-apps-empty-state")).toBeNull();
+    await user.clear(searchInput);
+
+    await user.click(within(row).getByRole("button", { name: "安装知识库" }));
+    expect(hubPluginsMock.hubChangeLifecycle).toHaveBeenCalledWith(
+      "knowledge_storage",
+      "install",
+    );
+    await waitFor(() =>
+      expect(within(row).getByText("已安装 · v0.2.0")).toBeVisible(),
+    );
+
+    await user.click(screen.getByRole("tab", { name: "插件" }));
+    expect(
+      screen.queryByTestId("optional-plugin-knowledge_storage"),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: "应用" }));
+    const openRow = await screen.findByTestId(
+      "hub-app-plugin-knowledge_storage",
+    );
+    await user.click(
+      within(openRow).getByRole("button", { name: /知识库 · / }),
+    );
+    expect(await screen.findByTestId("redirect-location")).toHaveTextContent(
+      "/workspace/storage",
+    );
   });
 });

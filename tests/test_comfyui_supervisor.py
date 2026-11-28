@@ -37,6 +37,20 @@ def test_resolve_comfyui_command_uses_detected_home(monkeypatch, tmp_path) -> No
     ]
 
 
+def test_resolve_comfyui_command_prefers_windows_scripts_python(monkeypatch, tmp_path) -> None:
+    (tmp_path / "main.py").write_text("# comfy", encoding="utf-8")
+    win_py = tmp_path / ".venv" / "Scripts" / "python.exe"
+    win_py.parent.mkdir(parents=True)
+    win_py.write_text("", encoding="utf-8")
+    monkeypatch.setenv("ECHO_COMFYUI_HOME", str(tmp_path))
+
+    resolved = comfyui_supervisor.resolve_comfyui_command()
+    assert resolved is not None
+    argv, cwd = resolved
+    assert cwd == tmp_path
+    assert argv[0] == str(win_py)
+
+
 def test_start_and_stop_only_manage_owned_process(monkeypatch, tmp_path) -> None:
     fake = _FakeProcess()
     launched: list[tuple[list[str], str]] = []

@@ -18,6 +18,8 @@ import platform
 import sys
 from dataclasses import dataclass, field
 
+from .acp_catalog import MANAGED_ACP_SPECS as _MANAGED_ACP_SPECS
+
 MIRROR_BASE = "https://ai.echo-age.com/marketplace/engines"
 
 
@@ -201,3 +203,26 @@ ENGINES["codebuddy"] = EngineSpec(
     license="Proprietary",
     homepage="https://www.codebuddy.ai/",
 )
+ENGINES["antigravity"] = EngineSpec(
+    id="antigravity",
+    name="Antigravity CLI",
+    version="1.5.15",
+    license="Proprietary",
+    homepage="https://antigravity.google/docs/cli/reference",
+)
+ENGINES["dsh"] = EngineSpec(
+    id="dsh",
+    name="DeepSeek Harness (DSH)",
+    version="0.2.2-rc.5",
+    license="MIT",
+    homepage="https://github.com/deepseek-ai/deepseek-harness",
+)
+
+for _acp_spec in _MANAGED_ACP_SPECS.values():
+    ENGINES[_acp_spec.id] = EngineSpec(
+        id=_acp_spec.id,
+        name=_acp_spec.name,
+        version=_acp_spec.version,
+        license=_acp_spec.license,
+        homepage=_acp_spec.homepage,
+    )

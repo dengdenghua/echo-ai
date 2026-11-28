@@ -22,6 +22,7 @@ from typing import Any
 from runtime.platform.io import atomic_write_json
 from runtime.platform.io.transactional import path_transaction
 from runtime.platform.plugins import _cloud_catalog_support as _support
+from runtime.platform.plugins._cloud_catalog_entries import _BUNDLED_LAUNCHER_ITEM
 from runtime.platform.plugins._cloud_catalog_entries import (
     _FACTORY_WORKBENCH_APPS_BY_ID as _FACTORY_WORKBENCH_APPS_BY_ID,
 )
@@ -70,10 +71,15 @@ from runtime.platform.plugins._cloud_catalog_transactions import (
 from runtime.platform.plugins._cloud_catalog_validation import (
     CloudCatalogValidationMixin,
 )
+from runtime.platform.plugins.bundled_securities import bundled_digest
 from runtime.platform.plugins.catalog_provenance import (
     catalog_signature_path,
     load_catalog_signature,
     verify_marketplace_catalog,
+)
+from runtime.platform.plugins.codex_exclusions import (
+    is_host_exclusive_codex_plugin,
+    normalize_capability_base_id,
 )
 from runtime.platform.plugins.install_errors import (
     ContentPackUnavailableError as ContentPackUnavailableError,
@@ -225,6 +231,11 @@ class CloudCatalog(
                 self._cache_verified_remote(store, envelope)
         if store is None:
             store = self._load_mirror(require_trusted=not source_checkout)
+        # An offline desktop with no cached catalog can still show its
+        # compiled-in launcher. Never merge unsigned marketplace rows.
+        if store is None and self._kind == "plugins" and bundled_digest(_support.REPO):
+            store = {"items": [dict(_BUNDLED_LAUNCHER_ITEM)]}
+            self._catalog_trust = {"status": "bundled", "publisher_verified": False}
         if store is None:
             raise RuntimeError(f"cloud {self._kind} catalog unavailable or untrusted")
         self._store = store
@@ -248,9 +259,20 @@ class CloudCatalog(
     def items(self) -> list[dict[str, Any]]:
         items = list(self._load().get(self._list_key) or [])
         if self._kind == "plugins":
+            connector_bases = {
+                normalize_capability_base_id(i.get("plugin") or i.get("id"))
+                for i in items
+                if isinstance(i, dict) and i.get("kind") == "connector"
+            }
             catalog_items: list[dict[str, Any]] = []
             for raw_item in items:
                 if not isinstance(raw_item, dict):
+                    continue
+                if raw_item.get("source") == "codex" and (
+                    is_host_exclusive_codex_plugin(raw_item.get("plugin"))
+                    or normalize_capability_base_id(raw_item.get("plugin") or raw_item.get("id"))
+                    in connector_bases
+                ):
                     continue
                 item = dict(raw_item)
                 if not str(item.get("release_summary") or "").strip():

@@ -125,7 +125,7 @@ describe("realtime unified right panel contract", () => {
 
     const workbench = sourceBetween(
       secondaryPanelSource,
-      "<AgentWorkbenchPanel",
+      "<LazyAgentWorkbenchPanel",
       "onClose={closeAgentWorkbenchPanel}",
     );
     expect(workbench).toContain("showMachineScopeRail={false}");

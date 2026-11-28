@@ -10,6 +10,7 @@ import type { ClientRequest, IncomingMessage, ServerResponse } from "node:http";
 import path from "path";
 import fs from "fs";
 import { devSettings, devInstancePlugin } from "./scripts/dev-instance.mjs";
+import { createCompanionAssetsPlugin } from "./scripts/vite-companion-assets.mjs";
 
 const devInstance = devSettings(
   fileURLToPath(new URL("..", import.meta.url)),
@@ -198,6 +199,11 @@ export default defineConfig({
   },
   plugins: [
     devInstancePlugin("ai"),
+    createCompanionAssetsPlugin({
+      assetsDir: fileURLToPath(
+        new URL("./electron/companion-assets", import.meta.url),
+      ),
+    }),
     omitDuplicatePetAssetsFromWebBuild(),
     ...(process.env.ECHO_BUILD_TRACE === "1" ? [buildTracePlugin()] : []),
     react(),

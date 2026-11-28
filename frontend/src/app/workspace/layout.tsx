@@ -43,6 +43,8 @@ import {
   useConversationReturnRoute,
 } from "@/core/workspace/knowledge-application";
 import { KnowledgeApplicationLayout } from "@/components/workspace/knowledge-application-layout";
+import { isWorkbenchApplication } from "@/core/workspace/workbench-application";
+import { WorkbenchApplicationLayout } from "@/components/workspace/workbench/workbench-application-layout";
 
 const CommandPalette = lazy(() =>
   import("@/components/workspace/command-palette").then((m) => ({
@@ -157,6 +159,25 @@ export default function WorkspaceLayout() {
         <KnowledgeApplicationLayout returnTo={conversationReturn}>
           <WorkspaceRouteOutlet />
         </KnowledgeApplicationLayout>
+        {!framed && (
+          <Suspense fallback={null}>
+            <CommandPalette />
+          </Suspense>
+        )}
+      </SidebarProvider>
+    );
+  }
+  if (isWorkbenchApplication(pathname) && !embeddedWorkspace) {
+    return (
+      <SidebarProvider
+        className={`workspace-shell ${framed ? "h-full min-h-0" : "h-screen"} overflow-hidden`}
+        defaultOpen={false}
+        style={!framed ? { paddingTop: contentTopInset } : undefined}
+      >
+        <AttentionNotifierHost />
+        <WorkbenchApplicationLayout returnTo={conversationReturn}>
+          <WorkspaceRouteOutlet />
+        </WorkbenchApplicationLayout>
         {!framed && (
           <Suspense fallback={null}>
             <CommandPalette />

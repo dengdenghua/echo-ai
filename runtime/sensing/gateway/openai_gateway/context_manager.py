@@ -57,6 +57,20 @@ def _build_messages_for_llm(
     profile_section = render_profile_memories(_profile_memories_payload(intent))
     if profile_section:
         messages.insert(0, Message(role="system", content=profile_section))
+    personal_instructions = str(
+        (intent.user_context or {}).get("personal_instructions") or ""
+    ).strip()
+    if personal_instructions:
+        messages.insert(
+            0,
+            Message(
+                role="system",
+                content=f"User personal instructions:\n{personal_instructions[:2000]}",
+            ),
+        )
+    session_ref = str((intent.user_context or {}).get("session_reference_context") or "").strip()
+    if session_ref:
+        messages.insert(0, Message(role="system", content=session_ref))
     try:
         from runtime.core.cerebrum.thinking_mode import render_thinking_guidance
 
@@ -152,9 +166,36 @@ def _conversation_messages_payload(
         if not isinstance(item, dict):
             continue
         role = item.get("role")
+        if role not in ("system", "user", "assistant"):
+            continue
         content = item.get("content")
-        if role in ("system", "user", "assistant") and isinstance(content, str):
+        if isinstance(content, str):
             out.append({"role": role, "content": content})
+        elif isinstance(content, list):
+            text = _message_content_text(item).strip()
+            if text:
+                out.append({"role": role, "content": text})
+    return out
+
+
+def _conversation_messages_raw(intent: ParsedIntent) -> list[dict[str, Any]]:
+    payload = intent.user_context.get("conversation_messages", [])
+    if not isinstance(payload, list):
+        return []
+    out: list[dict[str, Any]] = []
+    for item in payload:
+        if not isinstance(item, dict):
+            continue
+        role = item.get("role")
+        if role not in ("system", "user", "assistant"):
+            continue
+        content = item.get("content")
+        if isinstance(content, str):
+            out.append({"role": role, "content": content})
+        elif isinstance(content, list):
+            blocks = [b for b in content if isinstance(b, dict)]
+            if blocks:
+                out.append({"role": role, "content": blocks})
     return out
 
 
@@ -163,11 +204,32 @@ def _conversation_messages_for_model(intent: ParsedIntent) -> list[Any]:
 
     messages = [
         Message(role=item["role"], content=item["content"])
-        for item in _conversation_messages_payload(intent)
+        for item in _conversation_messages_raw(intent)
     ]
-    if any(m.role == "user" for m in messages):
-        return messages
-    return [Message(role="user", content=intent.normalized_goal)]
+    if not any(m.role == "user" for m in messages):
+        messages = [Message(role="user", content=intent.normalized_goal)]
+    attachments = (intent.user_context or {}).get("attachments")
+    if isinstance(attachments, list) and attachments:
+        for idx in range(len(messages) - 1, -1, -1):
+            msg = messages[idx]
+            if msg.role != "user":
+                continue
+            if isinstance(msg.content, str):
+                try:
+                    from runtime.core.cerebrum._react_context_attachments import (
+                        _build_user_message_content,
+                    )
+
+                    enriched = _build_user_message_content(msg.content, attachments)
+                    if enriched:
+                        messages[idx] = Message(role="user", content=enriched)
+                except Exception as exc:  # noqa: BLE001
+                    logging.getLogger(__name__).debug(
+                        "attachment enrichment skipped in direct llm context: %s",
+                        exc,
+                    )
+            break
+    return messages
 
 
 def _profile_memories_payload(intent: ParsedIntent) -> list[str]:

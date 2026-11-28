@@ -55,6 +55,13 @@ datas += collect_data_files(
     includes=["execution/all_skills/**/*.py", "sensing/gateway/agent_market_sources/**/*.py"],
 )
 reflex_rules = repo_root / "data" / "reflex_rules.yaml"
+workbench = Path("extensions/workbench-apps/securities")
+record = Path("extensions/workbench-release-records/securities.json")
+datas += [
+    (str(repo_root / workbench / "app.json"), workbench.as_posix()),
+    (str(repo_root / workbench / "dist"), (workbench / "dist").as_posix()),
+    (str(repo_root / record), record.parent.as_posix()),
+]
 if reflex_rules.exists():
     datas.append((str(reflex_rules), "data"))
 

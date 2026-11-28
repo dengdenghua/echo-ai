@@ -266,7 +266,7 @@ tier: "core"
 
 ## Who imports this
 
-**241** file(s) reference this package:
+**260** file(s) reference this package:
 
 - **`runtime/adapters/`** · 7 file(s)
   - `runtime/adapters/integrations/local_auth/router.py`
@@ -288,27 +288,27 @@ tier: "core"
   - `runtime/core/nerves/reflex/actions.py`
   - `runtime/core/nerves/reflex/broadcast.py`
   - `runtime/core/nerves/reflex/tiers.py`
-- **`runtime/execution/`** · 36 file(s)
+- **`runtime/execution/`** · 42 file(s)
+  - `runtime/execution/acp_capabilities.py`
+  - `runtime/execution/acp_custom_roles.py`
+  - `runtime/execution/antigravity_roles.py`
   - `runtime/execution/codebuddy_roles.py`
   - `runtime/execution/codex_backend/_account_catalog.py`
-  - `runtime/execution/codex_backend/account.py`
-  - `runtime/execution/codex_backend/model_profile.py`
-  - `runtime/execution/codex_backend/role_runner.py`
-  - _… and 31 more_
-- **`runtime/memory/`** · 17 file(s)
+  - _… and 37 more_
+- **`runtime/memory/`** · 18 file(s)
+  - `runtime/memory/cowork/bot_bridge_store.py`
   - `runtime/memory/diagnostics/_trace_store_replay_storage.py`
   - `runtime/memory/diagnostics/_trace_store_storage.py`
   - `runtime/memory/diagnostics/_trace_store_task_runs.py`
   - `runtime/memory/hemolymph/composer.py`
-  - `runtime/memory/journal/_journal_base.py`
-  - _… and 12 more_
-- **`runtime/platform/`** · 25 file(s)
+  - _… and 13 more_
+- **`runtime/platform/`** · 28 file(s)
   - `runtime/platform/capabilities/permission_grants.py`
   - `runtime/platform/capabilities/service.py`
   - `runtime/platform/capabilities/tenant_context.py`
   - `runtime/platform/config/builder.py`
   - `runtime/platform/connectors/cli_profile.py`
-  - _… and 20 more_
+  - _… and 23 more_
 - **`runtime/projectos/`** · 7 file(s)
   - `runtime/projectos/_store_message_actions.py`
   - `runtime/projectos/_store_project_deletion.py`
@@ -323,13 +323,13 @@ tier: "core"
   - `runtime/safety/evolution/fitness.py`
   - `runtime/safety/evolution/proposal_ledger.py`
   - _… and 19 more_
-- **`runtime/sensing/`** · 109 file(s)
+- **`runtime/sensing/`** · 118 file(s)
   - `runtime/sensing/gateway/_agent_trace_router_stores.py`
   - `runtime/sensing/gateway/_agents_endpoints.py`
   - `runtime/sensing/gateway/_config_endpoints.py`
+  - `runtime/sensing/gateway/_config_endpoints_antigravity.py`
   - `runtime/sensing/gateway/_config_endpoints_codebuddy.py`
-  - `runtime/sensing/gateway/_config_endpoints_codex.py`
-  - _… and 104 more_
+  - _… and 113 more_
 - **`runtime/tentacle/`** · 5 file(s)
   - `runtime/tentacle/_dashboard_mcp_routes.py`
   - `runtime/tentacle/_dashboard_screen_routes.py`

@@ -162,6 +162,39 @@ def test_a_failed_update_keeps_the_previous_engine(engines_dir, monkeypatch):
     assert (release_folder(engines_dir, "codex") / "echo-engine.json").read_bytes() == before
 
 
+def test_incompatible_codex_update_fails_before_publish_and_keeps_previous(
+    engines_dir, monkeypatch
+):
+    from runtime.execution.codex_backend import feature_support
+    from runtime.execution.codex_backend.security import CodexSecurityError
+    from runtime.execution.engine_packages import installer as installer_module
+    from runtime.execution.engine_packages import releases
+
+    data = _codex_tarball()
+    artifact = _fake_codex(monkeypatch, data)
+    good, _ = _serving(data)
+    installer = EngineInstaller(fetch=good)
+    installer.install_now("codex")
+    before = (release_folder(engines_dir, "codex") / "echo-engine.json").read_bytes()
+
+    monkeypatch.setattr(releases, "verify", lambda *_args: None)
+    checked: list[str] = []
+
+    def fail_compat(exe: str) -> None:
+        checked.append(exe)
+        raise CodexSecurityError("unsafe effective Codex configuration: unknown feature")
+
+    monkeypatch.setattr(feature_support, "verify_codex_sidecar_compatibility", fail_compat)
+    spec = replace(ENGINES["codex"], version="0.999.0")
+    job = installer_module.InstallJob(engine="codex", version=spec.version)
+    installer._run(job, spec, artifact, verify=True)
+
+    assert len(checked) == 1
+    assert (job.state, job.error) == ("failed", "install_failed")
+    assert (release_folder(engines_dir, "codex") / "echo-engine.json").read_bytes() == before
+    assert not (engines_dir / ".staging").exists() or not any((engines_dir / ".staging").iterdir())
+
+
 def test_uninstall_removes_only_the_store_install(engines_dir, monkeypatch):
     data = _codex_tarball()
     _fake_codex(monkeypatch, data)

@@ -135,7 +135,10 @@ if (process.argv.includes("--check")) {
       );
       launch(
         process.execPath,
-        [electronCli, resolve(settings.frontendRoot, "electron/main.cjs")],
+        [
+          electronCli,
+          resolve(settings.frontendRoot, "electron/main.cjs"),
+        ],
         settings.frontendRoot,
       );
     }

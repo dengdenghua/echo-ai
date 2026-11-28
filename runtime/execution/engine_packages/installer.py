@@ -46,6 +46,8 @@ ALLOWED_HOSTS = frozenset(
         "github.com",
         "objects.githubusercontent.com",
         "release-assets.githubusercontent.com",
+        "storage.googleapis.com",
+        "antigravity-cli-auto-updater-974169037036.us-central1.run.app",
     }
 )
 _REDIRECTS = frozenset({301, 302, 303, 307, 308})
@@ -335,16 +337,23 @@ class EngineInstaller:
                 handle.write(b"0")
                 handle.flush()
                 versions._lock(handle, False)
+                from .acp_catalog import MANAGED_ACP_SPECS
                 from .baseline import capture
 
                 capture(root, job.engine)
                 spec = ENGINES[job.engine]
                 data = None
-                if update or job.engine == "codebuddy":
+                npm_engine = job.engine in {"codebuddy", "dsh"} or job.engine in MANAGED_ACP_SPECS
+                antigravity_engine = job.engine == "antigravity"
+                if update or npm_engine or antigravity_engine:
+                    from .updates import update_cache
+
                     data = latest(job.engine)
+                    with contextlib.suppress(OSError):
+                        update_cache().record_latest(root, job.engine, data["version"])
                     spec = (
                         replace(spec, version=data["version"])
-                        if job.engine == "codebuddy"
+                        if (npm_engine or antigravity_engine)
                         else native_spec(job.engine, data)
                     )
                 job.version = spec.version
@@ -352,36 +361,89 @@ class EngineInstaller:
                 if current and current.version == spec.version:
                     job.state = "done"
                     return
-                if job.engine == "codebuddy":
-                    self._run_codebuddy(job, data)
+                if npm_engine:
+                    self._run_npm_engine(job, data)
+                elif antigravity_engine:
+                    self._run_antigravity_engine(job, data)
                 else:
                     artifact = spec.artifact()
                     if artifact is None:
                         raise EngineInstallError("unsupported_platform")
                     job.total = artifact.size
                     self._run(job, spec, artifact, verify=True)
+        except EngineInstallError as exc:
+            _logger.warning("engine %s install failed: %s", job.engine, exc)
+            job.state, job.error = "failed", exc.code
         except Exception:
             _logger.exception("engine release preparation failed: %s", job.engine)
             job.state, job.error = "failed", "update_failed"
         finally:
             job.finished_at = time.time()
 
-    def _run_codebuddy(self, job, data):
-        from .releases import install_codebuddy
+    def _run_antigravity_engine(self, job, data):
+        from .releases import install_antigravity
 
         root = self._root()
-        staging = root / ".staging" / ("codebuddy-" + uuid.uuid4().hex)
+        staging = root / ".staging" / (job.engine + "-" + uuid.uuid4().hex)
+        staging.mkdir(parents=True)
+        try:
+            if shutil.disk_usage(staging).free < 512 * 1024**2:
+                raise EngineInstallError("disk_full")
+            job.state, job.source = "downloading", "upstream"
+
+            def progress(received: int) -> None:
+                job.received = received
+
+            entry, files = install_antigravity(
+                staging,
+                data,
+                self._fetch,
+                on_progress=progress,
+            )
+            job.state = "installing"
+            (staging / MANIFEST_NAME).write_text(
+                json.dumps(
+                    {
+                        "schema": MANIFEST_SCHEMA,
+                        "engine": job.engine,
+                        "version": data["version"],
+                        "platform": platform_key(),
+                        "source": "upstream",
+                        "integrity": data["integrity"],
+                        "entrypoint": entry,
+                        "files": files,
+                        "installed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                    },
+                    separators=(",", ":"),
+                ),
+                "utf-8",
+            )
+            versions.publish(root, job.engine, staging)
+            job.state = "done"
+        finally:
+            _remove_quietly(staging)
+
+    def _run_npm_engine(self, job, data):
+        from .releases import install_codebuddy, install_dsh, install_managed_acp
+
+        root = self._root()
+        staging = root / ".staging" / (job.engine + "-" + uuid.uuid4().hex)
         staging.mkdir(parents=True)
         try:
             if shutil.disk_usage(staging).free < 700 * 1024**2:
                 raise EngineInstallError("disk_full")
             job.state, job.source = "installing", "upstream"
-            entry, files = install_codebuddy(staging, data)
+            if job.engine == "dsh":
+                entry, files = install_dsh(staging, data)
+            elif job.engine == "codebuddy":
+                entry, files = install_codebuddy(staging, data)
+            else:
+                entry, files = install_managed_acp(job.engine, staging, data)
             (staging / MANIFEST_NAME).write_text(
                 json.dumps(
                     {
                         "schema": MANIFEST_SCHEMA,
-                        "engine": "codebuddy",
+                        "engine": job.engine,
                         "version": data["version"],
                         "platform": platform_key(),
                         "source": "upstream",
@@ -389,11 +451,12 @@ class EngineInstaller:
                         "entrypoint": entry,
                         "files": files,
                         "installed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                    }
+                    },
+                    separators=(",", ":"),
                 ),
                 "utf-8",
             )
-            versions.publish(root, "codebuddy", staging)
+            versions.publish(root, job.engine, staging)
             job.state = "done"
         finally:
             _remove_quietly(staging)
@@ -458,6 +521,12 @@ class EngineInstaller:
                 from .releases import verify as verify_engine
 
                 verify_engine([str(content / artifact.entrypoint)], spec.version)
+                if spec.id == "codex":
+                    from runtime.execution.codex_backend.feature_support import (
+                        verify_codex_sidecar_compatibility,
+                    )
+
+                    verify_codex_sidecar_compatibility(str(content / artifact.entrypoint))
             versions.publish(root, spec.id, content)
             job.state = "done"
         except EngineInstallError as exc:

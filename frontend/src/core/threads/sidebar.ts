@@ -521,13 +521,16 @@ export function activeTeamTaskRoomId(
   if (firstString(metadata["mode"], values["mode"]) !== "team") {
     return null;
   }
-  return firstString(
+  const explicitRoomId = firstString(
     metadata["team_room_id"],
     metadata["room_id"],
     values["team_room_id"],
     values["room_id"],
-    thread?.thread_id,
   );
+  if (explicitRoomId) return explicitRoomId;
+  const fallbackId = firstString(thread?.thread_id);
+  if (!fallbackId) return null;
+  return fallbackId.startsWith("collab-") ? fallbackId : `collab-${fallbackId}`;
 }
 
 export function syncedSidebarPathname(

@@ -25,6 +25,10 @@ export function RouteTitle() {
       pathname === "/workspace/agents/new" &&
       new URLSearchParams(search).get("return") !== "hud";
     const title =
+      (pathname === "/workspace/workbench" ||
+      pathname.startsWith("/workspace/workbench/")
+        ? desktopCopy(locale).workbench
+        : undefined) ??
       workbench?.name ??
       (pathname.startsWith("/workspace/organizations") ||
       pathname.startsWith("/workspace/team")

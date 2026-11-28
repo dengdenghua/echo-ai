@@ -17,6 +17,7 @@ from typing import Any
 
 from runtime.platform.io import atomic_write_json
 from runtime.platform.plugins import _cloud_catalog_support as _support
+from runtime.platform.plugins.bundled_securities import PACKAGE_ID, bundled_digest
 from runtime.platform.plugins.marketplace_package import verify_marketplace_package_trust
 from runtime.platform.plugins.workbench_package import (
     WorkbenchPackageStore,
@@ -57,6 +58,7 @@ class CloudCatalogTransactionsMixin:
         dest: Path,
         plugin_id: str,
         require_trusted: bool,
+        bundled_release: bool = False,
     ) -> dict[str, Any]:
         if target.is_symlink():
             raise ValueError(f"workbench package target cannot be a symlink: {plugin_id}")
@@ -79,8 +81,12 @@ class CloudCatalogTransactionsMixin:
             trust = verify_workbench_package_trust(
                 staging,
                 manifest,
-                require_trusted=require_trusted,
+                require_trusted=require_trusted and not bundled_release,
             )
+            if bundled_release and (
+                plugin_id != PACKAGE_ID or trust["content_digest"] != bundled_digest(_support.REPO)
+            ):
+                raise ValueError("bundled workbench package integrity check failed")
             if had_target:
                 backup.parent.mkdir(parents=True, exist_ok=False)
                 if trust_path.is_file():
@@ -151,7 +157,13 @@ class CloudCatalogTransactionsMixin:
             {
                 "transaction_id": transaction_id,
                 "installed_at": record["committed_at"],
-                "source": "publisher" if trust["publisher_verified"] else "local_dev",
+                "source": (
+                    "bundled"
+                    if bundled_release
+                    else "publisher"
+                    if trust["publisher_verified"]
+                    else "local_dev"
+                ),
             }
         )
         try:

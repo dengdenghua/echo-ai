@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import time
 from collections.abc import Callable
@@ -40,9 +41,17 @@ class CoordinationService:
         self.logs_root = None
         self.runner_available: Callable[[], bool] | None = None
         self.task_queued: Callable[[], None] | None = None
+        self.event_sink: Callable[[str, dict[str, Any]], None] | None = None
         from .delivery import CoordinationDelivery
 
         self.delivery = CoordinationDelivery(self)
+
+    def emit_live(self, thread_id: str, payload: dict[str, Any]) -> None:
+        sink = self.event_sink
+        if sink is None or not thread_id:
+            return
+        with contextlib.suppress(Exception):
+            sink(thread_id, payload)
 
     def members(self, thread: str) -> list[dict[str, Any]]:
         result = []
@@ -172,6 +181,17 @@ class CoordinationService:
                 self.ledger.release(resource, token)
         if changed and parent_id:
             self.delivery.notify(record["thread_id"])
+        if changed and record is not None:
+            self.emit_live(
+                record["thread_id"],
+                {
+                    "event": "completed" if record["status"] == "done" else record["status"],
+                    "task_id": task_id,
+                    "member_id": record["member_id"],
+                    "status": record["status"],
+                    "result": record["result"],
+                },
+            )
 
     def sync(self, thread: str) -> None:
         foreground = []
@@ -215,6 +235,7 @@ class CoordinationService:
             ]
             task["background"] = bool(contexts.get(task["id"], {}).get("background"))
             task["parent_task_id"] = contexts.get(task["id"], {}).get("parent_task_id")
+            task["dismissed"] = bool(contexts.get(task["id"], {}).get("dismissed"))
             if task["waiting_for"] and task["status"] == "pending":
                 task["status"] = "waiting"
         data["mode"] = self.groups.state(thread).mode

@@ -21,11 +21,13 @@ import {
 } from "@/components/organizations/use-org-action";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SidebarCollapseButton } from "@/components/workspace/sidebar-collapse-button";
 import {
   WorkspaceBody,
   WorkspaceContainer,
 } from "@/components/workspace/workspace-container";
 import { useI18n } from "@/core/i18n/hooks";
+import { useCollapsibleSidebar } from "@/hooks/use-collapsible-sidebar";
 import {
   createOrganization,
   listOrganizations,
@@ -69,6 +71,10 @@ function OrganizationWorkspace({
   const action = useOrgAction(copy, () => query.refetch());
   const [name, setName] = useState("");
   const [selected, setSelected] = useState("");
+  const { open: sidebarOpen, toggle: toggleSidebar } = useCollapsibleSidebar(
+    "echo:org-sidebar-open.v1",
+    { listenShortcut: true },
+  );
   const [view, setView] = useState<OrgHubView>(
     () => parseHubViewParam(searchParams) ?? "org",
   );
@@ -125,32 +131,44 @@ function OrganizationWorkspace({
     >
       <WorkspaceBody className="items-stretch overflow-hidden pt-0">
         <div className="flex min-h-0 w-full flex-1 flex-col overflow-y-auto md:flex-row md:overflow-hidden">
-          <OrgDirectorySidebar
-            organizations={organizations}
-            selectedOrgId={organization?.id ?? ""}
-            activeView={view}
-            orgSection={section}
-            copy={copy}
-            refreshing={query.isFetching || action.busy}
-            onRefresh={() => void query.refetch()}
-            onSelectView={(nextView) => {
-              setView(nextView);
-              syncViewSearchParams(nextView);
-            }}
-            onSelectOrg={(orgId, nextSection = "all") => {
-              setSelected(orgId);
-              setView("org");
-              setSection(nextSection);
-              syncViewSearchParams("org");
-            }}
-            onSelectOverview={() => {
-              setView("org");
-              setSection("all");
-              syncViewSearchParams("org");
-            }}
-          />
+          {sidebarOpen ? (
+            <OrgDirectorySidebar
+              organizations={organizations}
+              selectedOrgId={organization?.id ?? ""}
+              activeView={view}
+              orgSection={section}
+              copy={copy}
+              refreshing={query.isFetching || action.busy}
+              onRefresh={() => void query.refetch()}
+              onCollapse={toggleSidebar}
+              onSelectView={(nextView) => {
+                setView(nextView);
+                syncViewSearchParams(nextView);
+              }}
+              onSelectOrg={(orgId, nextSection = "all") => {
+                setSelected(orgId);
+                setView("org");
+                setSection(nextSection);
+                syncViewSearchParams("org");
+              }}
+              onSelectOverview={() => {
+                setView("org");
+                setSection("all");
+                syncViewSearchParams("org");
+              }}
+            />
+          ) : null}
 
-          <main className="min-h-0 min-w-0 flex-1 p-4 sm:p-6 md:overflow-y-auto">
+          <div className="min-h-0 min-w-0 flex-1 p-4 sm:p-6 md:overflow-y-auto">
+            {!sidebarOpen ? (
+              <div className="mx-auto mb-3 flex w-full max-w-5xl items-center">
+                <SidebarCollapseButton
+                  open={false}
+                  onToggle={toggleSidebar}
+                  testId="org-sidebar-expand"
+                />
+              </div>
+            ) : null}
             <div className="mx-auto w-full max-w-5xl space-y-5 pb-8">
               {view === "invites" && (
                 <OrgInvitesPanel actor={actor} copy={copy} />
@@ -295,7 +313,7 @@ function OrganizationWorkspace({
                 </>
               )}
             </div>
-          </main>
+          </div>
         </div>
       </WorkspaceBody>
     </WorkspaceContainer>

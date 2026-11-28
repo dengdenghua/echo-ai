@@ -17,6 +17,12 @@ import {
   ElectronTitleBarProvider,
 } from "@/components/electron-title-bar";
 import { useI18n } from "@/core/i18n/hooks";
+
+const WebCompanionPet = lazy(() =>
+  import("@/components/companion/web-companion-pet").then((m) => ({
+    default: m.WebCompanionPet,
+  })),
+);
 import { sharesWorkspaceTitlebar } from "@/core/workspace/window-chrome";
 import { loadAgentsPage } from "@/core/navigation/workspace-route-preload";
 import { RouteTitle } from "@/core/navigation/route-title";
@@ -34,12 +40,12 @@ function remoteWorkbenchApp(id: string): WorkbenchBuiltinApp {
   return app;
 }
 
-const COMMUNITY_APP = remoteWorkbenchApp("community");
 const PROJECTS_APP = remoteWorkbenchApp("projects");
+const PAPER_TRADING_APP = remoteWorkbenchApp("paper-trading");
+const SECURITIES_APP = remoteWorkbenchApp("securities");
 const INTELLIGENCE_APP = remoteWorkbenchApp("intelligence");
 const DESIGN_APP = remoteWorkbenchApp("design");
 const NARRATIVE_APP = remoteWorkbenchApp("narrative");
-const EVOLUTION_APP = remoteWorkbenchApp("evolution");
 function StorageRedirect() {
   const search = window.location.hash.includes("?")
     ? window.location.hash.slice(window.location.hash.indexOf("?"))
@@ -125,7 +131,11 @@ const KnowledgePage = lazy(() => import("./app/workspace/knowledge/page"));
 const DevicesPage = lazy(() => import("./app/workspace/devices/page"));
 const StoragePage = lazy(() => import("./app/workspace/storage/page"));
 const MailPage = lazy(() => import("./app/workspace/mail/page"));
+const CommunityPage = lazy(() => import("./app/workspace/community/page"));
+const WorkspaceFilePage = lazy(() => import("./app/workspace/file/page"));
 const WorkspaceWebAppPage = lazy(() => import("./app/workspace/web-app/page"));
+const WorkbenchPage = lazy(() => import("./app/workspace/workbench/page"));
+const EvolutionPage = lazy(() => import("./app/workspace/evolution/page"));
 // Reflex monitor + YAML editor. See app/workspace/reflex/page.tsx.
 const ReflexEditorPage = lazy(() => import("./app/workspace/reflex/edit/page"));
 const SLOW_PAGE_LOADING_MS = 8_000;
@@ -281,7 +291,7 @@ export function AppRouter() {
                   />
                   <Route
                     path="community"
-                    element={<RemoteWorkbenchSurface app={COMMUNITY_APP} />}
+                    element={<CommunityPage />}
                   />
                   <Route
                     path="plugins"
@@ -315,7 +325,7 @@ export function AppRouter() {
                   <Route path="database" element={<StorageRedirect />} />
                   <Route
                     path="evolution"
-                    element={<RemoteWorkbenchSurface app={EVOLUTION_APP} />}
+                    element={<EvolutionPage />}
                   />
                   <Route
                     path="projects"
@@ -329,11 +339,17 @@ export function AppRouter() {
                     path="narrative"
                     element={<RemoteWorkbenchSurface app={NARRATIVE_APP} />}
                   />
+                  <Route path="workbench" element={<WorkbenchPage />} />
                   <Route
                     path="paper-trading"
-                    element={<Navigate to="/workspace/agents" replace />}
+                    element={<RemoteWorkbenchSurface app={PAPER_TRADING_APP} />}
                   />
                   <Route path="mail" element={<MailPage />} />
+                  <Route
+                    path="securities"
+                    element={<RemoteWorkbenchSurface app={SECURITIES_APP} />}
+                  />
+                  <Route path="file" element={<WorkspaceFilePage />} />
                   <Route path="web-app" element={<WorkspaceWebAppPage />} />
                   <Route
                     path="replay"
@@ -370,6 +386,9 @@ export function AppRouter() {
 
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
+        </Suspense>
+        <Suspense fallback={null}>
+          <WebCompanionPet />
         </Suspense>
       </ElectronTitleBarProvider>
     </ErrorBoundary>

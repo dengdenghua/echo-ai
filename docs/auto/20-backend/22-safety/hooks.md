@@ -137,17 +137,17 @@ Agent runtime hooks · lifecycle events for the agent loop.
 
 ## Who imports this
 
-**14** file(s) reference this package:
+**15** file(s) reference this package:
 
 - **`runtime/core/`** · 1 file(s)
-  - `runtime/core/cerebrum/_react_execution_phase6d.py`
-- **`runtime/execution/`** · 6 file(s)
+  - `runtime/core/cerebrum/_react_execution_phase6d_helpers.py`
+- **`runtime/execution/`** · 7 file(s)
   - `runtime/execution/subagents/_bridge_result.py`
   - `runtime/execution/subagents/_bridge_run.py`
   - `runtime/execution/suckers/plan_mode.py`
+  - `runtime/execution/tool_engine/_executor_dispatch.py`
   - `runtime/execution/tool_engine/_executor_fileops.py`
-  - `runtime/execution/tool_engine/_executor_helpers.py`
-  - `runtime/execution/tool_engine/executor.py`
+  - _… and 2 more_
 - **`runtime/platform/`** · 2 file(s)
   - `runtime/platform/ui/_app_routers_extra.py`
   - `runtime/platform/ui/app.py`

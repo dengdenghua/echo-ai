@@ -1,0 +1,89 @@
+.sd-quote-list {
+  grid-column: 1 / -1;
+  min-width: 0;
+  overflow: auto;
+}
+.sd-quote-list table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+}
+.sd-quote-list th,
+.sd-quote-list td {
+  padding: 6px 5px;
+  text-align: right;
+}
+.sd-quote-list th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--background);
+  color: var(--desk-muted);
+  font-size: 11px;
+  font-weight: 500;
+  border-block: 1px solid var(--desk-line);
+}
+.sd-quote-list th:first-child,
+.sd-quote-list td:first-child {
+  width: 38%;
+  padding-left: 10px;
+  text-align: left;
+}
+.sd-quote-list th:nth-child(2) {
+  width: 35%;
+}
+.sd-quote-list th button {
+  white-space: nowrap;
+}
+.sd-quote-list th button span {
+  padding-left: 2px;
+}
+.sd-quote-list th[aria-sort="ascending"],
+.sd-quote-list th[aria-sort="descending"] {
+  color: var(--desk-accent);
+}
+.sd-quote-list tbody tr {
+  position: relative;
+  cursor: pointer;
+  border-bottom: 1px solid var(--desk-line);
+}
+.sd-quote-list tbody tr:hover {
+  background: var(--muted);
+}
+.sd-quote-list tbody tr[data-selected="true"] {
+  background: color-mix(in srgb, var(--desk-accent) 10%, transparent);
+  box-shadow: inset 3px 0 var(--desk-accent);
+}
+.sd-quote-select {
+  display: block;
+  width: 100%;
+  text-align: left;
+}
+.sd-quote-select strong,
+.sd-quote-list td small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sd-quote-select strong,
+.sd-quote-list td b {
+  font-size: 12px;
+  font-weight: 600;
+}
+.sd-quote-list td small {
+  color: var(--desk-muted);
+  font-size: 10px;
+}
+.sd-quote-note {
+  margin: 8px 10px;
+  color: var(--desk-muted);
+  font-size: 10px;
+}
+@container (max-width: 680px) {
+  .sd-quote-list {
+    max-height: 12rem;
+  }
+}

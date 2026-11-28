@@ -21,6 +21,7 @@ productName: Echo
 icon: ../packaging/desktop/icon.png
 copyright: Echo · EchoOS
 compression: maximum
+beforePack: ./scripts/prepare-hithink-market.cjs
 
 # 说明：main 入口由 frontend/package.json 的 "main" 字段决定
 # （值：electron/main.cjs）。此处仅注释备忘，避免重复声明产生歧义。
@@ -43,8 +44,16 @@ files:
   - dist/**/*
   - electron/**/*
   - "!electron/**/*.test.mjs"
+  - "!electron/**/*.test.ps1"
   - "!node_modules/**/*"
   - "!**/*.map"
+
+asarUnpack:
+  - electron/voyager-private-window.ps1
+  - electron/voyager-official-surface.cs
+  - electron/voyager-visual.ps1
+  - electron/voyager-market-navigation.ps1
+  - electron/voyager-launch-family.ps1
 
 # 额外资源：放入应用 resources/ 目录（打包后 process.resourcesPath 下一级）。
 # main.cjs 在启动后端前会先将配置和可变资源安全物化到
@@ -121,6 +130,10 @@ win:
   extraResources:
     - from: ../extras/desktop/build/backend/echo-backend.exe
       to: backend/echo-backend.exe
+    - from: electron-tools/hithink-finance/node_modules
+      to: hithink-finance/node_modules
+      filter:
+        - "**/*"
     # onedir build (2026-10-22): onefile unpacked ~230 MB into %TEMP% on every
     # launch (~10 s of the desktop cold start). The payload now ships beside
     # the exe; build-backend-win.cjs flattens PyInstaller's COLLECT directory.

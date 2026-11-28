@@ -372,4 +372,43 @@ describe("<SubagentProcessView /> interaction enhancements", () => {
       screen.getByRole("button", { name: copy.shareToGroup }),
     ).toBeDisabled();
   });
+
+  it("steers an active coordination task in-place without navigating away", async () => {
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValue(new Response(JSON.stringify({ steered: true })));
+    vi.stubGlobal("fetch", fetchSpy);
+    try {
+      renderWithProviders(
+        <SubagentProcessView
+          threadId="thread-group-1"
+          agent={{
+            ...mockAgent,
+            coordinationTaskId: "coord-live-1",
+            status: "running",
+            resultSummary: "正在整理",
+          }}
+          blocks={[]}
+          onOpenMain={vi.fn()}
+        />,
+      );
+      const input = screen.getByLabelText("原地向 规划专家 追加要求");
+      await userEvent.type(input, "优先对比亮度");
+      await userEvent.click(screen.getByRole("button", { name: "发送纠偏" }));
+      expect(mocks.navigate).not.toHaveBeenCalled();
+      expect(fetchSpy).toHaveBeenCalledWith(
+        expect.stringContaining("/api/collab/thread-group-1/coordination/receipt"),
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({
+            task_id: "coord-live-1",
+            action: "steer",
+            message: "优先对比亮度",
+          }),
+        }),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

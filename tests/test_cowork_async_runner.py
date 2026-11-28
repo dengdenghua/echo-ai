@@ -903,3 +903,76 @@ def test_runtime_reads_queue_and_scheduler_limits_from_environment(
         assert status["runner_status"]["max_tasks_per_tick"] == 5
     finally:
         set_sub_agent_runner(previous_runner)
+
+
+def test_cowork_runtime_resolves_server_workspace_for_unmarked_threads(
+    tmp_path,
+    monkeypatch,
+) -> None:
+    from pathlib import Path
+
+    from runtime.execution.subagents import get_sub_agent_runner, set_sub_agent_runner
+    from runtime.execution.subagents.execution_context import parent_execution_task
+
+    captured: list[dict[str, object]] = []
+
+    def fake_call_subagent(_agent_id, _prompt, **kwargs):
+        session = kwargs["session"]
+        captured.append(
+            {
+                "workspace_path": session.metadata.get("workspace_path"),
+                "artifact_root": session.metadata.get("_artifact_output_root"),
+                "host_task": parent_execution_task(session),
+            }
+        )
+        return {"success": True, "output": "ok"}
+
+    class FakeThreadStore:
+        def __init__(self) -> None:
+            self.data = {
+                "thread-local": {
+                    "metadata": {"owner_actor_id": "local:guest", "tenant_id": "local"}
+                },
+                "thread-deleting": {"metadata": {"_workspace_deletion": "staged-v1"}},
+            }
+
+        def get(self, thread_id: str):
+            return self.data.get(thread_id)
+
+    ws_root = tmp_path / "workspaces"
+    previous_runner = get_sub_agent_runner()
+    monkeypatch.setattr("runtime.execution.subagents.call_subagent", fake_call_subagent)
+    set_sub_agent_runner(lambda **_kwargs: "available")
+    try:
+        runtime = create_cowork_runtime(
+            base_dir=tmp_path / "cowork",
+            workspace_root=ws_root,
+            thread_store=FakeThreadStore(),
+            enable_runner=True,
+        )
+        runtime.group_store.append(
+            "thread-local", MemberEvent(action="invite", actor="u", target_id="worker")
+        )
+        task_local = runtime.async_store.assign(
+            "thread-local", "worker", "inspect local", actor="u"
+        )
+        assert runtime.runner.drain("thread-local") == 1
+        assert runtime.async_store.get(task_local.task_id).status == "done"
+
+        resolved_ws = Path(str(captured[0]["workspace_path"]))
+        assert resolved_ws.is_dir()
+        assert ws_root.resolve() in resolved_ws.resolve().parents
+        assert captured[0]["artifact_root"] == str(resolved_ws / "output" / "final")
+        assert captured[0]["host_task"].permissions.allows_read(resolved_ws) is True
+
+        runtime.group_store.append(
+            "thread-deleting", MemberEvent(action="invite", actor="u", target_id="worker")
+        )
+        task_del = runtime.async_store.assign(
+            "thread-deleting", "worker", "skip workspace", actor="u"
+        )
+        assert runtime.runner.drain("thread-deleting") == 1
+        assert runtime.async_store.get(task_del.task_id).status == "done"
+        assert captured[1]["workspace_path"] is None
+    finally:
+        set_sub_agent_runner(previous_runner)

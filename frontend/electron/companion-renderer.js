@@ -3,13 +3,14 @@ const root=document.getElementById("companion"),button=document.getElementById("
 const animation=createCompanionPlayer(root,document.getElementById("motion"),document.getElementById("fallback"));
 let pressed=false,start=null,opening=false,dragged=false;
 function render(state){
+ const name=state.assistantName||"Echo";
  root.dataset.mood=state.mood||"offline";
  root.dataset.attention=String(["waiting","success","error"].includes(state.mood));
  root.dataset.status=state.status||"offline";
- status.textContent=state.label||"正在连接 Echo";
+ status.textContent=state.label||("正在连接 "+name);
  detail.textContent=state.title||"";
  document.getElementById("count").textContent=state.activeCount>1?"· "+state.activeCount:"";
- button.setAttribute("aria-label","和 Echo 聊聊，"+status.textContent+"；可拖动移动");
+ button.setAttribute("aria-label","和 "+name+" 聊聊，"+status.textContent+"；可拖动移动");
  animation.state(state);
 }
 async function chat(){if(opening)return;opening=true;animation.greet();try{await window.companion.openChat()}finally{opening=false}}
@@ -33,4 +34,3 @@ document.addEventListener("mousemove",updateHit);
 document.addEventListener("pointerleave",()=>{if(!pressed){hit=false;window.companion.hit(false)}});
 window.companion.onState(render);void window.companion.ready().then(render);
 window.addEventListener("pagehide",()=>animation.dispose(),{once:true});
-

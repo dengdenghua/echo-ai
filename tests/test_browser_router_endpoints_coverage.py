@@ -307,6 +307,39 @@ def test_read_endpoints(client) -> None:
     assert isinstance(r.json()["actions"], list)
 
 
+def test_screenshot_payload_includes_mime_and_fallback_flag(client, monkeypatch) -> None:
+    from runtime.platform.ui._browser_helper_nav import _NavigationBackendMixin
+
+    c = _c(client)
+    _ensure(client)
+    monkeypatch.setattr(
+        _StubBackend,
+        "_browser_screenshot_payload",
+        _NavigationBackendMixin._browser_screenshot_payload,
+    )
+
+    fallback_res = c.get("/api/browser/screenshot/base64", params={"session_id": "s1"})
+    assert fallback_res.status_code == 200
+    fallback_body = fallback_res.json()
+    assert fallback_body["mime_type"] == "image/svg+xml"
+    assert fallback_body["fallback"] is True
+
+    page = _FakePage()
+    page.screenshot = lambda **kw: b"\x89PNG\r\n\x1a\n"
+
+    def _attach(self, session):
+        session["page"] = page
+        return True
+
+    monkeypatch.setattr(_StubBackend, "_ensure_real_browser_session", _attach)
+    png_res = c.get("/api/browser/screenshot/base64", params={"session_id": "s1"})
+    assert png_res.status_code == 200
+    png_body = png_res.json()
+    assert png_body["mime_type"] == "image/png"
+    assert png_body["fallback"] is False
+    assert png_body["base64"] == "iVBORw0KGgo="
+
+
 def test_replay_case_queue(client) -> None:
     c = _c(client)
     _ensure(client)

@@ -35,11 +35,13 @@ Native planner exports, loaded only when a caller actually requests them.
 | `_react_context_project.py` | Project rules / git status / project-profile prompt builders. |
 | `_react_execution_dispatch.py` | Tool dispatch / execution helpers for the ReAct loop. |
 | `_react_execution_phase6d.py` | PHASE 6d — action dispatch + observation for the ReAct loop. |
+| `_react_execution_phase6d_helpers.py` | Repeat-guard, sandbox-escalation, and post-observation helpers for PHASE 6d. |
 | `_react_execution_phase6g.py` | PHASE 6g + 6d — loop-tail housekeeping and pre-dispatch guard cluster for the ReAct loop. |
 | `_react_execution_progress.py` | Working-set / phase / progress-summary helpers and trajectory persistence + planner learning throttles for the ReAct loop. |
 | `_react_execution_results.py` | Tool-result / observation shaping for the ReAct loop. |
 | `_react_failure_classification.py` | Classification of failed tool executions for readable failure surfacing. |
 | `_react_loop_reexports.py` | Lazy compatibility exports for helpers historically owned by react_loop. |
+| `_react_model_stream_helpers.py` | Stream-lane sanitization, protocol leak guards, and post-stream usage accounting. |
 | `_react_parsing_codequality.py` | Code-quality detectors for ReAct write steps. |
 | `_react_parsing_core.py` | Core ReAct text parsing + incremental Thought streaming. |
 | `_react_parsing_testquality.py` | Test-correctness + production-hygiene detectors for ReAct write steps. |
@@ -597,8 +599,10 @@ Native planner exports, loaded only when a caller actually requests them.
 
 ## Who imports this
 
-**75** file(s) reference this package:
+**76** file(s) reference this package:
 
+- **`runtime/cli_acp.py/`** · 1 file(s)
+  - `runtime/cli_acp.py`
 - **`runtime/cli_code.py/`** · 1 file(s)
   - `runtime/cli_code.py`
 - **`runtime/cli_core.py/`** · 1 file(s)

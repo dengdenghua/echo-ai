@@ -9,8 +9,7 @@ import type { CloudExpertAgent } from '@/core/agents/agent-world-api';
 import { deleteAgent } from '@/core/agents/api';
 import { useAgents } from '@/core/agents/hooks';
 import { mergeProfessions } from '@/core/agents/profession-catalog';
-import { authHeaders } from '@/core/auth/api';
-import { getBackendBaseURL } from '@/core/config';
+import { untypedApi } from '@/core/api/request';
 import { taskWorkspaceRoute } from '@/core/router/task-workspace-route';
 import { employeeSetupRoute } from './employee-blueprints';
 import { PixelAgentAvatar } from './pixel-agent-avatar';
@@ -55,9 +54,35 @@ export function UnifiedRoleCatalog({
   const [echoCatalog, setEchoCatalog] = useState<CloudExpertAgent[]>([]);
   useEffect(() => {
     const controller = new AbortController();
-    fetch(`${getBackendBaseURL()}/api/agent-market/echo/catalog`, { headers: authHeaders(), signal: controller.signal })
-      .then(response => response.ok ? response.json() as Promise<{ agents?: Array<{ id: string; name: string; description: string; category: string; expert_type: string }> }> : { agents: [] })
-      .then(payload => setEchoCatalog((payload.agents ?? []).map(item => ({ id: item.id, name: item.id, display_name: item.name, description: item.description, author: 'Echo', category: item.category, tags: [], icon: '🧩', is_team: item.expert_type === 'team', source: 'echo-catalog' }))))
+    untypedApi
+      .get<{
+        agents?: Array<{
+          id: string;
+          name: string;
+          description: string;
+          category: string;
+          expert_type: string;
+        }>;
+      }>('/api/agent-market/echo/catalog', {
+        reason: 'Fetch Echo agent market catalog',
+        signal: controller.signal,
+      })
+      .then((payload) =>
+        setEchoCatalog(
+          (payload.agents ?? []).map((item) => ({
+            id: item.id,
+            name: item.id,
+            display_name: item.name,
+            description: item.description,
+            author: 'Echo',
+            category: item.category,
+            tags: [],
+            icon: '🧩',
+            is_team: item.expert_type === 'team',
+            source: 'echo-catalog',
+          })),
+        ),
+      )
       .catch(() => undefined);
     return () => controller.abort();
   }, []);

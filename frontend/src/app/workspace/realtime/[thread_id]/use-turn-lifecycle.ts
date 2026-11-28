@@ -414,27 +414,32 @@ export function useRealtimeStopController({
   isLoading: boolean;
 }) {
   const pauseTask = usePauseTask();
-  const activeTaskId = useMemo(
+  const activeTaskIds = useMemo(
     () =>
-      (tasks.data?.active ?? []).find((task) => task.thread_id === threadId)
-        ?.task_id ?? null,
+      (tasks.data?.active ?? [])
+        .filter((task) => task.thread_id === threadId)
+        .map((task) => task.task_id),
     [tasks.data?.active, threadId],
   );
-  const pauseActiveTask = useCallback(async () => {
-    if (!activeTaskId) return;
-    await pauseTask.mutateAsync({
-      taskId: activeTaskId,
-      reason: "user_request",
-      note: t.chatPage.stopNote,
-    });
-  }, [activeTaskId, pauseTask, t.chatPage.stopNote]);
+  const pauseActiveTasks = useCallback(async () => {
+    if (activeTaskIds.length === 0) return;
+    await Promise.allSettled(
+      activeTaskIds.map((taskId) =>
+        pauseTask.mutateAsync({
+          taskId,
+          reason: "user_request",
+          note: t.chatPage.stopNote,
+        }),
+      ),
+    );
+  }, [activeTaskIds, pauseTask, t.chatPage.stopNote]);
   const reportStopFailure = useCallback(() => {
     toast.error(t.chatPage.stopFailed);
   }, [t.chatPage.stopFailed]);
   return useThreadStopController({
     threadId,
     stopThread,
-    pauseActiveTask: activeTaskId ? pauseActiveTask : undefined,
+    pauseActiveTask: activeTaskIds.length > 0 ? pauseActiveTasks : undefined,
     isRunning: isLoading,
     onFailure: reportStopFailure,
   });

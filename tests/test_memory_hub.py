@@ -223,3 +223,11 @@ def test_format_records_for_prompt_grades_awareness() -> None:
     # The grade is a prefix, so the existing source tags stay intact.
     assert "[user_preference/user_asserted]" in rendered
     assert "[unclassified/unverified]" in rendered
+
+
+def test_fact_visible_normalizes_windows_paths() -> None:
+    from runtime.memory.runtime_state.hub import _fact_visible
+
+    fact = {"scope": "project", "project": "e:/Agent/MyRepo"}
+    query = MemoryQuery(text="repo", project="E:\\AGENT\\MyRepo\\")
+    assert _fact_visible(fact, query) is True

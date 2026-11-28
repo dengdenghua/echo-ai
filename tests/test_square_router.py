@@ -110,6 +110,37 @@ def test_feed_forwards_only_known_params_and_never_auth() -> None:
     assert sent.method == "GET"
 
 
+def test_feed_falls_back_to_local_search_when_upstream_query_returns_empty() -> None:
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.params.get("q"):
+            return httpx.Response(200, json={"posts": [], "has_more": False})
+        return httpx.Response(
+            200,
+            json={
+                "posts": [
+                    _post(
+                        id="pomodoro",
+                        title="番茄专注钟 · 30 积分复刻",
+                        tag="效率",
+                        topic="efficiency",
+                    ),
+                    _post(id="mortgage", title="房贷计算器 · 免费复刻", tag="生活", topic="life"),
+                ],
+                "has_more": False,
+            },
+        )
+
+    upstream = Upstream({"/square/feed": answer})
+    body = _client(upstream).get("/api/square/feed", params={"q": "番茄"}).json()
+
+    assert [item["id"] for item in body["posts"]] == ["pomodoro"]
+    assert body["has_more"] is False
+    assert len(upstream.requests) == 2
+    assert upstream.requests[0].url.params.get("q") == "番茄"
+    assert "q" not in upstream.requests[1].url.params
+    assert upstream.requests[1].url.params.get("limit") == "50"
+
+
 def test_feed_ignores_unknown_topic_and_default_sort() -> None:
     upstream = Upstream({"/square/feed": {"posts": []}})
     response = _client(upstream).get(

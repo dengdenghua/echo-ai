@@ -171,6 +171,7 @@ class EventLog:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
         self._storage_lock_path = self._path.with_suffix(self._path.suffix + ".lock")
+        self._snapshot_cache: tuple[int, int, EventLogSnapshot] | None = None
 
     @property
     def path(self) -> Path:
@@ -215,6 +216,7 @@ class EventLog:
             stream.flush()
             if durable:
                 os.fsync(stream.fileno())
+            self._snapshot_cache = None
         return event
 
     @staticmethod
@@ -350,6 +352,7 @@ class EventLog:
                         time.sleep(min(0.05, 0.01 * (attempt + 1)))
                 temp_path = None
                 self._fsync_directory(self._path.parent)
+                self._snapshot_cache = None
             finally:
                 if temp_path is not None:
                     with contextlib.suppress(OSError):
@@ -668,8 +671,14 @@ class EventLog:
         that boundary are never mixed into this snapshot, while a trailing
         partial line stays invisible until a later capture.
         """
-        if not self._path.exists():
+        try:
+            st = self._path.stat()
+        except FileNotFoundError:
+            self._snapshot_cache = None
             return EventLogSnapshot(events=(), cursor=0, stream_id=None)
+        cached = self._snapshot_cache
+        if cached is not None and cached[0] == st.st_mtime_ns and cached[1] == st.st_size:
+            return cached[2]
         with self._path.open("rb") as stream:
             stream.seek(0, 2)
             boundary = stream.tell()
@@ -705,11 +714,16 @@ class EventLog:
                     raw_stream_id if isinstance(raw_stream_id, str) and raw_stream_id else event_id
                 )
             events.append((sequence, event))
-        return EventLogSnapshot(
+        snap = EventLogSnapshot(
             events=tuple(events),
             cursor=cursor,
             stream_id=stream_id,
         )
+        # Only cache when boundary matches the stat size read before opening, so
+        # concurrent writers appending during read don't pin a stale header.
+        if boundary == st.st_size:
+            self._snapshot_cache = (st.st_mtime_ns, st.st_size, snap)
+        return snap
 
     def tail_events(self, after_offset: int) -> tuple[list[LoggedEvent], int]:
         """Decode only complete events appended after a byte offset.

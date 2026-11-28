@@ -802,3 +802,42 @@ def test_concurrency_cap_lock_holds_under_burst(tmp_path: Path) -> None:
     finally:
         _BlockingRunner.release()
     assert rejected == 4, f"expected exactly 4 rejected, got {rejected}: {statuses}"
+
+
+def test_list_tasks_accepts_bare_thread_id_for_collab_room_member(tmp_path: Path) -> None:
+    client, _, keys = _build_app(tmp_path)
+    created_room = client.post(
+        "/api/teams",
+        json={
+            "id": "collab-thread-403",
+            "name": "Collab Room",
+            "thread_id": "thread-403",
+            "members": [{"name": "alice", "role": "owner"}],
+        },
+        headers=_auth_header(keys["alice"]),
+    )
+    assert created_room.status_code == 200, created_room.json()
+
+    created_task = client.post(
+        "/api/team-tasks",
+        json={"room_id": "collab-thread-403", "title": "task in collab room"},
+        headers=_auth_header(keys["alice"]),
+    )
+    assert created_task.status_code == 200, created_task.json()
+
+    # Querying with bare thread_id resolves collab-thread-403 cleanly for members,
+    # while non-members still get 403.
+    ok_resp = client.get(
+        "/api/team-tasks",
+        params={"room_id": "thread-403"},
+        headers=_auth_header(keys["alice"]),
+    )
+    assert ok_resp.status_code == 200, ok_resp.json()
+    assert [t["title"] for t in ok_resp.json()["tasks"]] == ["task in collab room"]
+
+    denied_resp = client.get(
+        "/api/team-tasks",
+        params={"room_id": "thread-403"},
+        headers=_auth_header(keys["bob"]),
+    )
+    assert denied_resp.status_code == 403

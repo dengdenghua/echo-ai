@@ -38,17 +38,34 @@ CONTENT_SKILLS_URL = os.environ.get(
 
 def frontmatter(text: str) -> dict:
     """解析 SKILL.md 顶部 frontmatter(name/description/version/author/tags)。"""
-    m = re.match(r"^---\s*\n(.*?)\n---", text, re.S)
+    m = re.match(r"^---\s*\r?\n(.*?)\r?\n---(?:\r?\n|$)", text, re.S)
     if not m:
         return {}
+    block = m.group(1)
+    keys = ("name", "description", "version", "author", "license", "category")
+    try:
+        import yaml
+
+        try:
+            parsed = yaml.safe_load(block)
+        except yaml.YAMLError:
+            parsed = None
+        if isinstance(parsed, dict):
+            return {
+                k: " ".join(str(parsed[k]).split())
+                for k in keys
+                if k in parsed and isinstance(parsed[k], (str, int, float))
+            }
+    except ImportError:
+        pass
     out: dict = {}
-    for line in m.group(1).splitlines():
-        if ":" not in line:
+    for line in block.splitlines():
+        if not line or line[0].isspace() or ":" not in line:
             continue
         k, v = line.split(":", 1)
         key = k.strip().lower()
         val = v.strip().strip("\"'")
-        if key in ("name", "description", "version", "author", "license", "category"):
+        if key in keys and key not in out and not re.fullmatch(r"[|>][-+]?", val):
             out[key] = val
     return out
 

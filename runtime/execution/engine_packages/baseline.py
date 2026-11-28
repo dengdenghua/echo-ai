@@ -11,8 +11,18 @@ import uuid
 from pathlib import Path
 
 from . import versions
+from .acp_catalog import MANAGED_ACP_SPECS as _MANAGED_ACP_SPECS
 from .lock import ENGINES, platform_key
 from .store import EXECUTABLE_ENV, MANIFEST_NAME, MANIFEST_SCHEMA
+
+_NPM_BASELINES: dict[str, tuple[str, str, tuple[str, ...]]] = {
+    "codebuddy": ("codebuddy", "@tencent-ai/codebuddy-code", ("bin/codebuddy",)),
+    "dsh": ("dsh", "@deepseek-ai/dsh", ("lib/bin.js",)),
+    **{
+        spec.id: (spec.bin_names[0], spec.package, spec.entrypoints)
+        for spec in _MANAGED_ACP_SPECS.values()
+    },
+}
 
 
 def capture(root: Path, engine: str):
@@ -22,22 +32,25 @@ def capture(root: Path, engine: str):
     if (root / engine / MANIFEST_NAME).is_file():
         return  # The legacy store remains available as a rollback already.
     source = None
-    if engine == "codebuddy":
+    if engine in _NPM_BASELINES:
+        bin_name, package_name, entries = _NPM_BASELINES[engine]
         command = os.environ.get(EXECUTABLE_ENV[engine]) or shutil.which(
-            "codebuddy.cmd" if os.name == "nt" else "codebuddy"
+            f"{bin_name}.cmd" if os.name == "nt" else bin_name
         )
         if command:
             path = Path(command).resolve()
             candidate = (
-                path.parent / "node_modules/@tencent-ai/codebuddy-code"
+                path.parent / f"node_modules/{package_name}"
                 if path.suffix in {".cmd", ".bat"}
                 else path.parent.parent
             )
             manifest = candidate / "package.json"
             if manifest.is_file():
                 data = json.loads(manifest.read_text("utf-8"))
-                if data.get("name") == "@tencent-ai/codebuddy-code":
-                    source, entry, version = candidate, "bin/codebuddy", data["version"]
+                if data.get("name") == package_name:
+                    resolved = next((rel for rel in entries if (candidate / rel).is_file()), None)
+                    if resolved:
+                        source, entry, version = candidate, resolved, data["version"]
     elif engine in os.environ.get("ECHO_ENGINES_BUNDLED", "").split(","):
         binary = os.environ.get(EXECUTABLE_ENV[engine])
         artifact = ENGINES[engine].artifact()
@@ -59,15 +72,21 @@ def capture(root: Path, engine: str):
     staged = root / ".staging" / (engine + "-baseline-" + uuid.uuid4().hex)
     try:
         shutil.copytree(source, staged)
-        from .releases import verify
+        from .releases import verify, verify_node_entrypoint
 
-        command = [str(staged / entry)]
-        if engine == "codebuddy":
+        if engine in _MANAGED_ACP_SPECS:
             node = shutil.which("node")
             if not node:
                 raise RuntimeError("Node.js is required")
-            command.insert(0, node)
-        verify(command, version)
+            verify_node_entrypoint(node, staged / entry)
+        else:
+            command = [str(staged / entry)]
+            if engine in _NPM_BASELINES:
+                node = shutil.which("node")
+                if not node:
+                    raise RuntimeError("Node.js is required")
+                command.insert(0, node)
+            verify(command, version)
         files = {}
         for path in staged.rglob("*"):
             if path.is_file():

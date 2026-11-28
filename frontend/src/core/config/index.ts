@@ -84,11 +84,15 @@ function isPackagedDesktopRenderer() {
   );
 }
 
+function usesDesktopHttpProxy() {
+  return isPackagedDesktopRenderer() || (typeof window !== "undefined" && window.echo?.isElectron && window.echo.useDevApiProxy);
+}
+
 export function getBackendBaseURL() {
   // The packaged shell owns a secure, standard application origin. HTTP
   // requests stay relative so /api, /api/plugins, and backend media all pass
   // through the main process's fixed loopback proxy without browser CORS.
-  if (isPackagedDesktopRenderer()) {
+  if (usesDesktopHttpProxy()) {
     return "";
   }
 
@@ -163,7 +167,7 @@ export function getControlPlaneBaseURL() {
  * preload bridge, never from a renderer-controlled query parameter.
  */
 export function getBackendTransportBaseURL() {
-  if (isPackagedDesktopRenderer()) {
+  if (usesDesktopHttpProxy()) {
     return normalizeBackendBaseURL(window.echo?.backendBaseURL);
   }
   return getBackendBaseURL();

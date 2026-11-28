@@ -102,3 +102,31 @@ def test_storage_proxy_returns_503_when_storage_is_unavailable(monkeypatch) -> N
     assert response.status_code == 503
     assert response.json() == {"detail": "echo-storage unavailable"}
     assert response.headers["retry-after"] == "2"
+
+
+def test_storage_proxy_reuses_shared_async_client_and_closes_on_shutdown(monkeypatch) -> None:
+    monkeypatch.setattr(storage_skills, "_base_url", lambda: "http://127.0.0.1:8767")
+    monkeypatch.setattr(storage_skills, "_storage_token", lambda: "private-storage-token")
+
+    created: list[httpx.AsyncClient] = []
+    real_async_client = httpx.AsyncClient
+
+    def make_client(**kwargs):
+        kwargs["transport"] = httpx.MockTransport(
+            lambda _req: httpx.Response(200, stream=_AsyncBytes(b'{"ok":true}'))
+        )
+        client = real_async_client(**kwargs)
+        created.append(client)
+        return client
+
+    monkeypatch.setattr(
+        "runtime.sensing.gateway.storage_proxy_router.httpx.AsyncClient", make_client
+    )
+    app = FastAPI()
+    app.include_router(create_storage_proxy_router())
+    with TestClient(app) as client:
+        assert client.get("/api/storage/v1/manifest").status_code == 200
+        assert client.get("/api/storage/v1/sources").status_code == 200
+        assert len(created) == 1
+        assert created[0].is_closed is False
+    assert created[0].is_closed is True

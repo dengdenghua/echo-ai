@@ -6,6 +6,7 @@ export type WorkbenchBuiltinIcon =
   | "mail"
   | "projects"
   | "trading"
+  | "securities-chart"
   | "design"
   | "narrative"
   | "evolution"
@@ -46,6 +47,31 @@ export const WORKBENCH_BUILTIN_APPS: readonly WorkbenchBuiltinApp[] = [
     packageId: "projects",
   },
   {
+    id: "paper-trading",
+    moduleId: "paper.trading",
+    name: "模拟炒股",
+    description: "策略验证与模拟交易",
+    workspaceRoute: "/workspace/paper-trading",
+    launchUrl: "echo://workspace/paper-trading",
+    icon: "trading",
+    delivery: "remote",
+    cloudId: "workbench_paper-trading",
+    packageId: "paper-trading",
+    runtimePlugin: "paper_trading",
+  },
+  {
+    id: "securities",
+    moduleId: "securities",
+    name: "同花顺远航版",
+    description: "在证券工作台使用同花顺远航版原版界面",
+    workspaceRoute: "/workspace/securities",
+    launchUrl: "echo://workspace/securities",
+    icon: "securities-chart",
+    delivery: "remote",
+    cloudId: "workbench_securities",
+    packageId: "securities",
+  },
+  {
     id: "design",
     moduleId: "design",
     name: "设计画布",
@@ -74,13 +100,11 @@ export const WORKBENCH_BUILTIN_APPS: readonly WorkbenchBuiltinApp[] = [
     id: "evolution",
     moduleId: "evolution",
     name: "自进化",
-    description: "双螺旋、候选基因、治理与审计",
-    workspaceRoute: "/workspace/evolution?surface=chat",
+    description: "从真实任务中学习、审批候选改进并安全灰度回滚",
+    workspaceRoute: "/workspace/evolution",
     launchUrl: "echo://workspace/evolution",
     icon: "evolution",
-    delivery: "remote",
-    cloudId: "workbench_self-evolution",
-    packageId: "self_evolution",
+    delivery: "core",
   },
   {
     id: "intelligence",
@@ -102,9 +126,7 @@ export const WORKBENCH_BUILTIN_APPS: readonly WorkbenchBuiltinApp[] = [
     workspaceRoute: "/workspace/community",
     launchUrl: "echo://workspace/community",
     icon: "community",
-    delivery: "remote",
-    cloudId: "workbench_community",
-    packageId: "community",
+    delivery: "core",
   },
 ];
 

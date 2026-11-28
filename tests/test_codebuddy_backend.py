@@ -567,3 +567,28 @@ def test_real_compacting_status_is_recorded_without_double_counting():
         {"type": "result", "subtype": "success", "result": "DONE", "usage": {}}
     )
     assert events[-1]["completion_receipt"]["compaction_count"] == 2
+
+
+def test_control_capabilities_does_not_cache_transient_failure(monkeypatch, tmp_path):
+    monkeypatch.setattr(backend.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(backend, "executable", lambda: __file__)
+    monkeypatch.setattr(backend, "command", lambda _: [__file__])
+
+    calls = 0
+
+    def fake_run(*_args, **_kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return SimpleNamespace(returncode=1, stdout="")
+        return SimpleNamespace(returncode=0, stdout="--effort <level> --autocompact <mode>")
+
+    monkeypatch.setattr(backend.subprocess, "run", fake_run)
+    backend._control_capabilities.cache_clear()
+    try:
+        assert backend.control_capabilities() == {"effort": False, "autocompact": False}
+        assert backend.control_capabilities() == {"effort": True, "autocompact": True}
+        assert backend.control_capabilities() == {"effort": True, "autocompact": True}
+        assert calls == 2
+    finally:
+        backend._control_capabilities.cache_clear()

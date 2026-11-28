@@ -20,6 +20,7 @@ from packaging.version import InvalidVersion, Version
 from runtime.platform.io import atomic_write_json
 from runtime.platform.plugins import _cloud_catalog_support as _support
 from runtime.platform.plugins._cloud_catalog_entries import _WORKBENCH_APPS
+from runtime.platform.plugins.bundled_securities import PACKAGE_ID
 from runtime.platform.plugins.marketplace_package import verify_marketplace_package_trust
 from runtime.platform.plugins.workbench_activation import WorkbenchActivationStore
 from runtime.platform.plugins.workbench_package import (
@@ -105,7 +106,7 @@ class CloudCatalogValidationMixin:
             ),
             None,
         )
-        if official is None and not installed:
+        if not installed and (official is None or manifest.id == PACKAGE_ID):
             official = next(
                 (
                     item

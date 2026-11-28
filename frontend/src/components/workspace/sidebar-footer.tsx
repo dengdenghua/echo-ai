@@ -36,6 +36,7 @@ import {
   isPrimaryPersonaAgentId,
 } from "@/core/agents/persona-policy";
 import { useI18n } from "@/core/i18n/hooks";
+import { listSeparatorForLocale } from "@/core/i18n/locales/formatting";
 import { ORG_COPY } from "@/core/organizations/copy";
 import { taskWorkspaceRoute } from "@/core/router/task-workspace-route";
 import { agentHudHref } from "@/core/workspace/sidebar-routing";
@@ -307,7 +308,9 @@ export function AgentFooter({
   // The button's accessible name comes from its contents, so the visible
   // level and stars are included automatically. This prefix keeps a stable
   // name when the text column is hidden in icon-collapsed mode.
-  const accountMenuLabel = [accountLabel, roleLine].filter(Boolean).join("，");
+  const accountMenuLabel = [accountLabel, roleLine]
+    .filter(Boolean)
+    .join(listSeparatorForLocale(locale));
 
   return (
     <div

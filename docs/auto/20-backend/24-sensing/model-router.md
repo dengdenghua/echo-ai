@@ -330,8 +330,10 @@ Public model interfaces; provider implementations load on first access.
 
 ## Who imports this
 
-**46** file(s) reference this package:
+**47** file(s) reference this package:
 
+- **`runtime/cli_acp.py/`** · 1 file(s)
+  - `runtime/cli_acp.py`
 - **`runtime/cli_core.py/`** · 1 file(s)
   - `runtime/cli_core.py`
 - **`runtime/cli_reflect.py/`** · 1 file(s)
@@ -341,23 +343,23 @@ Public model interfaces; provider implementations load on first access.
 - **`runtime/execution/`** · 2 file(s)
   - `runtime/execution/suckers/computer_use_loop.py`
   - `runtime/execution/suckers/ephemeral_runner.py`
-- **`runtime/platform/`** · 8 file(s)
+- **`runtime/platform/`** · 9 file(s)
   - `runtime/platform/config/builder.py`
   - `runtime/platform/lifecycle/demo.py`
   - `runtime/platform/llm_infra/llm_caller.py`
+  - `runtime/platform/plugins/bundled/echo_media/oct_bridge.py`
   - `runtime/platform/process/composition.py`
-  - `runtime/platform/process/session.py`
-  - _… and 3 more_
+  - _… and 4 more_
 - **`runtime/projectos/`** · 1 file(s)
   - `runtime/projectos/llm_hooks.py`
 - **`runtime/research/`** · 2 file(s)
   - `runtime/research/pipeline.py`
   - `runtime/research/query_rewrite.py`
-- **`runtime/sensing/`** · 30 file(s)
+- **`runtime/sensing/`** · 29 file(s)
   - `runtime/sensing/gateway/_config_endpoints_custom_models.py`
   - `runtime/sensing/gateway/_config_endpoints_models.py`
   - `runtime/sensing/gateway/_config_helpers.py`
   - `runtime/sensing/gateway/_evolution_helpers.py`
   - `runtime/sensing/gateway/_openai_gateway_router_helpers.py`
-  - _… and 25 more_
+  - _… and 24 more_
 

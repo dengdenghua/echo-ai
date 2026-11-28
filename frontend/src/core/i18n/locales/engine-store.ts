@@ -11,11 +11,38 @@ export type EngineInstallErrorCode =
   | "install_failed"
   | "unsupported_platform";
 
+export type ManagedEngineDescriptionKey =
+  | "codex"
+  | "opencode"
+  | "codebuddy"
+  | "antigravity"
+  | "dsh"
+  | "claude-code"
+  | "qwen-code"
+  | "kimi-code"
+  | "pi"
+  | "zcode"
+  | "hermes";
+
 export interface EngineStoreCopy {
   sectionTitle: string;
   sectionHint: string;
-  descriptions: Record<"codex" | "opencode" | "codebuddy", string>;
+  descriptions: Record<ManagedEngineDescriptionKey, string>;
   checking: string;
+  checkUpdatesNow: string;
+  checkingUpdates: string;
+  updateAll: (count: number) => string;
+  updatesAvailableBadge: (count: number) => string;
+  allUpToDate: string;
+  upToDate: string;
+  updateBadge: (version: string) => string;
+  newVersionAvailable: (latest: string, current: string | null) => string;
+  systemVersion: (version: string) => string;
+  updateEngine: (engine: string) => string;
+  checkUpdatesUpToDateToast: string;
+  checkUpdatesFoundToast: (count: number) => string;
+  checkUpdatesPartialErrorToast: string;
+  menuUpdateHint: (version: string) => string;
   pendingActivation: (version: string, tasks: number) => string;
   checkUpdate: string;
   rollbackVersion: (version: string | null) => string;
@@ -23,6 +50,7 @@ export interface EngineStoreCopy {
   update: string;
   uninstall: string;
   manage: (engine: string) => string;
+  viewDetails: (engine: string) => string;
   installEngine: (engine: string) => string;
   size: (megabytes: number) => string;
   ready: (version: string) => string;
@@ -47,6 +75,23 @@ export interface EngineStoreCopy {
 
 const zhCN: EngineStoreCopy = {
   checking: "正在检查官方稳定版…",
+  checkUpdatesNow: "检查更新",
+  checkingUpdates: "检查中…",
+  updateAll: (count) => `一键更新 (${count})`,
+  updatesAvailableBadge: (count) => `有 ${count} 个可更新`,
+  allUpToDate: "已是最新",
+  upToDate: "已是最新",
+  updateBadge: (version) => `新版本 v${version}`,
+  newVersionAvailable: (latest, current) =>
+    current
+      ? `有新版本 v${latest}（当前 v${current}）`
+      : `有新版本 v${latest}`,
+  systemVersion: (version) => `本机程序 · ${version}`,
+  updateEngine: (engine) => `更新${engine}`,
+  checkUpdatesUpToDateToast: "所有已安装引擎已是最新稳定版",
+  checkUpdatesFoundToast: (count) => `发现 ${count} 个引擎有官方新版本可同步`,
+  checkUpdatesPartialErrorToast: "部分引擎版本检查失败，请检查网络连接后重试",
+  menuUpdateHint: (version) => `有新版本 v${version} · 可在 HUB 执行引擎更新`,
   checkUpdate: "检查并升级稳定版",
   pendingActivation: (version, tasks) =>
     `v${version} 已就绪 · 等待 ${tasks} 个任务结束后切换`,
@@ -54,17 +99,26 @@ const zhCN: EngineStoreCopy = {
     version ? `回退到 v${version}` : "回退（暂无上一版本）",
   sectionTitle: "执行引擎",
   sectionHint:
-    "Codex、OpenCode 和 CodeBuddy 可独立升级与回退。新版本校验通过后，等待当前任务结束再切换，并自动刷新模型列表。",
+    "统一管理内置执行引擎与标准 ACP 协议引擎，支持一键安装、独立升级回退、接入外部 ACP Agent 并自动发现模型。",
   descriptions: {
     codebuddy: "腾讯官方 CLI · HY4 与官方模型目录",
+    antigravity: "Google 官方 Antigravity CLI (agy) · Gemini 4 / 3.8 模型与原生能力",
+    dsh: "DeepSeek 官方 Harness CLI (dsh) · ACP 内核与 DeepSeek V4 / V3.2",
     codex: "OpenAI 的编程智能体，擅长改代码、跑命令",
     opencode:
       "开源编程智能体，可用免费模型（需连接 OpenCode Zen 并填入 API Key）",
+    "claude-code": "Anthropic Claude Code · 官方 ACP 适配与 Agent SDK 能力",
+    "qwen-code": "阿里通义千问 Qwen Code · 原生 ACP 编程助手",
+    "kimi-code": "月之暗面 Kimi Code CLI · 原生 ACP 编码智能体",
+    pi: "极简开源编程 Agent (Pi) · 内置 pi-acp 协议适配器",
+    zcode: "ZCode 编程智能体 · 标准 ACP 服务端桥接",
+    hermes: "Nous Research Hermes Agent · 自主进化技能与 ACP 支持",
   },
   install: "安装",
   update: "更新",
   uninstall: "卸载",
   manage: (engine) => `管理${engine}`,
+  viewDetails: (engine) => `查看${engine}详情`,
   installEngine: (engine) => `安装${engine}`,
   size: (megabytes) => `约 ${megabytes} MB`,
   ready: (version) => `已安装 · ${version}`,
@@ -94,6 +148,27 @@ const zhCN: EngineStoreCopy = {
 
 const enUS: EngineStoreCopy = {
   checking: "Checking the official stable release…",
+  checkUpdatesNow: "Check for updates",
+  checkingUpdates: "Checking…",
+  updateAll: (count) => `Update all (${count})`,
+  updatesAvailableBadge: (count) =>
+    `${count} update${count === 1 ? "" : "s"} available`,
+  allUpToDate: "Up to date",
+  upToDate: "Up to date",
+  updateBadge: (version) => `v${version} available`,
+  newVersionAvailable: (latest, current) =>
+    current
+      ? `Update available: v${latest} (current v${current})`
+      : `Update available: v${latest}`,
+  systemVersion: (version) => `System install · ${version}`,
+  updateEngine: (engine) => `Update ${engine}`,
+  checkUpdatesUpToDateToast: "All installed engines are up to date",
+  checkUpdatesFoundToast: (count) =>
+    `Found updates for ${count} engine${count === 1 ? "" : "s"}`,
+  checkUpdatesPartialErrorToast:
+    "Some engine update checks failed. Check your network and try again.",
+  menuUpdateHint: (version) =>
+    `Update v${version} available in HUB Execution Engines`,
   checkUpdate: "Check and update",
   pendingActivation: (version, tasks) =>
     `v${version} ready · Waiting for ${tasks} tasks to finish`,
@@ -101,17 +176,26 @@ const enUS: EngineStoreCopy = {
     version ? `Roll back to v${version}` : "Rollback unavailable",
   sectionTitle: "Execution engines",
   sectionHint:
-    "Update or roll back Codex, OpenCode and CodeBuddy independently. Verified releases activate after current tasks finish, then refresh the model catalog.",
+    "Manage built-in and ACP-native execution engines in one place — one-click install, independent updates, rollbacks, and automatic model discovery.",
   descriptions: {
     codebuddy: "Official Tencent CLI · HY4 and official model catalog",
+    antigravity: "Official Google Antigravity CLI (agy) · Gemini 4 / 3.8 models & reasoning",
+    dsh: "Official DeepSeek Harness CLI (dsh) · ACP kernel with DeepSeek V4 / V3.2",
     codex: "OpenAI's coding agent for editing code and running commands",
     opencode:
       "Open-source coding agent with free models (connect OpenCode Zen and enter an API key)",
+    "claude-code": "Anthropic Claude Code via official ACP adapter & Agent SDK",
+    "qwen-code": "Alibaba Qwen Code CLI · native ACP coding agent",
+    "kimi-code": "Moonshot Kimi Code CLI · native ACP coding agent",
+    pi: "Minimal open-source coding agent (Pi) with built-in pi-acp bridge",
+    zcode: "ZCode coding agent via standard ACP server bridge",
+    hermes: "Nous Research Hermes Agent · self-improving skills over ACP",
   },
   install: "Install",
   update: "Update",
   uninstall: "Uninstall",
   manage: (engine) => `Manage ${engine}`,
+  viewDetails: (engine) => `View ${engine} details`,
   installEngine: (engine) => `Install ${engine}`,
   size: (megabytes) => `About ${megabytes} MB`,
   ready: (version) => `Installed · ${version}`,
@@ -144,6 +228,26 @@ const enUS: EngineStoreCopy = {
 
 const jaJP: EngineStoreCopy = {
   checking: "公式安定版を確認中…",
+  checkUpdatesNow: "更新を確認",
+  checkingUpdates: "確認中…",
+  updateAll: (count) => `すべて更新 (${count})`,
+  updatesAvailableBadge: (count) => `${count} 件の更新あり`,
+  allUpToDate: "最新です",
+  upToDate: "最新",
+  updateBadge: (version) => `v${version} 利用可能`,
+  newVersionAvailable: (latest, current) =>
+    current
+      ? `新しいバージョン v${latest}（現在 v${current}）`
+      : `新しいバージョン v${latest}`,
+  systemVersion: (version) => `ローカル実行ファイル · ${version}`,
+  updateEngine: (engine) => `${engine} を更新`,
+  checkUpdatesUpToDateToast: "インストール済みのエンジンはすべて最新です",
+  checkUpdatesFoundToast: (count) =>
+    `${count} 件のエンジンで新しい公式バージョンが見つかりました`,
+  checkUpdatesPartialErrorToast:
+    "一部のエンジンの更新確認に失敗しました。ネットワークを確認して再試行してください。",
+  menuUpdateHint: (version) =>
+    `新バージョン v${version} · HUB の実行エンジンから更新できます`,
   checkUpdate: "確認して更新",
   pendingActivation: (version, tasks) =>
     `v${version} 準備完了 · ${tasks} 件のタスク完了待ち`,
@@ -151,18 +255,27 @@ const jaJP: EngineStoreCopy = {
     version ? `v${version} に戻す` : "戻せるバージョンなし",
   sectionTitle: "実行エンジン",
   sectionHint:
-    "Codex と OpenCode はインストーラーに含まれていません。必要なときにここからダウンロードします。ai.echo-age.com から取得し、失敗した場合は公式ソースを使います。公式に公開されたチェックサムと一致した場合のみインストールします。",
+    "組み込み・ACP 実行エンジンを一括管理できます。ワンクリック導入、個別更新・ロールバックやモデルの自動検出に対応しています。",
   descriptions: {
     codebuddy: "Tencent 公式 CLI · HY4 と公式モデル一覧",
+    antigravity: "Google 公式 Antigravity CLI (agy) · Gemini 4 / 3.8 モデル対応",
+    dsh: "DeepSeek 公式 Harness CLI (dsh) · ACP カーネルと DeepSeek モデル",
     codex:
       "コードの編集やコマンド実行が得意な OpenAI のコーディングエージェント",
     opencode:
       "無料モデルを使えるオープンソースのコーディングエージェント（OpenCode Zen の接続と API キーが必要）",
+    "claude-code": "Anthropic Claude Code · 公式 ACP アダプターと Agent SDK 対応",
+    "qwen-code": "Alibaba Qwen Code CLI · ネイティブ ACP コーディングエージェント",
+    "kimi-code": "Moonshot Kimi Code CLI · ネイティブ ACP コーディングエージェント",
+    pi: "ミニマルな OSS コーディングエージェント (Pi) · pi-acp 同梱",
+    zcode: "ZCode コーディングエージェント · 標準 ACP サーバーブリッジ",
+    hermes: "Nous Research Hermes Agent · 自己進化スキル＆ACP 対応",
   },
   install: "インストール",
   update: "更新",
   uninstall: "アンインストール",
   manage: (engine) => `${engine} を管理`,
+  viewDetails: (engine) => `${engine} の詳細を表示`,
   installEngine: (engine) => `${engine} をインストール`,
   size: (megabytes) => `約 ${megabytes} MB`,
   ready: (version) => `インストール済み · ${version}`,
@@ -196,6 +309,26 @@ const jaJP: EngineStoreCopy = {
 
 const koKR: EngineStoreCopy = {
   checking: "공식 안정 버전 확인 중…",
+  checkUpdatesNow: "업데이트 확인",
+  checkingUpdates: "확인 중…",
+  updateAll: (count) => `모두 업데이트 (${count})`,
+  updatesAvailableBadge: (count) => `업데이트 ${count}개`,
+  allUpToDate: "최신 상태",
+  upToDate: "최신",
+  updateBadge: (version) => `v${version} 출시`,
+  newVersionAvailable: (latest, current) =>
+    current
+      ? `새 버전 v${latest} (현재 v${current})`
+      : `새 버전 v${latest}`,
+  systemVersion: (version) => `시스템 설치 · ${version}`,
+  updateEngine: (engine) => `${engine} 업데이트`,
+  checkUpdatesUpToDateToast: "설치된 모든 엔진이 최신 안정 버전입니다",
+  checkUpdatesFoundToast: (count) =>
+    `${count}개 엔진의 새 공식 버전을 찾았습니다`,
+  checkUpdatesPartialErrorToast:
+    "일부 엔진의 업데이트 확인에 실패했습니다. 네트워크를 확인하고 다시 시도하세요.",
+  menuUpdateHint: (version) =>
+    `새 버전 v${version} · HUB 실행 엔진에서 업데이트 가능`,
   checkUpdate: "확인 및 업데이트",
   pendingActivation: (version, tasks) =>
     `v${version} 준비 완료 · 작업 ${tasks}개 완료 대기`,
@@ -203,17 +336,26 @@ const koKR: EngineStoreCopy = {
     version ? `v${version}로 되돌리기` : "이전 버전 없음",
   sectionTitle: "실행 엔진",
   sectionHint:
-    "Codex와 OpenCode는 설치 파일에 포함되어 있지 않으며 필요할 때 여기서 내려받습니다. ai.echo-age.com에서 먼저 받고, 실패하면 공식 소스를 사용합니다. 공식 체크섬과 일치해야만 설치합니다.",
+    "내장 및 ACP 실행 엔진을 한곳에서 관리합니다. 원클릭 설치, 개별 업데이트·롤백과 자동 모델 감지를 지원합니다.",
   descriptions: {
     codebuddy: "Tencent 공식 CLI · HY4 및 공식 모델 목록",
+    antigravity: "Google 공식 Antigravity CLI (agy) · Gemini 4 / 3.8 모델 및 추론 강도",
+    dsh: "DeepSeek 공식 Harness CLI (dsh) · ACP 커널 및 DeepSeek V4 / V3.2",
     codex: "코드 수정과 명령 실행에 강한 OpenAI의 코딩 에이전트",
     opencode:
       "무료 모델을 쓸 수 있는 오픈 소스 코딩 에이전트(OpenCode Zen 연결과 API 키 필요)",
+    "claude-code": "Anthropic Claude Code · 공식 ACP 어댑터 및 Agent SDK 지원",
+    "qwen-code": "Alibaba Qwen Code CLI · 네이티브 ACP 코딩 에이전트",
+    "kimi-code": "Moonshot Kimi Code CLI · 네이티브 ACP 코딩 에이전트",
+    pi: "미니멀 오픈 소스 코딩 에이전트 (Pi) · pi-acp 어댑터 내장",
+    zcode: "ZCode 코딩 에이전트 · 표준 ACP 서버 브리지",
+    hermes: "Nous Research Hermes Agent · 자가 발전 스킬 및 ACP 지원",
   },
   install: "설치",
   update: "업데이트",
   uninstall: "제거",
   manage: (engine) => `${engine} 관리`,
+  viewDetails: (engine) => `${engine} 상세 보기`,
   installEngine: (engine) => `${engine} 설치`,
   size: (megabytes) => `약 ${megabytes} MB`,
   ready: (version) => `설치됨 · ${version}`,

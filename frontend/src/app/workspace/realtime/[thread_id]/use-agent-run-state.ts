@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo } from "react";
 
-import { workspaceFocusTabFromEvents } from "@/components/workspace/agent-workbench-panel";
+import { workspaceFocusTabFromEvents } from "@/components/workspace/agent-workbench-utils";
 import { screenBlocksForAgent } from "@/components/workspace/agent-workbench-snapshot";
 import {
   FINAL_DELIVERABLE_PATTERN,

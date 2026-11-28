@@ -32,26 +32,26 @@ graph LR
   sensing[sensing]
   adapters[adapters]
   platform[platform]
-  sensing -- 237 --> platform
-  sensing -- 188 --> safety
-  execution -- 185 --> platform
-  sensing -- 154 --> execution
-  sensing -- 133 --> memory
-  execution -- 110 --> safety
-  safety -- 105 --> platform
-  memory -- 87 --> platform
+  sensing -- 248 --> platform
+  execution -- 202 --> platform
+  sensing -- 197 --> safety
+  sensing -- 188 --> execution
+  sensing -- 137 --> memory
+  execution -- 126 --> safety
+  safety -- 106 --> platform
+  memory -- 94 --> platform
   sensing -- 73 --> protocol
-  core -- 63 --> platform
-  platform -- 59 --> execution
-  platform -- 56 --> safety
+  core -- 64 --> platform
+  platform -- 60 --> execution
+  platform -- 59 --> safety
   sensing -- 54 --> projectos
   sensing -- 46 --> core
-  execution -- 40 --> memory
+  execution -- 41 --> memory
   sensing -- 39 --> adapters
-  core -- 36 --> safety
+  core -- 38 --> safety
   core -- 33 --> execution
-  memory -- 30 --> safety
-  platform -- 24 --> sensing
+  memory -- 31 --> safety
+  platform -- 25 --> sensing
   safety -- 22 --> memory
   execution -- 21 --> core
   platform -- 19 --> memory
@@ -59,9 +59,9 @@ graph LR
   projectos -- 17 --> platform
   safety -- 16 --> execution
   core -- 14 --> memory
+  platform -- 14 --> adapters
   safety -- 14 --> adapters
   adapters -- 13 --> platform
-  platform -- 13 --> adapters
   platform -- 13 --> core
   projectos -- 13 --> safety
   adapters -- 12 --> safety
@@ -81,6 +81,7 @@ graph LR
   platform -- 5 --> tentacle
   tentacle -- 5 --> safety
   adapters -- 4 --> sensing
+  cli_acp.py -- 4 --> execution
   cli_core.py -- 4 --> execution
   cli_execution.py -- 4 --> execution
   cli_run.py -- 4 --> execution
@@ -89,7 +90,9 @@ graph LR
   execution -- 4 --> protocol
   research -- 4 --> platform
   cli.py -- 3 --> platform
+  cli_antigravity.py -- 3 --> execution
   cli_core.py -- 3 --> core
+  cli_dsh.py -- 3 --> execution
   cli_project.py -- 3 --> projectos
   cli_reflect.py -- 3 --> platform
   cli_run.py -- 3 --> platform

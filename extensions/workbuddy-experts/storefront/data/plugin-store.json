@@ -1,10 +1,10 @@
 {
  "meta": {
   "title": "Echo 插件/连接器商城",
-  "count": 150,
-  "codex_plugins": 35,
+  "count": 147,
+  "codex_plugins": 31,
   "workbuddy_connectors": 109,
-  "workbench_apps": 6,
+  "workbench_apps": 7,
   "sources": [
    "codex(OpenAI/Codex 生态)",
    "workbuddy(腾讯连接器)",
@@ -93,44 +93,6 @@
     "plugin_id": "airtable"
    },
    "icon": "icons/codex_airtable.svg"
-  },
-  {
-   "id": "codex_canva",
-   "plugin": "canva",
-   "source": "codex",
-   "kind": "plugin",
-   "name": "Canva",
-   "name_zh": "Canva",
-   "description": "Search, create, edit designs",
-   "category": "Creativity",
-   "author": "Canva",
-   "version": "1.0.2",
-   "release_summary": "1.0.2：由 Echo 受信发布链重新封装当前插件内容。",
-   "skills": [
-    "canva-resize-for-all-social-media",
-    "canva-translate-design",
-    "canva-branded-presentation"
-   ],
-   "connectors": [
-    "connector_68df33b1a2d081918778431a9cfca8ba"
-   ],
-   "capabilities": [],
-   "host_api": ">=0.2,<0.3",
-   "permissions": [
-    "account.credentials",
-    "network.remote"
-   ],
-   "dependencies": [],
-   "runtime_dependencies": [],
-   "auth_modes": [
-    "connected-account"
-   ],
-   "download_url": "https://github.com/dengdenghua/workbuddy-expert-market/releases/download/echo-content/echo-plugins.tar.gz",
-   "install": {
-    "kind": "codex-plugin",
-    "plugin_id": "canva"
-   },
-   "icon": "icons/codex_canva.svg"
   },
   {
    "id": "codex_circleci",
@@ -350,50 +312,6 @@
     "plugin_id": "figma"
    },
    "icon": "icons/codex_figma.svg"
-  },
-  {
-   "id": "codex_github",
-   "plugin": "github",
-   "source": "codex",
-   "kind": "plugin",
-   "name": "GitHub",
-   "name_zh": "GitHub",
-   "description": "Use GitHub to inspect repositories, review pull requests, address feedback, debug failing Actions checks, and prepare code changes for review through a connector-first workflow with targeted CLI fallbacks.",
-   "category": "Developer Tools",
-   "author": "OpenAI",
-   "version": "0.1.5",
-   "release_summary": "0.1.5：由 Echo 受信发布链重新封装当前插件内容。",
-   "skills": [
-    "github",
-    "gh-fix-ci",
-    "yeet",
-    "gh-address-comments"
-   ],
-   "connectors": [
-    "connector_76869538009648d5b282a4bb21c3d157"
-   ],
-   "capabilities": [
-    "Interactive",
-    "Write"
-   ],
-   "host_api": ">=0.2,<0.3",
-   "permissions": [
-    "account.credentials",
-    "content.write",
-    "interaction.user",
-    "network.remote"
-   ],
-   "dependencies": [],
-   "runtime_dependencies": [],
-   "auth_modes": [
-    "connected-account"
-   ],
-   "download_url": "https://github.com/dengdenghua/workbuddy-expert-market/releases/download/echo-content/echo-plugins.tar.gz",
-   "install": {
-    "kind": "codex-plugin",
-    "plugin_id": "github"
-   },
-   "icon": "icons/codex_github.png"
   },
   {
    "id": "codex_gmail",
@@ -670,42 +588,6 @@
    "icon": "icons/codex_hugging-face.svg"
   },
   {
-   "id": "codex_linear",
-   "plugin": "linear",
-   "source": "codex",
-   "kind": "plugin",
-   "name": "Linear",
-   "name_zh": "Linear",
-   "description": "Manage issues, projects, and team workflows in Linear from Codex.",
-   "category": "Productivity",
-   "author": "OpenAI",
-   "version": "0.0.2",
-   "release_summary": "0.0.2：由 Echo 受信发布链重新封装当前插件内容。",
-   "skills": [
-    "linear"
-   ],
-   "connectors": [
-    "asdk_app_69a089a326dc8191b32a3f2553f5be2c"
-   ],
-   "capabilities": [],
-   "host_api": ">=0.2,<0.3",
-   "permissions": [
-    "account.credentials",
-    "network.remote"
-   ],
-   "dependencies": [],
-   "runtime_dependencies": [],
-   "auth_modes": [
-    "connected-account"
-   ],
-   "download_url": "https://github.com/dengdenghua/workbuddy-expert-market/releases/download/echo-content/echo-plugins.tar.gz",
-   "install": {
-    "kind": "codex-plugin",
-    "plugin_id": "linear"
-   },
-   "icon": "icons/codex_linear.svg"
-  },
-  {
    "id": "codex_neon-postgres",
    "plugin": "neon-postgres",
    "source": "codex",
@@ -798,52 +680,6 @@
     "plugin_id": "netlify"
    },
    "icon": "icons/codex_netlify.svg"
-  },
-  {
-   "id": "codex_notion",
-   "plugin": "notion",
-   "source": "codex",
-   "kind": "plugin",
-   "name": "Notion",
-   "name_zh": "Notion",
-   "description": "Notion workflows for turning specs into implementation plans, synthesizing research into structured documentation, preparing meeting materials with workspace context, and capturing decisions or conversations into durable knowledge pages.",
-   "category": "Productivity",
-   "author": "OpenAI",
-   "version": "0.1.3",
-   "release_summary": "0.1.3：由 Echo 受信发布链重新封装当前插件内容。",
-   "skills": [
-    "notion-meeting-intelligence",
-    "notion-research-documentation",
-    "notion-knowledge-capture",
-    "notion-spec-to-implementation"
-   ],
-   "connectors": [
-    "asdk_app_69c18c28f1188191bf5b8445c4ab0a2e"
-   ],
-   "capabilities": [
-    "Interactive",
-    "Read",
-    "Write"
-   ],
-   "host_api": ">=0.2,<0.3",
-   "permissions": [
-    "account.credentials",
-    "content.read",
-    "content.write",
-    "interaction.user",
-    "network.remote"
-   ],
-   "dependencies": [],
-   "runtime_dependencies": [],
-   "auth_modes": [
-    "connected-account"
-   ],
-   "download_url": "https://github.com/dengdenghua/workbuddy-expert-market/releases/download/echo-content/echo-plugins.tar.gz",
-   "install": {
-    "kind": "codex-plugin",
-    "plugin_id": "notion"
-   },
-   "icon": "icons/codex_notion.svg"
   },
   {
    "id": "codex_outlook-calendar",
@@ -6057,6 +5893,37 @@
     "app_id": "paper-trading"
    },
    "icon": "icons/workbench_paper-trading.svg"
+  },
+  {
+   "id": "workbench_securities",
+   "plugin": "securities",
+   "source": "echo",
+   "kind": "workbench",
+   "name": "证券工作台",
+   "name_zh": "证券工作台",
+   "description": "自选、日 K、分时、历史策略信号与 Echo 复盘。",
+   "category": "workbench",
+   "author": "Echo",
+   "version": "1.2.0",
+   "release_summary": "已授权的同花顺官方日线可在当前会话中查看，标注数据来源与截至日期。",
+   "route": "/workspace/securities",
+   "module_id": "securities",
+   "host_api": ">=0.2,<0.3",
+   "permissions": [
+    "host.same_origin",
+    "backend.api",
+    "workspace.storage",
+    "host.assistant",
+    "host.securities.official_daily"
+   ],
+   "auth_modes": [],
+   "dependencies": [],
+   "runtime_dependencies": [],
+   "download_url": "https://ai.echo-age.com/marketplace/echo-plugins.tar.gz",
+   "install": {
+    "kind": "workbench",
+    "app_id": "securities"
+   }
   },
   {
    "id": "workbench_self_evolution",

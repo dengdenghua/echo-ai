@@ -5,7 +5,7 @@ import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from runtime.safety.evolution.behavioral_surpass_evidence import (
+from runtime.safety.evolution.certifications.behavioral_surpass_evidence import (
     ALLOWED_EXECUTION_MODES,
     BUNDLE_SCHEMA,
     CODEX_DESKTOP_EXECUTABLE,

@@ -6,11 +6,29 @@ import {
   PowerIcon,
   RefreshCwIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/textarea";
+import { SecuritiesWorkbenchFrame } from "@/components/workspace/workbench/securities-workbench-frame";
+import { useWorkbenchShellActions } from "@/components/workspace/workbench/workbench-shell-context";
 import {
   fetchWorkbenchInstalled,
   fetchRuntimePluginStatus,
@@ -32,6 +50,11 @@ import {
 } from "@/core/modules/enabled-modules";
 
 import type { WorkbenchBuiltinApp } from "./apps";
+import type { SecurityMarketData } from "@/app/workspace/securities/market-data";
+import {
+  supportsOfficialDaily,
+  verifyBundledSecurities,
+} from "./securities-release";
 import {
   WORKBENCH_ADMIN_ONLY_HINT,
   useCanManageWorkbenches,
@@ -50,11 +73,14 @@ export interface RemoteWorkbenchManifest {
   entry_url: string;
   isolation: "iframe";
   permissions: string[];
+  host_assistant?: boolean;
+  host_official_daily?: boolean;
 }
 
 type SurfaceIssueKind =
   | "disabled"
   | "missing"
+  | "update"
   | "corrupt"
   | "incompatible"
   | "offline"
@@ -215,7 +241,7 @@ function SurfaceState({
   // A missing or stopped app waits for the admin; say so instead of offering
   // a button the server would refuse.
   const waitsForAdmin =
-    adminOnly && (issue.kind === "missing" || issue.kind === "disabled");
+    adminOnly && ["missing", "disabled", "update"].includes(issue.kind);
   if (waitsForAdmin) {
     return (
       <div className="flex size-full min-h-80 items-center justify-center p-5">
@@ -226,12 +252,16 @@ function SurfaceState({
           <h1 className="mt-4 text-base font-semibold">
             {issue.kind === "missing"
               ? `${app.name}尚未安装`
-              : `${app.name}已停用`}
+              : issue.kind === "update"
+                ? `${app.name}需要更新`
+                : `${app.name}已停用`}
           </h1>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">
             {issue.kind === "missing"
               ? `${app.description || app.name}。`
-              : "应用仍保留在本机，但当前没有运行。"}
+              : issue.kind === "update"
+                ? issue.message
+                : "应用仍保留在本机，但当前没有运行。"}
             {WORKBENCH_ADMIN_ONLY_HINT}
           </p>
           <div className="mt-5 flex flex-wrap justify-center gap-2">
@@ -258,13 +288,13 @@ function SurfaceState({
         )}
         <h1 className="mt-4 text-base font-semibold">
           {install
-            ? `安装${app.name}`
+            ? `${issue.kind === "update" ? "更新" : "安装"}${app.name}`
             : issue.kind === "disabled"
               ? `${app.name}已停用`
               : `${app.name}暂时不可用`}
         </h1>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
-          {install
+          {install && issue.kind !== "update"
             ? `${app.description || app.name}。安装后即可在这里直接使用。`
             : issue.message}
         </p>
@@ -276,7 +306,11 @@ function SurfaceState({
               ) : (
                 <CloudDownloadIcon className="mr-1.5 size-3.5" />
               )}
-              {actionBusy ? "正在安装…" : "安装"}
+              {actionBusy
+                ? "正在安装…"
+                : issue.kind === "update"
+                  ? "更新"
+                  : "安装"}
             </Button>
           ) : null}
           {enable ? (
@@ -295,21 +329,21 @@ function SurfaceState({
               重新检查
             </Button>
           ) : null}
-          <Button
-            variant={install || enable || retry ? "outline" : "default"}
-            size="sm"
-            onClick={() =>
-              navigate("/workspace/agents?surface=chat&tab=applications")
-            }
-          >
-            {install ? null : <CloudDownloadIcon className="mr-1.5 size-3.5" />}
-            {install
-              ? "在应用中心查看"
-              : !adminOnly &&
-                  (issue.kind === "corrupt" || issue.kind === "incompatible")
+          {!install ? (
+            <Button
+              variant={enable || retry ? "outline" : "default"}
+              size="sm"
+              onClick={() =>
+                navigate("/workspace/agents?surface=chat&tab=applications")
+              }
+            >
+              <CloudDownloadIcon className="mr-1.5 size-3.5" />
+              {!adminOnly &&
+              (issue.kind === "corrupt" || issue.kind === "incompatible")
                 ? "前往重新安装"
                 : "前往应用中心"}
-          </Button>
+            </Button>
+          ) : null}
         </div>
       </section>
     </div>
@@ -317,22 +351,48 @@ function SurfaceState({
 }
 
 /** Host surface for independently delivered, same-origin workbench apps. */
-export function RemoteWorkbenchSurface({
-  app,
-  hostPath,
-}: {
+interface WorkbenchSurfaceProps {
   app: WorkbenchBuiltinApp;
+  onOpenAssistant?: (prompt: string, confirmedByUser?: boolean) => void;
   /** Native browser tabs do not share the outer workspace URL. */
   hostPath?: string;
-}) {
+}
+
+export function RemoteWorkbenchSurface(props: WorkbenchSurfaceProps) {
+  const location = useLocation();
+  if (props.app.id === "securities" && props.app.packageId === "securities") {
+    const search = props.hostPath
+      ? new URL(props.hostPath, window.location.href).searchParams
+      : new URLSearchParams(location.search);
+    if (search.get("view") !== "analysis") {
+      return <SecuritiesWorkbenchFrame>{null}</SecuritiesWorkbenchFrame>;
+    }
+  }
+  return <PackageWorkbenchSurface {...props} />;
+}
+
+function PackageWorkbenchSurface({
+  app,
+  hostPath,
+  onOpenAssistant,
+}: WorkbenchSurfaceProps) {
   const location = useLocation();
   const navigate = useNavigate();
+  const shell = useWorkbenchShellActions();
+  const openAssistant = onOpenAssistant ?? shell.openAssistant;
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [manifest, setManifest] = useState<RemoteWorkbenchManifest | null>(
     null,
   );
   const [issue, setIssue] = useState<SurfaceIssue | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
+  const [verifiedInstalledPackage, setVerifiedInstalledPackage] =
+    useState(false);
+  const [assistantDraft, setAssistantDraft] = useState<string | null>(null);
+  const [readyMarketDocument, setReadyMarketDocument] =
+    useState<Document | null>(null);
+  const [verifiedLegacyRelease, setVerifiedLegacyRelease] =
+    useState<RemoteWorkbenchManifest | null>(null);
   const [attempt, setAttempt] = useState(0);
   const activeAgentId = useActiveAgentId();
   const canManage = useCanManageWorkbenches();
@@ -361,6 +421,10 @@ export function RemoteWorkbenchSurface({
     const controller = new AbortController();
     setManifest(null);
     setIssue(null);
+    setVerifiedInstalledPackage(false);
+    setAssistantDraft(null);
+    setReadyMarketDocument(null);
+    setVerifiedLegacyRelease(null);
     void (async () => {
       // Ask the cheap local installed list first: for an app that is not
       // installed, the package and runtime endpoints can only answer 404,
@@ -404,6 +468,11 @@ export function RemoteWorkbenchSurface({
             "应用尚未安装，请从应用中心完成安装。",
           );
         }
+        setVerifiedInstalledPackage(
+          packageStatus?.installed === true &&
+            packageStatus.enabled === true &&
+            packageStatus.trust?.integrity_verified === true,
+        );
       } catch (packageStatusError) {
         if (packageStatusError instanceof RemoteWorkbenchLoadError) {
           throw packageStatusError;
@@ -454,6 +523,15 @@ export function RemoteWorkbenchSurface({
         }
       }
       if (manifestResult.status === "rejected") throw manifestResult.reason;
+      if (
+        packageId === "securities" &&
+        manifestResult.value.version === "1.0.0"
+      ) {
+        throw new RemoteWorkbenchLoadError(
+          "update",
+          "此版本仅包含桌面启动入口。请更新以打开证券行情工作台。",
+        );
+      }
       return manifestResult.value;
     })()
       .then((nextManifest) => {
@@ -539,12 +617,130 @@ export function RemoteWorkbenchSurface({
       return backendOrigin();
     }
   }, [src]);
-
+  const marketRecipient =
+    app.id === "securities" &&
+    app.cloudId === "workbench_securities" &&
+    app.moduleId === "securities" &&
+    packageId === "securities" &&
+    verifiedInstalledPackage &&
+    manifest?.id === "securities" &&
+    manifest.module_id === "securities" &&
+    manifest.route === "/workspace/securities" &&
+    manifest.entry === "dist/index.html" &&
+    manifest.entry_url ===
+      "/api/workbench-packages/securities/assets/dist/index.html" &&
+    manifest.permissions.includes("host.same_origin") &&
+    manifest.permissions.includes("host.securities.official_daily") &&
+    supportsOfficialDaily(manifest.version) &&
+    frameOrigin === window.location.origin;
   useEffect(() => {
+    if (
+      !marketRecipient ||
+      !manifest ||
+      !readyMarketDocument ||
+      Object.hasOwn(manifest, "host_official_daily") ||
+      manifest.host_assistant === false
+    )
+      return;
+    const controller = new AbortController();
+    void verifyBundledSecurities(manifest.version, controller.signal).then(
+      (verified) => {
+        if (verified && !controller.signal.aborted)
+          setVerifiedLegacyRelease(manifest);
+      },
+    );
+    return () => controller.abort();
+  }, [marketRecipient, manifest, readyMarketDocument]);
+
+  const deliverOfficialDaily = (data: SecurityMarketData): boolean => {
+    const frame = iframeRef.current;
+    try {
+      if (
+        !frame?.contentWindow ||
+        !readyMarketDocument ||
+        frame.contentDocument !== readyMarketDocument ||
+        frame.contentWindow.location.href !== src ||
+        !marketRecipient ||
+        !(
+          manifest?.host_official_daily === true ||
+          manifest === verifiedLegacyRelease
+        )
+      )
+        return false;
+      frame.contentWindow.postMessage(
+        { type: "echo.securities.official-daily", data },
+        frameOrigin,
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  useLayoutEffect(() => {
     const receive = (event: MessageEvent) => {
-      if (event.source !== iframeRef.current?.contentWindow) return;
+      if (
+        !iframeRef.current?.contentWindow ||
+        event.source !== iframeRef.current.contentWindow
+      )
+        return;
       if (event.origin !== frameOrigin) return;
-      const payload = event.data as { type?: unknown; href?: unknown } | null;
+      const payload = event.data as {
+        type?: unknown;
+        href?: unknown;
+        prompt?: unknown;
+      } | null;
+      if (
+        payload?.type === "echo.securities.official-daily-ready" &&
+        marketRecipient
+      ) {
+        try {
+          const frame = iframeRef.current;
+          if (frame && frame.contentWindow?.location.href === src)
+            setReadyMarketDocument(frame.contentDocument);
+        } catch {
+          /* A navigated or cross-origin document cannot receive licensed data. */
+        }
+        return;
+      }
+      if (payload?.type === "echo.securities.open-assistant") {
+        if (
+          app.id !== "securities" ||
+          packageId !== "securities" ||
+          manifest?.id !== "securities" ||
+          manifest.entry_url !==
+            "/api/workbench-packages/securities/assets/dist/index.html" ||
+          !manifest.permissions.includes("host.assistant") ||
+          frameOrigin !== backendOrigin() ||
+          typeof payload.prompt !== "string" ||
+          payload.prompt.length > 2000 ||
+          !payload.prompt.trim()
+        )
+          return;
+        const prompt = payload.prompt.trim();
+        if (manifest.host_assistant === true) {
+          openAssistant(prompt);
+        } else if (
+          !Object.hasOwn(manifest, "host_assistant") &&
+          verifiedInstalledPackage &&
+          frameOrigin === window.location.origin &&
+          app.cloudId === "workbench_securities" &&
+          app.moduleId === "securities" &&
+          app.workspaceRoute === manifest.route &&
+          manifest.module_id === "securities" &&
+          manifest.route === "/workspace/securities" &&
+          ["1.1.0", "1.2.0"].includes(manifest.version) &&
+          manifest.entry === "dist/index.html" &&
+          ["host.same_origin", "backend.api", "workspace.storage"].every((p) =>
+            manifest.permissions.includes(p),
+          )
+        ) {
+          // An older gateway can verify the package but cannot grant the
+          // assistant bridge. Its request may only prefill a host-owned draft.
+          setAssistantDraft((current) => current ?? prompt);
+        }
+        return;
+      }
       if (
         payload?.type !== "echo.workbench.navigate" ||
         typeof payload.href !== "string"
@@ -567,7 +763,20 @@ export function RemoteWorkbenchSurface({
     };
     window.addEventListener("message", receive);
     return () => window.removeEventListener("message", receive);
-  }, [frameOrigin, navigate]);
+  }, [
+    app.cloudId,
+    app.id,
+    app.moduleId,
+    app.workspaceRoute,
+    frameOrigin,
+    manifest,
+    navigate,
+    openAssistant,
+    packageId,
+    verifiedInstalledPackage,
+    marketRecipient,
+    src,
+  ]);
 
   const sendContext = useCallback(() => {
     iframeRef.current?.contentWindow?.postMessage(
@@ -587,8 +796,24 @@ export function RemoteWorkbenchSurface({
     if (manifest) sendContext();
   }, [manifest, sendContext]);
 
-  if (!manifest) {
+  function withSecuritiesFrame(surface: ReactNode) {
+    if (app.id !== "securities" || packageId !== "securities") return surface;
     return (
+      <SecuritiesWorkbenchFrame
+        initialView="analysis"
+        onOfficialDaily={
+          manifest && marketRecipient && readyMarketDocument &&
+          (manifest.host_official_daily === true || manifest === verifiedLegacyRelease)
+            ? deliverOfficialDaily
+            : undefined
+        }
+      >
+        {surface}
+      </SecuritiesWorkbenchFrame>
+    );
+  }
+  if (!manifest || manifest.id !== packageId) {
+    return withSecuritiesFrame(
       <SurfaceState
         app={app}
         issue={issue || undefined}
@@ -597,7 +822,9 @@ export function RemoteWorkbenchSurface({
           issue?.kind === "disabled" && canManage ? enableRuntime : undefined
         }
         install={
-          issue?.kind === "missing" && app.cloudId && canManage
+          (issue?.kind === "missing" || issue?.kind === "update") &&
+          app.cloudId &&
+          canManage
             ? installApp
             : undefined
         }
@@ -606,9 +833,39 @@ export function RemoteWorkbenchSurface({
       />
     );
   }
-
-  return (
+  const analysisFrame = (
+    <iframe
+      key={lastFreshTaskRef.current || "workbench"}
+      ref={iframeRef}
+      data-workbench-package={manifest.id}
+      data-workbench-version={manifest.version}
+      src={src}
+      title={manifest.name || app.name}
+      className="size-full min-h-0 border-0 bg-background"
+      sandbox={`allow-downloads allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-scripts${manifest.permissions.includes("host.same_origin") ? " allow-same-origin" : ""}`}
+      allow="clipboard-read; clipboard-write"
+      onLoad={sendContext}
+    />
+  );
+  return withSecuritiesFrame(
     <div className="flex size-full min-h-0 flex-col">
+      {app.id === "securities" &&
+        packageId === "securities" &&
+        manifest.version === "1.1.0" &&
+        canManage && (
+          <div className="flex shrink-0 items-center justify-between gap-4 border-b bg-muted/30 px-3 py-1 text-xs">
+            <span>证券工作台 1.2.0 可查看已授权的同花顺官方日线。</span>
+            {issue && <span role="alert">{issue.message}</span>}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={installApp}
+              disabled={actionBusy}
+            >
+              更新到 1.2.0
+            </Button>
+          </div>
+        )}
       <h1 className="sr-only">{manifest.name || app.name}</h1>
       <nav
         aria-label="应用导航"
@@ -623,16 +880,48 @@ export function RemoteWorkbenchSurface({
         </Button>
         <span className="truncate text-sm font-medium">{app.name}</span>
       </nav>
-      <iframe
-        key={lastFreshTaskRef.current || "workbench"}
-        ref={iframeRef}
-        src={src}
-        title={manifest.name || app.name}
-        className="size-full min-h-0 border-0 bg-background"
-        sandbox={`allow-downloads allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-scripts${manifest.permissions.includes("host.same_origin") ? " allow-same-origin" : ""}`}
-        allow="clipboard-read; clipboard-write"
-        onLoad={sendContext}
-      />
+      {analysisFrame}
+      {assistantDraft !== null && (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setAssistantDraft(null);
+          }}
+        >
+          <DialogContent>
+            <DialogTitle>Echo 复盘草稿</DialogTitle>
+            <DialogDescription>
+              你可以编辑问题，再发送给 Echo。
+            </DialogDescription>
+            <Textarea
+              aria-label="复盘问题"
+              value={assistantDraft}
+              maxLength={2000}
+              onChange={(event) => setAssistantDraft(event.target.value)}
+            />
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setAssistantDraft(null)}>
+                取消
+              </Button>
+              <Button
+                disabled={!assistantDraft.trim()}
+                onClick={(event) => {
+                  if (
+                    !event.nativeEvent.isTrusted ||
+                    !iframeRef.current?.contentWindow
+                  )
+                    return;
+                  const prompt = assistantDraft.trim();
+                  setAssistantDraft(null);
+                  if (prompt) openAssistant(prompt, true);
+                }}
+              >
+                发送给 Echo
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   );
 }

@@ -49,6 +49,8 @@ const { selectPreviewSource } = require("./automation-preview.cjs");
 const { createAutomationFeedback } = require("./automation-feedback.cjs");
 let automationFeedback = null;
 const { registerClipboardWrite, isTrustedClipboardFrame, writeClipboardText } = require("./clipboard-write.cjs");
+const { createHithinkMarket, cliEntry } = require("./hithink-market.cjs");
+const { createVoyagerApp } = require("./voyager-private-app.cjs");
 const { createVisibleAutomationBrowser } = require("./visible-automation-browser.cjs");
 const desktopProtocol = require("./desktop-protocol.cjs");
 const backendAddress = require("./backend-address.cjs");
@@ -188,6 +190,8 @@ function setupAutoUpdater() {
 }
 
 let mainWindow = null;
+let hithinkMarket = null;
+let voyagerApp = null;
 // Toolbar actions, menus and the other extension APIs Electron lacks.
 let extensionHost = null;
 const auxiliaryWindows = new Map();
@@ -1337,6 +1341,29 @@ function showBrowserContextMenu(contents, params) {
 
 // ── IPC wiring ─────────────────────────────────────────────────
 function registerIpc() {
+  if (process.platform === "win32") {
+    const { createVoyagerPrivateInstall, voyagerRelease } = require("./voyager-private-install.cjs");
+    const data = process.env.ECHO_DATA_DIR || (app.isPackaged || SMOKE_TEST_BACKEND
+      ? path.join(app.getPath("userData"), "data") : path.resolve(__dirname, "../../data"));
+    const rootDir = path.join(data, "native-apps", "voyager");
+    const cachedInstaller = !app.isPackaged && path.resolve(__dirname, "../../artifacts",
+      `ths-voyager-${voyagerRelease.version}`, "distribution", path.basename(voyagerRelease.url));
+    voyagerApp = createVoyagerApp({
+      ipcMain, getWindow: () => mainWindow, isTrusted: isTrustedAppFrame, screen, rootDir,
+      store: createVoyagerPrivateInstall({ rootDir,
+        installerFile: cachedInstaller && fs.existsSync(cachedInstaller) ? cachedInstaller : undefined }),
+      helperScript: path.join(app.isPackaged ? path.join(process.resourcesPath, "app.asar.unpacked", "electron") :
+        __dirname, "voyager-private-window.ps1"),
+    });
+  }
+  hithinkMarket = createHithinkMarket({
+    ipcMain,
+    getMainWindow: () => mainWindow,
+    isTrustedSender: isTrustedAppFrame,
+    entry: cliEntry(app.isPackaged, process.resourcesPath),
+    backendURL: process.env.ECHO_DEV_INSTANCE === "1" ? "" : resolveBackendBaseURL(),
+    openExternal: url => shell.openExternal(url),
+  });
   const handle = (channel, fn) =>
     ipcMain.handle(channel, async (event, ...args) => {
       if (!isTrustedAppFrame(event)) {
@@ -2251,10 +2278,10 @@ function createMainWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       webviewTag: true,
-      additionalArguments:
-        process.platform === "win32" || process.platform === "darwin"
-          ? ["--echo-titlebar-overlay"]
-          : [],
+      additionalArguments: [
+        ...(["win32", "darwin"].includes(process.platform) ? ["--echo-titlebar-overlay"] : []),
+        ...(!useBuiltRenderer && process.env.ECHO_DEV_INSTANCE === "1" ? ["--echo-dev-api-proxy"] : []),
+      ],
     },
   });
 
@@ -2311,13 +2338,16 @@ function createMainWindow() {
     });
   } else {
     win.loadURL(DEV_URL);
-    win.webContents.on("did-fail-load", (_e, code, desc) => {
+    win.webContents.on("did-fail-load", (_e, code, desc, _url, isMainFrame) => {
+      if (code === -3 || isMainFrame === false) return;
       console.error(
         `[echo] dev server not reachable (${code} ${desc}); retrying in 1s…`,
       );
-      setTimeout(() => win.loadURL(DEV_URL), 1000);
+      setTimeout(() => { if (!win.isDestroyed()) win.loadURL(DEV_URL); }, 1000);
     });
   }
+  hithinkMarket?.bindWindow(win);
+  voyagerApp?.bindWindow(win);
   win.once("closed", () => automationFeedback?.stop());
   return win;
 }
@@ -2342,13 +2372,15 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on("second-instance", () => {
-    if (!mainWindow) return;
+    if (!mainWindow || mainWindow.isDestroyed()) return;
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.focus();
   });
 
   app.on("open-url", (_event, url) => {
-    mainWindow?.webContents.send("app:deep-link", url);
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send("app:deep-link", url);
+    }
   });
 
   app.on("web-contents-created", (_event, contents) => {
@@ -2409,7 +2441,6 @@ if (!app.requestSingleInstanceLock()) {
     // and exposes devtools through window:openDevTools, so drop the native
     // menu outright.  macOS keeps its menu: Cmd+Q, Cmd+C and Cmd+W depend on it.
     if (process.platform !== "darwin") Menu.setApplicationMenu(null);
-    if (!app.isPackaged) app.setAsDefaultProtocolClient("echo");
     try {
       if (app.isPackaged || BUILT_RENDERER_SMOKE) {
         installDesktopRendererProtocol();
@@ -2558,7 +2589,10 @@ if (!app.requestSingleInstanceLock()) {
 
   // Clean up the packaged backend child process on quit (also covers
   // window-all-closed → app.quit() on non-macOS).
-  app.on("before-quit", () => {
+  app.on("before-quit", (event) => {
+    if (voyagerApp?.guardClose(event, () => app.quit(), () => {
+      if (mainWindow && !mainWindow.isDestroyed()) { mainWindow.show(); mainWindow.focus(); }
+    })) return;
     desktopCompanion?.shutdown();
     automationFeedback?.stop();
     extensionHost?.dispose();

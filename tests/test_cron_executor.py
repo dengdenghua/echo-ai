@@ -711,3 +711,50 @@ def test_trim_ledger_oldest_half_keeps_valid_records(tmp_path: Path) -> None:
     for line in ledger.read_text(encoding="utf-8").splitlines():
         rec = json.loads(line)
         assert "name" in rec
+
+
+def test_empty_payload_does_not_leak_claim_and_one_shot_interrupt_preserves_eligibility(
+    tmp_path: Path,
+) -> None:
+    from runtime.execution.cron_executor import recover_interrupted_cron_jobs
+
+    empty_path = tmp_path / "empty_jobs.json"
+    _write_jobs(
+        empty_path,
+        [
+            {
+                "name": "empty-job",
+                "command": "echo placeholder",
+                "prompt": "   ",
+                "cron_expression": "* * * * *",
+            }
+        ],
+    )
+    empty_res = run_due_cron_jobs(cron_path=empty_path, now=NOW, shell_runner=_ok_shell)
+    assert empty_res["fired"] == 0
+    empty_after = _read_jobs(empty_path)
+    assert "started_at" not in empty_after[0]
+    assert "active_run_id" not in empty_after[0]
+
+    path = tmp_path / "cron_jobs.json"
+    _write_jobs(
+        path,
+        [
+            {
+                "name": "oneshot-interrupted",
+                "command": "echo hi",
+                "cron_expression": "* * * * *",
+                "recurring": False,
+                "started_at": NOW.isoformat(),
+                "active_run_id": "run-123",
+            },
+        ],
+    )
+    recovered = recover_interrupted_cron_jobs(cron_path=path)
+    assert recovered["interrupted"] == 1
+    jobs = {j["name"]: j for j in _read_jobs(path)}
+    assert "last_run" not in jobs["oneshot-interrupted"]
+    assert jobs["oneshot-interrupted"]["last_status"] == "interrupted"
+
+    res = run_due_cron_jobs(cron_path=path, now=NOW, shell_runner=_ok_shell)
+    assert res["fired"] == 1

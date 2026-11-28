@@ -544,3 +544,42 @@ def test_tool_note_is_self_anchoring_across_provider_translation(tmp_path) -> No
     assert len(note_at) == 1, out
     assert out[note_at[0]]["role"] == "system"
     assert out[note_at[0] - 1]["role"] == "assistant"
+
+
+def test_compacted_summary_stays_pinned_when_history_exceeds_max_messages(tmp_path) -> None:
+    from runtime.core.cerebrum._react_context_project import _load_project_rules
+    from runtime.memory.threads.compaction import CompactionPolicy, compact
+
+    thread_id = "thread-compacted-pin"
+    log = EventLog(tmp_path / f"{thread_id}.jsonl")
+    log.thread_started(thread_id)
+    for i in range(6):
+        _append_message_turn(log, thread_id, f"Constraint {i}: never skip tests", f"Ack {i}")
+    result = compact(
+        thread_id,
+        log.replay(),
+        CompactionPolicy(trigger_at=4, keep_recent=2),
+    )
+    assert result is not None
+    log.turn_compacted(thread_id, result.summary_turn, result.superseded_ids)
+    for i in range(6, 12):
+        _append_message_turn(log, thread_id, f"Followup {i}", f"Done {i}")
+
+    history = _conversation_messages_for_react(log.replay(), max_messages=6)
+    assert len(history) <= 6
+    assert "<sticky-facts>" in history[0]["content"] or "<summary>" in history[0]["content"]
+
+    proj = tmp_path / "repo"
+    proj.mkdir()
+    big_agents = ("rule line\n" * 1200).strip()
+    (proj / "AGENTS.md").write_text(big_agents, encoding="utf-8")
+    loaded = _load_project_rules(str(proj))
+    assert "rule line" in loaded
+    assert loaded.endswith("...[truncated]")
+
+    # Verify EventLog.snapshot cache refreshes cleanly after append
+    before = log.snapshot()
+    assert len(before.events) > 0
+    _append_message_turn(log, thread_id, "Final question", "Final answer")
+    after = log.snapshot()
+    assert after.cursor > before.cursor

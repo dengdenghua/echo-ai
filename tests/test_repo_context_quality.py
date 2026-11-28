@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from runtime.safety.evolution.repo_context_quality import classify_dirty_worktree
+from runtime.safety.evolution.certifications.repo_context_quality import classify_dirty_worktree
 
 
 def test_classify_dirty_worktree_preserves_overlapping_risks() -> None:

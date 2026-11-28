@@ -8,8 +8,8 @@ _REMOTE_SURFACE_PLUGINS: tuple[dict[str, Any], ...] = (
         "plugin": "echo-android",
         "source": "echo",
         "kind": "plugin",
-        "name": "Android Automation",
-        "name_zh": "安卓自动化",
+        "name": "Android Control",
+        "name_zh": "安卓控制",
         "description": "按需启用 30 项手机接口：截图、点击、输入及浏览器操作。需要连接 Echo Android 客户端。",
         "category": "Productivity",
         "author": "ECHO",
@@ -23,8 +23,8 @@ _REMOTE_SURFACE_PLUGINS: tuple[dict[str, Any], ...] = (
         "plugin": "echo-ios",
         "source": "echo",
         "kind": "plugin",
-        "name": "iOS Automation",
-        "name_zh": "iOS 自动化",
+        "name": "iOS Control",
+        "name_zh": "iOS 控制",
         "description": "按需启用 13 项 iPhone/iPad 接口。需要已配置 WebDriverAgent 的设备。",
         "category": "Productivity",
         "author": "ECHO",
@@ -50,7 +50,34 @@ _REMOTE_SURFACE_PLUGINS: tuple[dict[str, Any], ...] = (
     },
 )
 
+_BUNDLED_LAUNCHER_ITEM: dict[str, Any] = {
+    "id": "workbench_securities",
+    "plugin": "securities",
+    "source": "echo",
+    "kind": "workbench",
+    "name": "Securities Workbench",
+    "name_zh": "证券工作台",
+    "description": "自选、日 K、分时、历史策略信号与 Echo 复盘。",
+    "category": "workbench",
+    "author": "Echo",
+    "version": "1.2.0",
+    "release_summary": "已授权的同花顺官方日线可在当前会话中查看，标注数据来源与截至日期。",
+    "permissions": [
+        "host.same_origin",
+        "backend.api",
+        "workspace.storage",
+        "host.assistant",
+        "host.securities.official_daily",
+    ],
+    "route": "/workspace/securities",
+    "module_id": "securities",
+    "install": {"kind": "workbench", "app_id": "securities"},
+    "removable": True,
+    "data_policies": ["keep"],
+}
+
 _WORKBENCH_APPS: tuple[dict[str, Any], ...] = (
+    _BUNDLED_LAUNCHER_ITEM,
     {
         "id": "workbench_projects",
         "plugin": "projects",

@@ -114,3 +114,31 @@ async def test_start_reaper_is_idempotent_and_stop_cancels() -> None:
     assert first is not None and first.cancelled()
     # stop is safe to call again with nothing running.
     await tr._stop_reaper()
+
+
+@pytest.mark.asyncio
+async def test_enqueue_output_evicts_oldest_when_full_and_kill_all_sessions() -> None:
+    sess = _session("full-q", alive=True)
+    for idx in range(sess._output_queue.maxsize):
+        sess._enqueue_output({"type": "output", "data": f"msg-{idx}"})
+    assert sess._output_queue.full()
+
+    sess._enqueue_output({"type": "output", "data": "newest"})
+    first = sess._output_queue.get_nowait()
+    assert first["data"] == "msg-1"
+
+    other = _session("other", alive=True)
+    killed: list[str] = []
+
+    async def fake_kill(target_id: str):
+        async def _inner():
+            killed.append(target_id)
+
+        return _inner
+
+    sess.kill = await fake_kill("full-q")  # type: ignore[method-assign]
+    other.kill = await fake_kill("other")  # type: ignore[method-assign]
+
+    await tr.kill_all_sessions()
+    assert sorted(killed) == ["full-q", "other"]
+    assert tr._sessions == {}

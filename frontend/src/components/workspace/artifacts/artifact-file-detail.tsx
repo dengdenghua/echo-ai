@@ -7,6 +7,7 @@ import {
   EyeIcon,
   LoaderIcon,
   PackageIcon,
+  PanelLeftIcon,
   SendIcon,
   SparklesIcon,
   SquareArrowOutUpRightIcon,
@@ -20,6 +21,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useInRouterContext, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 
 import {
@@ -55,12 +57,14 @@ const DiffViewer = lazy(() =>
 );
 import { useArtifactContent, useArtifactDiff } from "@/core/artifacts/hooks";
 import { artifactDisplayPath, urlOfArtifact } from "@/core/artifacts/utils";
-import { authHeaders } from "@/core/auth/api";
+import { untypedApi } from "@/core/api/request";
 import { copyTextToClipboard } from "@/core/clipboard";
 import { useI18n } from "@/core/i18n/hooks";
+import { desktopDockCopy } from "@/core/i18n/locales/desktop-dock";
 import { dispatchQuickReply } from "@/core/messages/quick-reply";
 import { useStreamdownPlugins } from "@/core/streamdown";
 import { checkCodeFile, getFileName } from "@/core/utils/files";
+import { workspaceFileTabRoute } from "@/core/workspace/desktop-tabs";
 import { env } from "@/env";
 import { cn } from "@/lib/utils";
 
@@ -82,6 +86,56 @@ import {
 export { ArtifactFilePreview, HtmlPreview } from "./artifact-file-preview";
 
 type ViewMode = "code" | "preview" | "diff";
+
+function OpenInDockArtifactRouterAction({
+  route,
+  label,
+}: {
+  route: string;
+  label: string;
+}) {
+  const navigate = useNavigate();
+  return (
+    <ArtifactAction
+      icon={PanelLeftIcon}
+      label={label}
+      tooltip={label}
+      onClick={() => void navigate(route)}
+    />
+  );
+}
+
+function OpenInDockArtifactAction({
+  filepath,
+  threadId,
+}: {
+  filepath: string;
+  threadId?: string;
+}) {
+  const { locale } = useI18n();
+  const inRouter = useInRouterContext();
+  const label = desktopDockCopy(locale).openInDockTab;
+  const route = workspaceFileTabRoute({
+    path: filepath,
+    title: getFileName(filepath),
+    threadId,
+  });
+
+  if (inRouter) {
+    return <OpenInDockArtifactRouterAction route={route} label={label} />;
+  }
+
+  return (
+    <ArtifactAction
+      icon={PanelLeftIcon}
+      label={label}
+      tooltip={label}
+      onClick={() => {
+        window.location.hash = `#${route}`;
+      }}
+    />
+  );
+}
 
 export function ArtifactFileDetail({
   className,
@@ -279,6 +333,9 @@ export function ArtifactFileDetail({
                   onClick={handleInstallSkill}
                 />
               </Tooltip>
+            )}
+            {!isWriteFile && Boolean(filepath) && (
+              <OpenInDockArtifactAction filepath={filepath} threadId={threadId} />
             )}
             {!isWriteFile && (
               <ArtifactAction
@@ -556,13 +613,15 @@ export function OfficePreview({
     let objectUrl: string | null = null;
     setPreviewDocument(null);
     setPreviewError(false);
-    void fetch(previewUrl, {
-      cache: "no-store",
-      headers: authHeaders(),
-      signal: controller.signal,
-    })
+    void untypedApi
+      .fetch("get", previewUrl, {
+        reason: "Fetch authenticated Office artifact preview",
+        baseUrl: "",
+        cache: "no-store",
+        signal: controller.signal,
+        errorMessage: (f) => `Office preview: ${f.status}`,
+      })
       .then(async (response) => {
-        if (!response.ok) throw new Error(`Office preview: ${response.status}`);
         const previewMode = response.headers.get("X-Echo-Office-Preview");
         if (previewMode === "fidelity") {
           setPreviewDocument({

@@ -117,7 +117,10 @@ export function useTurnActivity({
     loadingProgressAtRef.current ??= Date.now();
     const timer = window.setInterval(() => {
       const progressAt = loadingProgressAtRef.current ?? Date.now();
-      setLoadingAgeMs(Date.now() - progressAt);
+      const elapsed = Date.now() - progressAt;
+      if (elapsed >= MESSAGE_LIST_STALL_HINT_MS) {
+        setLoadingAgeMs(elapsed);
+      }
     }, 1000);
     return () => window.clearInterval(timer);
   }, [thread.isLoading]);
@@ -277,7 +280,7 @@ export function useShadowReview({
   messageIndexByReference: Map<Message, number>;
   lastMessage: Message | undefined;
   lastMessageIsLoading: boolean;
-  currentAgent?: { execution_engine?: "echo" | "codex" | "opencode" | "codebuddy" } | null;
+  currentAgent?: { execution_engine?: "echo" | "codex" | "opencode" | "codebuddy" | "antigravity" | "dsh" | "acp" } | null;
   threadId: string;
   project?: string | null;
 }) {

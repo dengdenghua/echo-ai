@@ -26,10 +26,12 @@ from runtime.protocol import ServerMethod, TurnParams
 from runtime.sensing.gateway.realtime_gateway import EventEmitter
 from runtime.sensing.gateway.realtime_turn_input import (
     _conversation_messages_from_params,
+    _input_attachments,
     _input_metadata,
     _reflex_response_to_text,
     _turn_mode,
 )
+from runtime.sensing.gateway.turn_session import is_conversation_mode
 
 if TYPE_CHECKING:
     from runtime.protocol import Turn
@@ -392,6 +394,10 @@ def _should_use_direct_text_path(
     capability_mode = str(
         context_payload.get("capability_mode") or metadata.get("capability_mode") or ""
     ).strip()
+    # Any turn carrying image or document attachments must reach an
+    # attachment-aware driver so images/files are never silently dropped.
+    if _input_attachments(params.input):
+        return False
     # A short message in a thread with a durable paused task is contextual by
     # definition.  In particular, punctuation-only probes such as "?" must
     # reach the agentic path with checkpoint context instead of producing an
@@ -433,7 +439,7 @@ def _should_use_direct_text_path(
         return True
     if capability_mode == "code" or mode == "code":
         return False
-    if mode == "chat":
+    if is_conversation_mode(mode):
         return True
     return mode not in {"", "react"}
 
