@@ -163,7 +163,7 @@
     "concurrently": "^9.1.0",
     "cross-env": "^7.0.3",
     "electron": "^39.8.10",
-    "electron-builder": "^26.15.3",
+    "electron-builder": "^26.18.0",
     "electron-updater": "^6.8.9",
     "eslint": "^9.23.0",
     "eslint-plugin-react-hooks": "^7.1.1",
