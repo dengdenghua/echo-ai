@@ -164,7 +164,7 @@ jobs:
           run-id: ${{ steps.evidence-run.outputs.ci_run_id }}
 
       - name: Set up pinned uv
-        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.11.25"
           enable-cache: true
@@ -518,7 +518,7 @@ jobs:
           python-version: "3.11.9"
 
       - name: Set up pinned uv
-        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.11.25"
           enable-cache: true
@@ -645,7 +645,7 @@ jobs:
           python-version: "3.11.9"
 
       - name: Set up pinned uv for publisher trust material
-        uses: astral-sh/setup-uv@f0ec1fc3b38f5e7cd731bb6ce540c5af426746bb # v6
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v6
         with:
           version: "0.11.25"
 
