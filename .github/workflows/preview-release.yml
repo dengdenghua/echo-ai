@@ -266,7 +266,7 @@ jobs:
           ref: ${{ github.sha }}
 
       - name: Download unsigned Windows installer
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: Echo-Setup-Windows-${{ github.sha }}-UNSIGNED
           path: preview-inputs/windows
@@ -274,27 +274,27 @@ jobs:
       # The standard installers carry no engines (people install them from
       # HUB 应用); the ones above are the full offline builds.
       - name: Download unsigned standard Windows installer
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: Echo-Setup-Standard-Windows-${{ github.sha }}-UNSIGNED
           path: preview-inputs/windows-standard
 
       - name: Download Linux AppImage
         if: ${{ needs.linux.result == 'success' }}
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: Echo-Setup-Linux-${{ github.sha }}
           path: preview-inputs/linux
 
       - name: Download standard Linux AppImage
         if: ${{ needs.linux.result == 'success' }}
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: Echo-Setup-Standard-Linux-${{ github.sha }}
           path: preview-inputs/linux-standard
 
       - name: Download Python distribution
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: preview-python-distribution-${{ github.sha }}
           path: preview-inputs/python
