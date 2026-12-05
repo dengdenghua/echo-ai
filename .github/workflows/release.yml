@@ -148,7 +148,7 @@ jobs:
           echo "security_run_id=${security_run_id}" >> "${GITHUB_OUTPUT}"
 
       - name: Download same-SHA behavioral evidence
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: behavioral-surpass-evidence-${{ github.sha }}
           path: benchmarks/results
@@ -156,7 +156,7 @@ jobs:
           run-id: ${{ steps.evidence-run.outputs.run_id }}
 
       - name: Download same-SHA full-stack smoke evidence
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: full-stack-smoke-proof-${{ github.sha }}
           path: test-results/local-verify-state
@@ -210,7 +210,7 @@ jobs:
       WINDOWS_BUILD_RUN_ID: ${{ needs.release-readiness.outputs.windows-run-id }}
     steps:
       - name: Download same-SHA signed installer
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: Echo-Setup-Windows-${{ github.sha }}
           path: ${{ runner.temp }}\echo-windows-release
@@ -218,7 +218,7 @@ jobs:
           run-id: ${{ env.WINDOWS_BUILD_RUN_ID }}
 
       - name: Download same-SHA signed unpacked application
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: Echo-Portable-Windows-${{ github.sha }}
           path: ${{ runner.temp }}\echo-windows-release\win-unpacked
@@ -366,7 +366,7 @@ jobs:
             -Encoding utf8
 
       - name: Download same-SHA signed standard installer
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: Echo-Setup-Standard-Windows-${{ github.sha }}
           path: ${{ runner.temp }}\echo-windows-standard
@@ -374,7 +374,7 @@ jobs:
           run-id: ${{ env.WINDOWS_BUILD_RUN_ID }}
 
       - name: Download same-SHA signed standard unpacked application
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: Echo-Portable-Standard-Windows-${{ github.sha }}
           path: ${{ runner.temp }}\echo-windows-standard\win-unpacked
@@ -613,7 +613,7 @@ jobs:
       id-token: write
     steps:
       - name: Download commit-bound Python distribution
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: python-distribution-${{ github.sha }}
           path: dist
@@ -758,7 +758,7 @@ jobs:
           echo "path=release_notes.md" >> "$GITHUB_OUTPUT"
 
       - name: Download verified Windows release assets
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: Echo-Windows-Release-${{ github.sha }}
           path: release-assets
